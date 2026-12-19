@@ -341,6 +341,12 @@ find `café`, `заказ` does not find `заказа`, and Chinese, Japanese o
 spaces is one long word. Upgrading re-tokenises cached documents on the next search; no
 document needs re-saving.
 
+An exact phrase such as `nightly window` gets a small ranking boost when it appears
+in one section body. Use the same word order and punctuation. Case and whitespace may
+vary. Other matches can still appear. A word repeated across sections of just one note
+remains searchable, even if `--repo` narrows the search to that note. Words that are
+common across several documents can still be filtered out on their own.
+
 Ask for one section rather than whole documents:
 
 ```bash

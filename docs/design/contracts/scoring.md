@@ -276,12 +276,28 @@ sections once length is already that normalised.
 
 ## `DF_CEILING_RATIO`
 
-A term in over half the corpus's sections is dropped from body scoring: a self-tuning,
-language-agnostic stopword substitute that also neutralises the honesty tags
-(`[Verified]`/`[Assumed]`/`[Open]`) present in nearly every section. Known limit: with one
-section in the whole corpus every matched term has `df / n == 1`, so only the spine ranks. That
-is not the new-store state — one saved document is six sections in the fixtures and nineteen
-under the full save template.
+A word in over half the ranked sections usually contributes nothing. This filters
+common text such as template labels. Section frequency alone can also erase a specific
+term. The daily quick-save example repeats `nightly window` in both sections. In a new
+store each word then has `df / n = 2 / 2` and the old filter lost the only answer.
+
+Two forms of literal evidence can recover such words:
+
+- The query word occurs literally in just one indexed document. Repetition in that
+  document's sections does not make it common across records. Check the actual body
+  before granting the exception, since the cached counts also cover headings. An isolated
+  `[Verified]`, `[Assumed]` or `[Open]` marker cannot recover its word.
+- The full query with at least two distinct words occurs in order in one section body.
+  Match at token boundaries after NFKC, case folding and collapsing whitespace. Keep
+  punctuation and repeated words. A phrase cannot cross section boundaries or use a
+  generated acronym. Each exact section receives `PHRASE_BONUS = 0.25` once, even below
+  the ceiling, to break otherwise equal word scores. This is a ranking preference smaller
+  than one full tag weight. Other evidence can outweigh it.
+
+Both exceptions use literal term and section frequencies. The ordinary BM25 formula still
+discounts a frequent term. Word coverage, the best-section rule and status handling apply
+as before. The same scoped entries supply all counts. Candidate sections come from cached
+literal counts, so the check can inspect the stored text without rebuilding token tables.
 
 ## One rule per query token (`_build_query_tokens`)
 
@@ -313,7 +329,7 @@ rule, in order:
    `_build_query_tokens` searches for on its behalf: itself, and for a CamelCase word its parts
    and acronym. Two spellings of one word (`responsecache ResponseCache`) are one word. A word
    is *matched* when any of its tokens matched a spine field or a body section; a body term
-   past `DF_CEILING_RATIO` never matched, so the stopword substitute applies here too.
+   past `DF_CEILING_RATIO` counts only under the literal exceptions above.
 2. **An identifier is always reliable** (AC-14.2): a matched word that is one of these:
    - the record's whole id or its numeric ticket component (the two cases `_id_field_weight`
      pays full id weight for);
@@ -353,7 +369,7 @@ What it does not do, on purpose:
 - It does not judge how common a word is. `policy` alone is a one-word query matched in full,
   and reliable.
 - Longer function words still count: `what`, `with`, `that`, `this`, `when` clear the count with
-  one real word if the store's sections do not carry them in over half their bodies.
+  one real word if they pass the frequency filter or its literal exceptions.
 - A CamelCase identifier typed in lower case is an identifier only when it is a declared entity.
   In a body it counts as a plain word.
 - A short id slug word (`api` in `api-limits`) is not an id component in this sense; only the

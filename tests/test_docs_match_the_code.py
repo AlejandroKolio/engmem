@@ -87,6 +87,7 @@ def _kb(value: int) -> list[str]:
 # Prose cannot be diffed, and a document arguing for a tuned value the code no longer holds sends
 # the reader to a conclusion the engine does not implement.
 STATED_VALUES = [
+    ("scoring", "PHRASE_BONUS", None, "`PHRASE_BONUS = {value}`", "scoring.md"),
     ("scoring", "BM25_K1", None, "`k1 = {value}`", "scoring.md"),
     ("scoring", "BM25_B", None, "`b = {value}`", "scoring.md"),
     ("scoring", "MIN_COVERED_WORDS", None, "`MIN_COVERED_WORDS` ({value})", "scoring.md"),

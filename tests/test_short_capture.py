@@ -524,3 +524,11 @@ def test_the_transcript_runs_every_path_it_claims():
     assert kinds.count("text user confirm") == 1 and kinds.count("text user decline") == 1
     assert kinds.count("markdown preview") == 2
 
+
+@pytest.mark.parametrize("run", CHANNELS)
+def test_daily_example_is_searchable_by_a_phrase_repeated_in_both_sections(tmp_path, run, capsys):
+    (tmp_path / "sessions").mkdir()
+    _complete(tmp_path, DAILY_EXAMPLE, _create(tmp_path, DAILY_EXAMPLE))
+    assert DAILY_EXAMPLE.count("nightly window") == 2
+
+    assert run(tmp_path, "nightly window", capsys).startswith(f"### {EXAMPLE_ID} ")
