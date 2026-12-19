@@ -18,6 +18,7 @@ from engmem.settings import (
 
 class StoreSource(enum.StrEnum):
     FLAG = "--store"
+    WORKSPACE = "workspace"
     ENV = "ENGMEM_HOME"
     SAVED = "saved choice"
     DEFAULT = "default"
@@ -27,6 +28,7 @@ class StoreSource(enum.StrEnum):
 class StoreChoice:
     path: Path
     source: StoreSource
+    workspace: str | None = None
 
 
 class StoreSettingError(Exception):
@@ -107,17 +109,23 @@ def store_path_of(value: str | None) -> Path | None:
 
 
 def locate_store(explicit: str | None) -> StoreChoice:
-    """The store and where it came from: `--store`, `ENGMEM_HOME`, the saved choice, the default.
-    The saved choice is read only when nothing overrides it."""
-    # expanded because pathlib never expands a literal `~` out of argv or the environment,
-    # absolute because the answer outlives this process — see contracts/runtime.md
-    for value, source in (
-        (explicit, StoreSource.FLAG),
-        (os.environ.get("ENGMEM_HOME"), StoreSource.ENV),
-    ):
-        path = store_path_of(value)
-        if path is not None:
-            return StoreChoice(_absolute(path), source)
+    """An explicit path wins, then workspaces, then the legacy store settings."""
+    path = store_path_of(explicit)
+    if path is not None:
+        return StoreChoice(_absolute(path), StoreSource.FLAG)
+    from engmem.workspaces import select
+
+    selected = select()
+    if selected:
+        env = Path(os.environ.get("ENGMEM_HOME", ""))
+        if env.is_absolute() and env.name == "store" and os.path.exists(env.parent / ".engmem-walkthrough"):
+            raise StoreSettingError("walkthrough environment conflicts with workspace routing — "
+                                    "start a new walkthrough with isolated settings")
+        name, store = selected
+        return StoreChoice(store, StoreSource.WORKSPACE, name)
+    path = store_path_of(os.environ.get("ENGMEM_HOME"))
+    if path is not None:
+        return StoreChoice(_absolute(path), StoreSource.ENV)
     saved = saved_store()
     if saved is not None:
         return StoreChoice(saved, StoreSource.SAVED)
@@ -126,6 +134,8 @@ def locate_store(explicit: str | None) -> StoreChoice:
 
 def source_description(choice: StoreChoice) -> str:
     """Where `choice` came from, naming the setting file for the two answers it decides."""
+    if choice.workspace:
+        return f"workspace {choice.workspace}"
     setting = store_setting_file()
     if choice.source is StoreSource.SAVED:
         return f"saved choice ({setting})"

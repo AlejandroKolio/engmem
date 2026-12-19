@@ -1006,3 +1006,61 @@ def test_the_report_is_on_stdout_and_stderr_stays_quiet(home, tmp_path, shell_pa
     captured = capsys.readouterr()
     assert captured.out.startswith("engmem doctor --agent claude:")
     assert captured.err == ""
+
+
+def test_explicit_store_does_not_read_another_servers_log(home, tmp_path, monkeypatch, capsys):
+    from engmem import doctor
+
+    personal, work = tmp_path / "personal", tmp_path / "work"
+    (personal / "sessions").mkdir(parents=True)
+    _desktop_entry(home, sys.executable, work)
+    monkeypatch.setattr(doctor, "_newest_mcp_row", lambda *_: pytest.fail("foreign log read"))
+    _, lines = _doctor(capsys, "--agent", "claude-desktop", "--store", str(personal))
+    assert _with(lines, "unverified", "mcp runtime")
+
+
+def test_workspace_entry_resolves_but_mismatched_runtime_is_not_read(home, tmp_path, monkeypatch, capsys):
+    from engmem import doctor
+
+    personal, work = tmp_path / "personal", tmp_path / "work"
+    for store in (personal, work):
+        assert main(["workspace", "create", store.name, "--store", str(store)]) == 0
+    assert main(["workspace", "use", "personal"]) == 0
+    path = _desktop_entry(home, sys.executable, None)
+    entry = {"command": sys.executable, "args": ["-m", "engmem.cli", "mcp", "--workspace", "work"]}
+    path.write_text(json.dumps({"mcpServers": {"engmem": entry}}), encoding="utf-8")
+    monkeypatch.setattr(doctor, "_newest_mcp_row", lambda *_: pytest.fail("foreign log read"))
+    capsys.readouterr()
+    _, lines = _doctor(capsys, "--agent", "claude-desktop")
+    [line] = _with(lines, "warning", "mcp entry")
+    assert str(work) in line and "--workspace work" in line
+    assert _with(lines, "unverified", "mcp runtime")
+
+
+def test_unknown_workspace_in_client_config_is_an_entry_error(home, tmp_path, capsys):
+    personal = tmp_path / "personal"
+    (personal / "sessions").mkdir(parents=True)
+    path = _desktop_entry(home, sys.executable, None)
+    entry = {"command": sys.executable, "args": ["mcp", "--workspace=unknown"]}
+    path.write_text(json.dumps({"mcpServers": {"engmem": entry}}), encoding="utf-8")
+    code, lines = _doctor(capsys, "--agent", "claude-desktop", "--store", str(personal))
+    assert code == 1
+    assert "unknown" in _with(lines, "error", "mcp entry")[0]
+
+
+def test_install_override_in_workspace_avoids_legacy_store_set_advice(home, tmp_path, capsys):
+    assert main(["workspace", "create", "work", "--store", str(tmp_path / "work")]) == 0
+    assert main(["workspace", "use", "work"]) == 0
+    capsys.readouterr()
+    assert main(["install", "--agent", "claude", "--store", str(tmp_path / "other")]) == 0
+    out = capsys.readouterr().out
+    assert "workspace list" in out and "engmem store set" not in out
+
+
+def test_explicit_store_diagnostic_respects_the_workspace_fallback(home, tmp_path, capsys):
+    work = tmp_path / "work"
+    assert main(["workspace", "create", "work", "--store", str(work)]) == 0
+    assert main(["workspace", "use", "work"]) == 0
+    capsys.readouterr()
+    _, lines = _doctor(capsys, "--agent", "chatgpt", "--store", str(work))
+    assert not _with(lines, "warning", "store")

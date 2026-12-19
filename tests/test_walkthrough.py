@@ -193,7 +193,7 @@ def test_setup_builds_a_separate_demo_and_names_the_store_and_every_step(
     config = tomllib.loads((codex_home / "config.toml").read_text(encoding="utf-8"))
     assert config["mcp_servers"]["engmem"]["args"][-2:] == ["--store", str(store)]
     assert config["sandbox_workspace_write"]["writable_roots"] == [str(store)]
-    assert config["shell_environment_policy"]["set"] == {"ENGMEM_HOME": str(store)}
+    assert config["shell_environment_policy"]["set"] == {"ENGMEM_HOME": str(store), "XDG_CONFIG_HOME": str(store.parent / "demo-config")}
     assert TRIGGER_RULE in (codex_home / "AGENTS.md").read_text(encoding="utf-8")
     assert f"demo store: {store}" in out
     for step in (
@@ -237,7 +237,7 @@ def test_the_demo_config_names_the_store_by_its_resolved_path(real_store, tmp_pa
     store = str(real_parent.resolve() / "demo" / "store")
     config = tomllib.loads((real_parent / "demo" / "codex-home" / "config.toml").read_text("utf-8"))
     assert config["sandbox_workspace_write"]["writable_roots"] == [store]
-    assert config["shell_environment_policy"]["set"] == {"ENGMEM_HOME": store}
+    assert config["shell_environment_policy"]["set"] == {"ENGMEM_HOME": store, "XDG_CONFIG_HOME": str(Path(store).parent / "demo-config")}
     assert config["mcp_servers"]["engmem"]["args"][-1] == store
 
 

@@ -193,12 +193,12 @@ def test_setup_wires_both_clients_to_one_demo_store_and_prints_every_step(
     assert (store / "sessions").is_dir()
     config = tomllib.loads((demo / "codex-home" / "config.toml").read_text(encoding="utf-8"))
     assert config["mcp_servers"]["engmem"]["args"][-2:] == ["--store", str(store)]
-    assert config["shell_environment_policy"]["set"] == {"ENGMEM_HOME": str(store)}
+    assert config["shell_environment_policy"]["set"] == {"ENGMEM_HOME": str(store), "XDG_CONFIG_HOME": str(store.parent / "demo-config")}
     assert TRIGGER_RULE in (demo / "codex-home" / "AGENTS.md").read_text(encoding="utf-8")
     mcp = json.loads((demo / "storefront" / ".mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["engmem"]["args"][-2:] == ["--store", str(store)]
     settings = json.loads((demo / "storefront" / ".claude" / "settings.json").read_text("utf-8"))
-    assert settings == {"env": {"ENGMEM_HOME": str(store)}}
+    assert settings == {"env": {"ENGMEM_HOME": str(store), "XDG_CONFIG_HOME": str(store.parent / "demo-config")}}
     assert (demo / "orders" / "demo_orders" / "orders.py").is_file()
     assert (demo / "storefront" / "demo_storefront" / "submit.py").is_file()
     assert _commits(demo / "orders") == 1 and _commits(demo / "storefront") == 1

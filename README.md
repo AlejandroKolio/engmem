@@ -215,11 +215,15 @@ the [guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md).
 
 ## Privacy and limitations
 
+Keep work, study and personal notes in [separate workspaces](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#workspaces).
+Bind project directories for CLI use and configure a separate MCP client profile per workspace.
+A workspace selects a store. An agent with shell access can still read other files.
+
 engmem itself makes no network calls. Your documents stay in the store you choose
 (`engmem store set PATH`, default `~/Developer/engmem`), and engmem reads nothing through a link
 inside it. Its git commands only read, except `git init` in a new store, and `git init` plus one
 commit in each of the walkthrough's demo repositories. Outside the store it writes only the agent files and config entries that
-`install` sets up, its two one-line settings, a parse cache, the one file an `export` names, and
+`install` sets up, its two one-line settings, an optional workspace registry, a parse cache, the one file an `export` names, and
 the demo directory you give `walkthrough`.
 
 The coding agent is a separate matter: whatever it reads from the store goes to its model provider

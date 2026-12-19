@@ -16,7 +16,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from engmem.runtime import fail, store_path_of
+from engmem.runtime import StoreSettingError, fail, store_path_of
 from engmem.staging import newline_of
 from engmem.user_files import SetupError, ensure_directory, read_user_file, replace_user_file
 
@@ -350,6 +350,7 @@ class McpWiring:
     managed: bool
     command: str | None = None
     args: tuple[str, ...] = ()
+    workspace: str | None = None
 
 
 class WiringVerdict(enum.StrEnum):
@@ -406,6 +407,27 @@ def _launch(entry: dict) -> tuple[str | None, tuple[str, ...]]:
     return (command if isinstance(command, str) else None), (tuple(args) if strings else ())
 
 
+def _wiring(agent: str, path: Path, entry: dict, managed: bool) -> McpWiring:
+    command, args = _launch(entry)
+    store = store_argument(entry.get("args"))
+    name = None
+    for i, arg in enumerate(args):
+        if arg == "--workspace":
+            name = args[i + 1] if i + 1 < len(args) else ""
+        elif arg.startswith("--workspace="):
+            name = arg.removeprefix("--workspace=")
+    if name is not None:
+        from engmem.workspace_cli import named_store
+
+        if not name or any(a == "--store" or a.startswith("--store=") for a in args):
+            raise SetupError(f"{path}: --workspace needs a name and cannot be combined with --store")
+        try:
+            store = named_store(name)
+        except StoreSettingError as exc:
+            raise SetupError(f"{path}: {exc}") from exc
+    return McpWiring(agent, path, store, managed, command, args, name)
+
+
 def _desktop_wiring() -> McpWiring | None:
     path = claude_desktop_config_path()
     mcp_servers = load_json_object(path).get("mcpServers")
@@ -413,9 +435,7 @@ def _desktop_wiring() -> McpWiring | None:
     if not isinstance(entry, dict):
         return None
     # install rewrites `mcpServers.engmem` whatever wrote it, so it is always install's to fix
-    return McpWiring(
-        "claude-desktop", path, store_argument(entry.get("args")), True, *_launch(entry)
-    )
+    return _wiring("claude-desktop", path, entry, True)
 
 
 def _codex_wiring() -> McpWiring | None:
@@ -427,7 +447,7 @@ def _codex_wiring() -> McpWiring | None:
     if not isinstance(entry, dict):
         return None
     managed = _split_codex_block(path, text) is not None
-    return McpWiring("codex", path, store_argument(entry.get("args")), managed, *_launch(entry))
+    return _wiring("codex", path, entry, managed)
 
 
 # the clients whose MCP entry lives in a config on this machine, and where that config is

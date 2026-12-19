@@ -21,6 +21,7 @@ from engmem.demo import (
     codex_home_paths,
     commit_once,
     decisions,
+    demo_env,
     doctor_findings,
     env_command,
     marker_of,
@@ -141,11 +142,11 @@ class Layout:
 
     @property
     def codex_env(self) -> dict[str, str]:
-        return {"CODEX_HOME": str(self.codex_home), "ENGMEM_HOME": str(self.store)}
+        return {"CODEX_HOME": str(self.codex_home), **demo_env(self.store)}
 
     @property
     def claude_env(self) -> dict[str, str]:
-        return {"ENGMEM_HOME": str(self.store)}
+        return demo_env(self.store)
 
     @property
     def claude_command(self) -> str:
@@ -160,7 +161,7 @@ def _claude_project_files(store: Path) -> dict[str, str]:
     """Claude Code's MCP entry and shell environment for the storefront, both naming the demo
     store; the engineer's ~/.claude and ~/.claude.json are never opened."""
     mcp = {"mcpServers": {"engmem": stdio_mcp_entry(store)}}
-    settings = {"env": {"ENGMEM_HOME": str(store)}}
+    settings = {"env": demo_env(store)}
     return {
         MCP_CONFIG: json.dumps(mcp, indent=2) + "\n",
         CLAUDE_SETTINGS: json.dumps(settings, indent=2) + "\n",
@@ -269,6 +270,7 @@ def _codex_routes(config: Path) -> list[_Route]:
     shell = variables.get("ENGMEM_HOME") if isinstance(variables, dict) else None
     return [
         _route(CODEX, mcp_source, mcp_store),
+        _config_route(CODEX, variables, config.parent.parent),
         _route(CODEX, shell_source, store_path_of(shell) if isinstance(shell, str) else None),
     ]
 
@@ -287,9 +289,20 @@ def _claude_routes(mcp_config: Path, settings: Path) -> list[_Route]:
         value = env.get("ENGMEM_HOME") if isinstance(env, dict) else None
         store = store_path_of(value) if isinstance(value, str) else None
         routes.append(_route(CLAUDE, f"ENGMEM_HOME in env, {settings}", store))
+        routes.append(_config_route(CLAUDE, env, settings.parents[2]))
     except SetupError as exc:
         routes.append(_Route(CLAUDE, str(settings), None, str(exc)))
     return routes
+
+
+def _config_route(client: str, env: object, root: Path) -> _Route:
+    config = root / "demo-config"
+    if (
+        not isinstance(env, dict) or env.get("XDG_CONFIG_HOME") != str(config)
+        or config.resolve() != config or (config / "engmem" / "workspaces.json").exists()
+    ):
+        return _Route(client, "XDG_CONFIG_HOME", None, "expected isolated walkthrough settings")
+    return _Route(client, "XDG_CONFIG_HOME", None)
 
 
 def _route(client: str, source: str, store: Path | None) -> _Route:

@@ -39,7 +39,7 @@ from engmem.walkthrough import cmd_walkthrough
 
 
 _STORE_HELP = (
-    "path to the engmem store (default: $ENGMEM_HOME, else the store saved by "
+    "explicit store path (overrides workspaces, then $ENGMEM_HOME, then the store saved by "
     "`engmem store set`, else ~/Developer/engmem)"
 )
 
@@ -236,9 +236,14 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
             "refuses writes, does not limit who reads"
         ),
     )
-    _add_store_option(mcp_parser)
+    route = mcp_parser.add_mutually_exclusive_group()
+    route.add_argument("--store", help=_STORE_HELP)
+    route.add_argument("--workspace", help="pin this server to one registered workspace")
     mcp_parser.set_defaults(func=cmd_mcp)
 
+    from engmem.workspace_cli import add_workspace
+
+    add_workspace(subparsers)
     store_parser = subparsers.add_parser(
         "store", help="show which store is used and why, or save the one to use by default"
     )

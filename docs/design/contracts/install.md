@@ -192,7 +192,8 @@ command. Saving is its own command, `engmem store set X` (`contracts/runtime.md`
 
 So when `X` is not the store that commands run without `--store` will resolve, install prints a
 second stdout line naming that store, where it came from, and the action: `engmem store set X`,
-or `ENGMEM_HOME=X` when the environment variable is what decides. Before any note existed,
+or `ENGMEM_HOME=X` when the environment variable is what decides. With registered
+workspaces, inspect `engmem workspace list` and the current project binding instead. Before any note existed,
 install printed `store=X` and said nothing else, and every later draft, search and telemetry row
 went to a different store than the one just created — or failed with "store not found".
 `claude-desktop` gets the note too since US-05: its MCP entry records `X`, but the CLI does not
