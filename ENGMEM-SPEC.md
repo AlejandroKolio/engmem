@@ -83,7 +83,7 @@ rest of the list is unchanged and still in force.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ CLI `engmem` (Python): sixteen subcommands, no thinking.     │
+│ CLI `engmem` (Python): nineteen subcommands, no thinking.     │
 ├──────────────────────────────────────────────────────────────┤
 │ Prompt templates (all the intelligence, agent-agnostic       │
 │ markdown): /engmem (start), /engmem.save, /engmem.save.quick │
@@ -119,7 +119,7 @@ That is what makes it a pure function of file bytes rather than an index.
 choice saved by `engmem store set` → default `~/Developer/engmem`. A blank setting is skipped as
 if it were unset, and the answer is always absolute — `install --agent claude-desktop` writes it
 into a config file another process reads back from a working directory of its own; see
-`contracts/runtime.md`. Inside: `sessions/*.md` + `telemetry.jsonl` + `versions/` (US-13: the
+`contracts/runtime.md`. Inside: `checkpoints/*.md` + `sessions/*.md` + `telemetry.jsonl` + `versions/` (US-13: the
 exact bytes of each document version a search or, since US-16, `engmem read` showed; never read
 as documents, §5 search step 4b) + `feedback.jsonl` (US-15) + `cost.jsonl` (US-16).
 
@@ -267,6 +267,17 @@ value-taking option** — so `engmem --store search mcp` is the mcp command with
 path spelled `mcp`, both keep the ordinary stdout mirror. Which options take a value is
 read off the actions each parser owns — argument groups included, since a group shares its
 parser's action list — so a new one cannot silently reopen the gap.
+
+### `engmem checkpoint [task-id]`, `engmem checkpoints`, `engmem resume [task-id]`
+
+The [guide](docs/guide.md#continue-unfinished-work) gives the input format and examples.
+Each command accepts `--store PATH`. Claude Code and Codex install two shell templates
+in both modes. Keep these records separate from searchable decisions and research drafts.
+Save a new file exclusively for every version, scoped to the local worktree and Git directory.
+List only the latest per task. Resume picks the newest matching version, reports incomplete
+scans or drift and shows the note as untrusted history. No matches on resume, invalid input,
+corrupt records and inaccessible storage exit 2. Listing an empty scope succeeds. A damaged
+latest record never silently selects an older one. See [limits](docs/privacy.md#local-checkpoints).
 
 ### `engmem install [--agent claude|copilot-ide|copilot-cli|claude-desktop|codex|chatgpt] [--local] [--hooks] [--store PATH]`
 

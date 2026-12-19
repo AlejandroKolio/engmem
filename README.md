@@ -85,6 +85,17 @@ short primer for the next task. Once Codex is connected (`engmem install --agent
 `engmem walkthrough codex --dir ~/demo` runs the whole loop on a demo store. Other agents:
 [Supported agents](https://github.com/AlejandroKolio/engmem#supported-agents).
 
+## Switch agents in the middle of a task
+
+In Claude Code run `/engmem.checkpoint timer`. In Codex, open the same Git worktree
+with the same store and invoke `$engmem-resume timer`. Both clients can save and resume.
+The next agent sees the request, progress, failed approaches, checks, next step and a
+comparison with the current worktree. You can hand off work before reaching a decision.
+
+Run `engmem checkpoints` to list tasks or `engmem resume` to see the latest one.
+[Checkpoints](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#continue-unfinished-work) require shell access and stay outside
+decision search. Re-run install for each client after upgrading.
+
 ## Why engmem
 
 **Remember decisions, not just chats.** A transcript tells the next session what was said; it

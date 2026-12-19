@@ -47,6 +47,8 @@ STAMPED_NAMES = {
     "engmem.md": "engmem.start",
     "engmem.save.md": "engmem.save",
     "engmem.save.quick.md": "engmem.save.quick",
+    "engmem.checkpoint.md": "engmem.checkpoint",
+    "engmem.resume.md": "engmem.resume",
     "engmem.prompt.md": "engmem.start",
     "engmem.save.prompt.md": "engmem.save",
     "engmem.save.quick.prompt.md": "engmem.save.quick",
@@ -73,6 +75,8 @@ def _assert_installed_template(path: Path, installed_name: str, mode: str | None
         f"(Claude Code ignores it otherwise); got {lines[0]!r}"
     )
     closing = lines.index("---", 1)
+    if installed_name in ("engmem.checkpoint.md", "engmem.resume.md"):
+        mode = None
     _assert_stamped(path, lines[closing + 1], _stamp(STAMPED_NAMES[installed_name], mode))
 
 

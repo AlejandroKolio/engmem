@@ -20,7 +20,10 @@ def redirect_home(monkeypatch, home: Path) -> None:
 
 # the install/uninstall symmetry is itself under test, so these stay literals here rather than
 # being imported from engmem.install, which would assert the product's values against themselves
-INSTALLED_NAMES = ("engmem.md", "engmem.save.md", "engmem.save.quick.md")
+INSTALLED_NAMES = (
+    "engmem.md", "engmem.save.md", "engmem.save.quick.md",
+    "engmem.checkpoint.md", "engmem.resume.md",
+)
 INSTALLED_NAMES_COPILOT_IDE = (
     "engmem.prompt.md",
     "engmem.save.prompt.md",

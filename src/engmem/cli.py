@@ -8,6 +8,7 @@ from collections.abc import Container
 from typing import NoReturn
 
 from engmem import __version__, feedback
+from engmem.checkpoints import cmd_checkpoint
 from engmem.commands import (
     cmd_backfill,
     cmd_cost_record_baseline,
@@ -107,6 +108,19 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
         "--version", action="version", version=f"engmem {__version__}"
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    for name, description in (
+        ("checkpoint", "save unfinished work from stdin (Markdown with ## Task and ## Next step)"),
+        ("checkpoints", "list the latest checkpoint of each task in this worktree"),
+        ("resume", "show a checkpoint and compare the current worktree without changing it"),
+    ):
+        handoff = subparsers.add_parser(name, help=description, description=description)
+        if name != "checkpoints":
+            handoff.add_argument(
+                "task_id", nargs="?", help="task id (lowercase letters, digits, underscores, hyphens)"
+            )
+        _add_store_option(handoff)
+        handoff.set_defaults(func=cmd_checkpoint)
 
     search_parser = subparsers.add_parser("search", help="search prior engineering sessions")
     search_parser.add_argument("query")

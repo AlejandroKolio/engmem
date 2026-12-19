@@ -11,6 +11,7 @@ in [privacy.md](privacy.md); the rules behind each behaviour are in
 - [The store](#the-store)
 - [Daily or research mode](#daily-or-research-mode)
 - [The agent commands](#the-agent-commands)
+- [Continue unfinished work](#continue-unfinished-work)
 - [Search](#search)
 - [Read, export and write documents](#read-export-and-write-documents)
 - [Session documents](#session-documents)
@@ -84,7 +85,8 @@ root (a directory containing `.git`) — they refuse to run anywhere else.
 
 `codex` wires up both channels at once, because Codex (CLI, IDE extension and desktop app)
 runs shell commands and MCP servers alike: the skills are invoked as `$engmem`,
-`$engmem-save` and `$engmem-save-quick`, and the MCP server is there for the Codex surfaces
+`$engmem-save`, `$engmem-save-quick`, `$engmem-checkpoint` and `$engmem-resume`. The last two
+require a shell. The MCP server supplies the decision workflow on Codex surfaces
 without a shell. Codex's default `workspace-write` sandbox keeps the CLI from writing to a
 store outside the repository, and the skills reach for the shell first; add the store to
 `[sandbox_workspace_write] writable_roots` in `~/.codex/config.toml`, or approve each write
@@ -143,7 +145,8 @@ walkthrough's demo directory ([walkthroughs](#check-the-setup-doctor-and-walkthr
 ## The store
 
 The store location resolves in this order: `--store PATH` → `$ENGMEM_HOME` → the store saved
-with `engmem store set PATH` → `~/Developer/engmem`. It holds `sessions/*.md` (the documents),
+with `engmem store set PATH` → `~/Developer/engmem`. It holds
+`sessions/*.md` (the documents), `checkpoints/*.md` (unfinished work),
 `telemetry.jsonl` (append-only search log), `versions/` (an exact copy of each document version
 a search or `engmem read` showed, plus a `.gitattributes` that stops git from rewriting their
 line endings), `feedback.jsonl` (your usefulness assessments) and `cost.jsonl` (the size of
@@ -260,6 +263,55 @@ its own subagent, like `/code-review`, or takes another command as its argument,
 From there the rest of the line, that name included, becomes the task text and reaches the
 search. Under `claude -p` and the Agent SDK only the first command loads: the other skill does
 not run, and its name becomes part of the task text.
+
+## Continue unfinished work
+
+Use a checkpoint when you want to switch clients or sessions before finishing a task.
+Update your installed templates with `engmem install --agent claude` and
+`engmem install --agent codex` after upgrading. Both agents need a shell, the same
+local Git worktree and access to the same store outside that worktree.
+
+| Client | Save progress | Continue |
+|---|---|---|
+| Claude Code | `/engmem.checkpoint timer` | `/engmem.resume timer` |
+| Codex | `$engmem-checkpoint timer` | `$engmem-resume timer` |
+
+The agent writes the request and constraints, plan, progress, files, decisions,
+hypotheses and dead ends, checks, blockers and next action. Review that context before
+acting on it. The CLI takes the note on standard input. For example, in a POSIX shell:
+
+```bash
+engmem checkpoint timer <<'NOTE'
+## Task
+Keep the lantern lit across midnight without changing its public API.
+
+## Progress
+The timer now handles the date rollover. Resetting the counter did not fix the offset.
+
+## Checks
+The daytime test passed. The midnight test still fails in a different timezone.
+
+## Next step
+Check the timezone used to construct the midnight test input.
+NOTE
+engmem checkpoints
+engmem resume timer
+```
+
+Use UTF-8 Markdown up to 32 KiB. Both `## Task` and `## Next step` need text.
+Omit the ID to generate one on save or select the latest task on resume. Reuse an ID
+to record another immutable version. Each ID uses 1–64 lowercase ASCII letters, digits,
+hyphens or underscores and starts with a letter or digit. The list shows the latest
+version per task, newest first by UTC timestamp. Use the same `--store PATH` on all
+three commands if you override the default. Neither capture nor resume changes your
+working files, launches another agent, runs saved commands or publishes a decision.
+
+Resume compares branch, HEAD, the index and raw bytes of tracked and non-ignored
+untracked files. Check changes before trusting old test results. A raw difference
+can come from line endings or filters. Treat an incomplete scan as a reason to check
+manually. See [privacy and limits](privacy.md#local-checkpoints). Moving the checkout
+or replacing its Git directory can make its checkpoints unavailable. The Markdown
+files remain readable in the original store.
 
 ## Search
 

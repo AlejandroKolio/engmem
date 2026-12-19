@@ -42,12 +42,16 @@ from engmem.template_stamps import digest, read_stamp, stamp_line, written_by_en
 from engmem.user_files import SetupError, ensure_directory, read_user_file, replace_user_file
 
 
+_HANDOFF_TEMPLATES = ("engmem.checkpoint.md", "engmem.resume.md")
+
+
 # source filename -> installed filename; engmem.start.md installs as engmem.md
 # so the agent command is /engmem, not /engmem.start
 TEMPLATE_INSTALL_MAP = {
     "engmem.start.md": "engmem.md",
     "engmem.save.md": "engmem.save.md",
     "engmem.save.quick.md": "engmem.save.quick.md",
+    **{name: name for name in _HANDOFF_TEMPLATES},
 }
 
 
@@ -69,6 +73,12 @@ COPILOT_CLI_SKILL_MAP = {
 }
 
 
+CODEX_SKILL_MAP = {
+    **COPILOT_CLI_SKILL_MAP,
+    **{name: name.removesuffix(".md").replace(".", "-") for name in _HANDOFF_TEMPLATES},
+}
+
+
 # template bodies reference the dotted Claude command names; rewritten to the hyphenated skill
 # names for Copilot CLI. Longest pattern first, or /engmem.save.quick would decay into
 # /engmem-save.quick
@@ -80,7 +90,9 @@ COPILOT_CLI_COMMAND_RENAMES = (
 
 # Codex mentions a skill as `$name`, so every command reference becomes one; the lookbehind
 # keeps a path such as `~/Developer/engmem` out of it
-CODEX_COMMAND_REFERENCE = re.compile(r"(?<![\w.~/-])/engmem((?:\.save)?(?:\.quick)?)\b")
+CODEX_COMMAND_REFERENCE = re.compile(
+    r"(?<![\w.~/-])/engmem((?:\.save(?:\.quick)?|\.checkpoint|\.resume)?)\b"
+)
 # `$ARGUMENTS` is a Claude placeholder; under Codex the `$` would read as a skill mention
 CODEX_ARGUMENTS_PLACEHOLDER = ('"$ARGUMENTS"', "the user's message that invoked this skill")
 
@@ -236,6 +248,8 @@ def _place_template(
 ) -> Conflict | None:
     """Writes the stamped template over `path`, or, when the user edited `path`, beside it,
     never over a `.engmem-new` the user is editing."""
+    if source_name in _HANDOFF_TEMPLATES:
+        mode = None
     text = _stamp_after_front_matter(
         content, stamp_line(source_name, __version__, content, mode)
     )
@@ -259,7 +273,10 @@ def _place_template(
 
 
 def _template_source(source_name: str) -> str:
-    return (resources.files("engmem") / "templates" / source_name).read_text(encoding="utf-8")
+    folder = resources.files("engmem") / "templates"
+    if source_name in _HANDOFF_TEMPLATES:
+        folder = folder / "handoff"
+    return (folder / source_name).read_text(encoding="utf-8")
 
 
 def _file_copy(source_name: str, mode: Mode | None) -> str:
@@ -327,7 +344,7 @@ _SKILL_BODY_REWRITES = {
 
 def _install_skill_templates(skills_root: Path, agent: str, mode: Mode | None) -> list[Conflict]:
     conflicts = []
-    for source_name, skill_name in COPILOT_CLI_SKILL_MAP.items():
+    for source_name, skill_name in _SKILL_AGENTS[agent].items():
         content = _SKILL_BODY_REWRITES[agent](_file_copy(source_name, mode))
         content = _to_skill_front_matter(content, skill_name)
         skill_dir = skills_root / skill_name
@@ -401,11 +418,24 @@ def _remove_pending(path: Path) -> None:
     _unlink_reporting_failure(pending)
 
 
+def _keep_foreign_handoff(path: Path, source: str) -> bool:
+    if source not in _HANDOFF_TEMPLATES:
+        return False
+    try:
+        stamp, _ = read_stamp(read_document(path)[0])
+    except (OSError, ValueError):
+        stamp = None
+    if stamp and stamp.name == source.removesuffix(".md"):
+        return False
+    print(f"kept {path}: no matching engmem template stamp")
+    return True
+
+
 def _remove_files(paths: Iterable[Path]) -> tuple[int, int]:
     removed = failed = 0
     for path in paths:
         _remove_pending(path)
-        if not path.is_file():
+        if not path.is_file() or _keep_foreign_handoff(path, path.name):
             continue
         if _unlink_reporting_failure(path):
             removed += 1
@@ -414,13 +444,13 @@ def _remove_files(paths: Iterable[Path]) -> tuple[int, int]:
     return removed, failed
 
 
-def _remove_skill_dirs(skills_root: Path) -> tuple[int, int]:
+def _remove_skill_dirs(skills_root: Path, agent: str) -> tuple[int, int]:
     removed = failed = 0
-    for skill_name in COPILOT_CLI_SKILL_MAP.values():
+    for source, skill_name in _SKILL_AGENTS[agent].items():
         skill_dir = skills_root / skill_name
         skill_file = skill_dir / "SKILL.md"
         _remove_pending(skill_file)
-        if not skill_file.is_file():
+        if not skill_file.is_file() or _keep_foreign_handoff(skill_file, source):
             continue
         if not _unlink_reporting_failure(skill_file):
             failed += 1
@@ -503,7 +533,7 @@ _HOME_SCOPED_AGENTS = {
 }
 
 # agents whose installed artifacts are SKILL.md directories, not flat template files
-_SKILL_AGENTS = ("copilot-cli", "codex")
+_SKILL_AGENTS = {"copilot-cli": COPILOT_CLI_SKILL_MAP, "codex": CODEX_SKILL_MAP}
 # agents wired through an MCP server entry; the first two write no templates at all
 _MCP_ONLY_AGENTS = ("claude-desktop", "chatgpt")
 _MCP_AGENTS = tuple(MCP_CONFIGS)
@@ -558,7 +588,7 @@ def _template_paths_for_agent(agent: str, local: bool) -> list[Path]:
     if dest_dir is None:
         return []
     if agent in _SKILL_AGENTS:
-        return [dest_dir / name / "SKILL.md" for name in COPILOT_CLI_SKILL_MAP.values()]
+        return [dest_dir / name / "SKILL.md" for name in _SKILL_AGENTS[agent].values()]
     install_map = _AGENT_TEMPLATE_MAPS.get(agent, {})
     return [dest_dir / name for name in install_map.values()]
 
@@ -611,7 +641,9 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     entries_removed = entries_failed = hooks_removed = hooks_failed = 0
     hook_notes: list[str] = []
     if args.agent in _SKILL_AGENTS:
-        removed, failed = _remove_skill_dirs(_agent_command_dir(args.agent, args.local))
+        removed, failed = _remove_skill_dirs(
+            _agent_command_dir(args.agent, args.local), args.agent
+        )
     elif args.agent in ("claude-desktop", "chatgpt"):
         removed = failed = 0
     else:
