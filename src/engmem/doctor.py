@@ -137,7 +137,17 @@ def diagnose(agent: str, local: bool, explicit: str | None) -> list[Finding]:
     if agent in MCP_CONFIGS:
         findings += _mcp_findings(agent, choice)
     if (agent in MCP_CONFIGS or agent == "chatgpt") and choice is not None:
-        findings.append(_mcp_runtime_finding(agent, *_server_store(agent, choice.path)))
+        server, where = _server_store(agent, choice.path)
+        if (
+            choice.source in (StoreSource.FLAG, StoreSource.WORKSPACE)
+            and os.path.realpath(server) != os.path.realpath(choice.path)
+        ):
+            findings.append(Finding(
+                Status.UNVERIFIED, "mcp runtime",
+                "MCP uses a different store. Its log was not read. Check the client profile and restart it.",
+            ))
+        else:
+            findings.append(_mcp_runtime_finding(agent, server, where))
     if agent == "chatgpt":
         findings += _bridge_findings()
     else:
@@ -153,6 +163,19 @@ def _store_findings(explicit: str | None) -> tuple[list[Finding], StoreChoice | 
     findings = [Finding(Status.OK, "store", f"{choice.path} — source: {source_description(choice)}")]
     if choice.source not in (StoreSource.FLAG, StoreSource.ENV):
         return findings, choice
+    if choice.source is StoreSource.FLAG:
+        try:
+            fallback = locate_store(None)
+        except StoreSettingError as exc:
+            findings.append(Finding(Status.ERROR, "saved choice", str(exc)))
+            return findings, choice
+        if fallback.workspace:
+            if os.path.realpath(fallback.path) != os.path.realpath(choice.path):
+                findings.append(Finding(
+                    Status.WARNING, "store",
+                    f"without --store this directory selects workspace {fallback.workspace} at {fallback.path}",
+                ))
+            return findings, choice
     try:
         saved = saved_store()
     except StoreSettingError as exc:
@@ -527,6 +550,14 @@ def _entry_finding(wiring: McpWiring, choice: StoreChoice | None) -> Finding:
         )
     cli = f"{choice.path} (source: {source_description(choice)})"
     verdict = wiring_verdict(wiring, choice.path)
+    if wiring.workspace:
+        pin = f"--workspace {wiring.workspace} ({wiring.store})"
+        if verdict is WiringVerdict.MATCHES:
+            return Finding(Status.OK, "mcp entry", f"{launches} with {pin} — the same store as the CLI")
+        return Finding(
+            Status.WARNING, "mcp entry",
+            f"{launches} with {pin}, CLI uses {cli}. Check the client profile and restart it.",
+        )
     if verdict is WiringVerdict.INVALID:
         return Finding(
             Status.ERROR, "mcp entry",

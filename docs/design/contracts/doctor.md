@@ -192,6 +192,11 @@ Codex, an `AGENTS.override.md` is a warning, because Codex then never reads the 
 
 ## The MCP runtime is what the server logged (US-26)
 
+When the CLI explicitly selects a store or resolves a workspace and an MCP entry
+points elsewhere, doctor reports the mismatch without reading the other store's
+logs. A named pin resolves through the workspace registry. Check the client
+profile and restart the server to apply a changed selection.
+
 A client starts `engmem mcp` once and keeps that process. After `uv tool upgrade engmem` the
 package on disk is new, and the server answering the client is still the old one until the
 client restarts. The `mcp command` probe runs the configured command afresh, so it reports the

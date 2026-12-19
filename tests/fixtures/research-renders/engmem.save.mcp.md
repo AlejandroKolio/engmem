@@ -241,10 +241,9 @@ For publication, include step 3’s `supersedes` if confirmed.
     keep the finished text in your reply; the draft stays a draft, out of search. Only if the
     user then explicitly asks, write it by hand as `sessions/<id>.md` in the store, and tell
     them it was saved outside engmem's checks: no version check, no Reuse Log check, no lock.
-    The store is the first line of `engmem store show`. Without a shell: `$ENGMEM_HOME` if
-    set, else the path saved in `$XDG_CONFIG_HOME/engmem/store` (default
-    `~/.config/engmem/store`; `%APPDATA%\engmem\store` on Windows) if that file exists, else
-    `~/Developer/engmem`.
+    Use the first line of `engmem store show`. Without a shell or if resolution fails,
+    never write by hand. Never infer a workspace from `$ENGMEM_HOME`, `~/.config/engmem/store`
+    or `~/Developer/engmem`.
 
 ### Finish the replacement
 

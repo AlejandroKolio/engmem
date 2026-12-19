@@ -217,7 +217,9 @@ measurement protocol.
   `engmem_create_draft`, `engmem_complete_draft`). One shell call,
   `git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name`, gives the
   repository, the sha for `verified_at`, the branch and the author. `store show` is only where
-  the save needs it, naming the store for a file the user asks to write by hand. The quick save
+  the save needs it, naming the store for a file the user asks to write by hand.
+  The full save declines a manual write without a shell or after a resolution error.
+  A saved path or an environment variable alone cannot identify the current workspace. The quick save
   makes those three calls after the one confirmation, so a decline writes nothing. The two writes
   keep every check that protects the data: the id, the mode, the version read.
 - **A daily document holds the product.** The front matter as before, without `capture_minutes`;

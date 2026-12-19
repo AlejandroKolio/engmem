@@ -78,7 +78,11 @@ def claim(root: Path, written_through: list[Path], marker_text: str) -> None:
             f"{root} was built by `{built_by.strip()}`, another walkthrough — choose a new "
             f"directory for this one"
         )
-    require_contained(root, written_through)
+    config = root / "demo-config"
+    registry = config / "engmem" / "workspaces.json"
+    require_contained(root, [*written_through, config, registry.parent, registry])
+    if registry.exists():
+        raise SetupError("demo-config contains a workspace registry — choose a new walkthrough directory")
     ensure_directory(root, "walkthrough directory")
     if not marker.is_file():
         write_new(marker, marker_text)
@@ -177,8 +181,13 @@ def _git(directory: Path, *argv: str) -> subprocess.CompletedProcess:
         raise SetupError(f"cannot run `git` in {directory}: {exc}") from exc
 
 
+def demo_env(store: Path) -> dict[str, str]:
+    return {"ENGMEM_HOME": str(store), "XDG_CONFIG_HOME": str(store.parent / "demo-config")}
+
+
 def _base_codex_config(store: Path) -> str:
     quoted = toml_string(str(store))
+    variables = ", ".join(f"{key} = {toml_string(value)}" for key, value in demo_env(store).items())
     return (
         "# Codex settings for the engmem walkthrough, read only when CODEX_HOME names this "
         "directory\n"
@@ -186,7 +195,7 @@ def _base_codex_config(store: Path) -> str:
         "[sandbox_workspace_write]\n"
         f"writable_roots = [{quoted}]\n\n"
         "[shell_environment_policy]\n"
-        f"set = {{ ENGMEM_HOME = {quoted} }}\n\n"
+        f"set = {{ {variables} }}\n\n"
     )
 
 

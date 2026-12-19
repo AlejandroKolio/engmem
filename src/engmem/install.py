@@ -812,11 +812,13 @@ def _store_note(store: Path, agent: str) -> str | None:
     try:
         later = locate_store(None)
     except StoreSettingError as exc:
-        return f"note: {who} will stop with an error until the saved choice is fixed: {exc}"
+        return f"note: {who} will stop with an error until the store selection is fixed: {exc}"
     # compared resolved: two spellings of one directory are the store they will find
     if store.resolve() == later.path.resolve():
         return None
-    if later.source is StoreSource.ENV:
+    if later.source is StoreSource.WORKSPACE:
+        action = "check `engmem workspace list` and the current project binding"
+    elif later.source is StoreSource.ENV:
         action = f"set ENGMEM_HOME={store} to use this store"
     else:
         action = f"run `engmem store set {shell_argument(str(store))}` to make it their store"

@@ -32,6 +32,13 @@ needs the preview's fingerprint, refuses an existing file and a path inside the 
 the store byte-identical. There is no MCP tool for it, so an agent connected over MCP cannot take
 a document out of the store. Spotting secrets in the text is not its job: read the preview.
 
+**Workspace registry.** `workspaces.json` beside the settings below contains workspace
+names, store locations, project directories and an optional fallback. Anyone with access
+to this file can learn those paths. `engmem workspace remove NAME` forgets the registration
+and leaves the store intact. Use separate OS accounts or filesystem permissions for access
+control. An agent with shell access can still read other stores, and a client configured
+with multiple servers can query each one.
+
 **Two one-line setting files.** `~/.config/engmem/store` and
 `~/.config/engmem/mode` (`$XDG_CONFIG_HOME/engmem/`; `%APPDATA%\engmem\` on Windows) are
 written only by `engmem store set` and `engmem mode set`, each holding one line. Neither

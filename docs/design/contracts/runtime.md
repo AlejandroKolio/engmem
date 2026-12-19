@@ -1,10 +1,29 @@
 # Contract: store resolution and failure reporting
 
-Source: `src/engmem/runtime.py` and `src/engmem/settings.py`. The store resolves `--store PATH`, then `ENGMEM_HOME`, then
+Source: `src/engmem/runtime.py` and `src/engmem/settings.py`. Without workspaces the store resolves `--store PATH`, then `ENGMEM_HOME`, then
 the choice saved by `engmem store set`, then `~/Developer/engmem` (`ENGMEM-SPEC.md` §3). This
 file records what that order leaves open: what counts as a setting, what shape the answer takes,
 where the saved choice lives and what happens when it cannot be read, and why a failure is
 printed twice. It also records the second one-line setting, the mode (US-08).
+
+## Workspace selection
+
+`workspaces.py` stores the optional registry in `workspaces.json` beside the saved
+choice. Only user configuration supplies bindings. No repository file can register
+a directory. Registry updates lock the read-modify-write sequence and replace the
+file atomically. Store directories cannot overlap. Project roots can nest.
+
+For store-consuming CLI commands, a nonblank `--store` overrides routing. With any
+workspaces registered, match the resolved working directory against canonical project
+roots, comparing path components. The deepest match wins. Only an unmatched directory
+uses the user-wide fallback, and without one the command refuses. A broken registry or
+an unavailable selected store cannot silently activate the legacy store.
+
+`engmem mcp --workspace NAME` and `--store` are mutually exclusive. A named server
+selects the registered store at startup and keeps it for the process lifetime.
+Existing absolute pins do not follow the fallback. Use a separate client profile
+per workspace and restart it after changing configuration. Direct filesystem access
+and explicit paths remain outside the protection of automatic routing.
 
 ## The saved choice: one file, one line (US-05, owner decision 2026-10-07)
 

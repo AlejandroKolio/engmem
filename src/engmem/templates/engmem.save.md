@@ -273,6 +273,7 @@ refuses, fix what it names and call again. If complete fails after create succee
 or a call fails for a reason the document cannot fix, publish nothing: tell the user why and keep
 the text in your reply. Write `sessions/<id>.md` by hand only if the user then asks, in the store
 the first line of `engmem store show` names, and say it was saved outside engmem's checks.
+Without a shell or if resolution fails, never write by hand.
 In daily mode skip the research steps below and go to **Finish the replacement**.
 
 <!-- engmem-branch: end -->
@@ -312,10 +313,9 @@ In daily mode skip the research steps below and go to **Finish the replacement**
     keep the finished text in your reply; the draft stays a draft, out of search. Only if the
     user then explicitly asks, write it by hand as `sessions/<id>.md` in the store, and tell
     them it was saved outside engmem's checks: no version check, no Reuse Log check, no lock.
-    The store is the first line of `engmem store show`. Without a shell: `$ENGMEM_HOME` if
-    set, else the path saved in `$XDG_CONFIG_HOME/engmem/store` (default
-    `~/.config/engmem/store`; `%APPDATA%\engmem\store` on Windows) if that file exists, else
-    `~/Developer/engmem`.
+    Use the first line of `engmem store show`. Without a shell or if resolution fails,
+    never write by hand. Never infer a workspace from `$ENGMEM_HOME`, `~/.config/engmem/store`
+    or `~/Developer/engmem`.
 
 <!-- engmem-branch: end -->
 ### Finish the replacement

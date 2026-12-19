@@ -151,7 +151,12 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     # stdout here is MCP JSON-RPC only — fail() (both streams) must never be called from this
     # function.
     try:
-        store = resolve_store(args.store)
+        if args.workspace is None:
+            store = resolve_store(args.store)
+        else:
+            from engmem.workspace_cli import named_store
+
+            store = named_store(args.workspace)
     except StoreSettingError as exc:
         print(f"error: engmem mcp: {exc}", file=sys.stderr)
         return 2
@@ -553,6 +558,11 @@ def cmd_backfill(args: argparse.Namespace) -> int:
 def _wiring_line(wiring: McpWiring, store: Path) -> str:
     where = f"{wiring.agent}: {wiring.config}"
     verdict = wiring_verdict(wiring, store)
+    if wiring.workspace is not None:
+        pin = f"--workspace {wiring.workspace}"
+        if verdict is WiringVerdict.MATCHES:
+            return f"{where} launches the MCP server with {pin} — matches"
+        return f"mismatch: {where} uses {pin} — check the MCP profile before starting the agent"
     if verdict is WiringVerdict.AT_LAUNCH:
         return (
             f"{where} launches the MCP server without --store — it resolves the store at "
@@ -617,6 +627,11 @@ def cmd_store_set(args: argparse.Namespace) -> int:
     """Saves the store every command and template without an override will use from now on."""
     if not args.path.strip():
         fail("engmem store set: PATH is blank — name the store directory to save")
+        return 2
+    from engmem.workspaces import list_workspaces
+
+    if list_workspaces()[0]:
+        fail("engmem store set: workspaces are configured — use engmem workspace use NAME")
         return 2
     store = resolve_store(args.path)
     if "\n" in str(store) or "\r" in str(store):

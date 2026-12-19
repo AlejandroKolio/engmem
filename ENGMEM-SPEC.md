@@ -83,7 +83,7 @@ rest of the list is unchanged and still in force.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ CLI `engmem` (Python): twenty subcommands, no thinking.       │
+│ CLI `engmem` (Python): twenty-one subcommands, no thinking.   │
 ├──────────────────────────────────────────────────────────────┤
 │ Prompt templates (all the intelligence, agent-agnostic       │
 │ markdown): /engmem (start), /engmem.save, /engmem.save.quick │
@@ -115,7 +115,7 @@ directory changes nothing observable except latency; it is disposable, reconstru
 and never consulted as an authority independent of the markdown files it was derived from.
 That is what makes it a pure function of file bytes rather than an index.
 
-**Store** resolves in this order: the `--store PATH` flag → the `ENGMEM_HOME` env var → the
+**Store** selection with no registered workspaces follows this order: the `--store PATH` flag → the `ENGMEM_HOME` env var → the
 choice saved by `engmem store set` → default `~/Developer/engmem`. A blank setting is skipped as
 if it were unset, and the answer is always absolute — `install --agent claude-desktop` writes it
 into a config file another process reads back from a working directory of its own; see
@@ -348,9 +348,21 @@ Idempotent (re-running = upgrade, nothing breaks):
    these settings files when asked with `--hooks`.)* See `docs/design/contracts/install.md`,
    "The SessionStart hook".
 
+### `engmem workspace`
+
+Each name selects a separate store. Use `create NAME [--store PATH] [--root DIR ...]`,
+`bind NAME DIR`, `unbind NAME DIR`, `use NAME`, `use --clear`, `list` and `remove NAME`.
+Removal forgets the registration and preserves the files. While any workspace exists,
+an explicit `--store` wins. Otherwise the most specific bound directory containing the
+working directory wins, then the workspace selected by `use`. Without either, refuse.
+Ignore the legacy environment, saved and default choices in workspace mode.
+`engmem workspace mcp NAME [--read-only]` prints a separate server configuration.
+See `docs/design/contracts/runtime.md` for precedence and upgrade considerations.
+
 ### `engmem store show [--store PATH]` / `engmem store set PATH`
 
-Added by US-05. `store set` saves `PATH`, made absolute the way `--store` is, as the one line of
+With registered workspaces, `store set` refuses changes and `store show` can report
+`source: workspace NAME`. Without workspaces, the US-05 command `store set` saves `PATH`, made absolute the way `--store` is, as the one line of
 the setting file (§3), atomically; it does not create the store (`engmem install` does, and
 `set` says so when `sessions/` is missing) and it names an `ENGMEM_HOME` that still takes
 precedence in the current shell. `store show` prints `store: <path>` on its first line — the
@@ -482,7 +494,7 @@ check is not performed (AC-18.3, the US-11 snapshot unchanged). `PASS`, exit 0, 
 hold; otherwise `NOT COMPLETE`, exit 1; exit 2 when `PATH` holds no handoff marker. See
 `docs/walkthrough-handoff.md` and `docs/design/contracts/install.md`, "Walkthrough: a handoff".
 
-### `engmem mcp [--store PATH] [--read-only]`
+### `engmem mcp [--store PATH | --workspace NAME] [--read-only]`
 
 Author-approved addition beyond §9, which parks "MCP server" until the author asks for
 it explicitly — this is that ask (milestone M3 of the MCP server feature). Runs an MCP
@@ -490,9 +502,9 @@ stdio server exposing search as a tool call, so an MCP-capable client (e.g. Clau
 Desktop, wired up by `engmem install --agent claude-desktop`) can call it directly
 instead of a human pasting `engmem search` output across the paste-bridge.
 
-1. Resolves the store the same way `search` does (`--store`, then `ENGMEM_HOME`, then
-   the saved choice, then the default; a saved choice that cannot be read exits 2 with the
-   cause on stderr only) and runs the protocol loop until stdin closes; the exit code is
+1. With `--workspace NAME`, resolves that registration at startup regardless of the
+   working directory. Otherwise uses the same store as `search`. Resolution errors exit 2
+   on stderr only. The store stays fixed until stdin closes. The exit code is
    whatever the loop returns. `--read-only` lists only the two search tools and refuses
    every other tool as unknown, for a server reachable from outside this machine. It
    refuses writes only: it does not keep a reader who reaches the server from searching

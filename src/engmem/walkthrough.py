@@ -22,6 +22,7 @@ from engmem.demo import (
     claim,
     codex_home_paths,
     decisions,
+    demo_env,
     doctor_findings,
     env_command,
     marker_of,
@@ -135,7 +136,7 @@ class Layout:
 
     @property
     def env(self) -> dict[str, str]:
-        return {"CODEX_HOME": str(self.codex_home), "ENGMEM_HOME": str(self.store)}
+        return {"CODEX_HOME": str(self.codex_home), **demo_env(self.store)}
 
 
 def cmd_walkthrough(args: argparse.Namespace) -> int:

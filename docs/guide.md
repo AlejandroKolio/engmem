@@ -148,7 +148,7 @@ walkthrough's demo directory ([walkthroughs](#check-the-setup-doctor-and-walkthr
 
 ## The store
 
-The store location resolves in this order: `--store PATH` → `$ENGMEM_HOME` → the store saved
+Without workspaces, the store location resolves in this order: `--store PATH` → `$ENGMEM_HOME` → the store saved
 with `engmem store set PATH` → `~/Developer/engmem`. It holds
 `sessions/*.md` (the documents), `checkpoints/*.md` (unfinished work),
 `telemetry.jsonl` (append-only search log), `versions/` (an exact copy of each document version
@@ -161,7 +161,7 @@ does not save it — `--store` always means "this command only" — and install 
 store it just used is not the one later commands will find:
 
 ```bash
-engmem store set ~/notes/engmem   # every command and installed template without --store uses it
+engmem store set ~/notes/engmem   # saved choice when no workspace or override applies
 engmem store show                 # the effective store, where it came from, and any MCP entry
                                   # (Claude Desktop, Codex) still pointing at a different store
 ```
@@ -172,6 +172,66 @@ record the store in their MCP entry at install time, so after a `store set` re-r
 for those agents (`store show` prints the exact command); ChatGPT's `tunnel-client` profile
 records it too, and `store show` does not inspect that profile. No documents are ever moved
 for you.
+
+## Workspaces
+
+Use separate stores when the same query should return different decisions at work and
+at home. A single workspace can span several repositories. Search runs across that
+store unless you narrow it with `--repo`. Checkpoints, drafts and logs also follow
+the selected store. The daily or research mode remains a user setting.
+
+For existing project directories, try the following in a shell.
+
+```bash
+engmem workspace create work --root ~/company
+engmem workspace create personal --root ~/personal
+engmem workspace create study --root ~/personal/courses
+engmem workspace bind work ~/clients
+engmem workspace list
+cd ~/personal/courses
+engmem store show
+```
+
+The deepest matching root wins, so this selects `study`. Workspace names start with
+a lowercase ASCII letter and contain up to 63 lowercase ASCII letters, digits,
+underscores and hyphens. Avoid Windows device names. Repeat `--root` to bind
+several directories at creation. Each new store defaults to
+`~/Developer/engmem-workspaces/NAME`. To register existing notes, use
+`engmem workspace create archive --store ~/notes/engmem` after reviewing the contents.
+No documents move. Keep the stores separate, without nesting one inside another.
+
+Outside bound directories, commands that need a store stop unless you choose a fallback
+with `engmem workspace use personal`. This applies across shells for your user.
+`engmem workspace use --clear` removes the fallback and keeps directory bindings.
+An explicit `--store PATH` overrides workspace routing. While any workspace is registered,
+neither `ENGMEM_HOME` nor the choice saved by `engmem store set` selects a store. The saved path stays
+intact and `engmem store set` refuses changes until the last workspace is removed.
+
+Walkthrough launch commands set `XDG_CONFIG_HOME` to a separate `demo-config`
+directory for the demo process, so its shell uses the demo store. Recreate older
+walkthroughs in a new directory before using them with workspaces.
+
+### Pin a client to one workspace
+
+```bash
+engmem workspace mcp personal --read-only
+```
+
+Use the printed JSON entry in a dedicated personal MCP profile. It starts
+`engmem mcp --workspace personal --read-only`. Omit `--read-only` for a profile that
+also saves notes. Keep the work server out of this profile. Previously installed clients
+can have an absolute `--store` that still points to work. Review and remove conflicting
+entries, then restart the client. A running server keeps its original store even if
+you switch directories or change the fallback. Check the CLI separately with
+`engmem store show` if the agent also uses a shell. Routing cannot prevent an agent
+with filesystem access from opening other stores directly.
+
+### Undo a binding
+
+`engmem workspace unbind work ~/clients` drops one directory binding.
+`engmem workspace remove study` forgets the workspace and its bindings, leaving its
+files untouched. Check `engmem store show` afterwards. A parent directory may now win.
+Removing the last workspace restores the original store selection order.
 
 ## Daily or research mode
 
