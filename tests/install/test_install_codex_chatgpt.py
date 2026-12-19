@@ -15,7 +15,7 @@ from support.paths import REPO_ROOT
 
 from engmem.cli import main
 
-SKILL_NAMES = ("engmem", "engmem-save", "engmem-save-quick")
+SKILL_NAMES = ("engmem", "engmem-save", "engmem-save-quick", "engmem-checkpoint", "engmem-resume")
 CODEX_BEGIN = "# engmem-mcp-server: begin (managed by `engmem install --agent codex`)"
 
 
@@ -304,7 +304,7 @@ def test_codex_uninstall_hands_back_the_original_config_bytes(env, tmp_path, cap
     assert _codex_config(home).read_bytes() == original
     assert not any((_skills_root(home) / name).exists() for name in SKILL_NAMES)
     assert TRIGGER_RULE not in (home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
-    assert "3 template file(s) removed, 1 config entry(ies) removed" in out
+    assert "5 template file(s) removed, 1 config entry(ies) removed" in out
 
 
 def test_codex_uninstall_leaves_an_engmem_server_the_user_wrote(env, tmp_path, capsys):

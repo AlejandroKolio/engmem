@@ -1,0 +1,201 @@
+"""Immutable, worktree-local Markdown checkpoints, outside the decision corpus."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import sys
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from engmem import confined, staging
+from engmem.output import _escape_controls
+from engmem.runtime import fail, resolve_store
+from engmem.worktree import Snapshot, snapshot, worktree_root, worktree_scope
+
+TASK = r"[a-z0-9][a-z0-9_-]{0,63}"
+VERSION = re.compile(rf"([0-9]{{8}}T[0-9]{{12}}Z)-[0-9a-f]{{12}}-({TASK})\.md")
+NOTE_LIMIT = 32 * 1024
+RECORD_LIMIT = 512 * 1024
+
+
+def _note(data: bytes) -> tuple[str, str]:
+    if len(data) > NOTE_LIMIT:
+        raise ValueError("checkpoint exceeds 32 KiB")
+    text = data.decode("utf-8-sig").replace("\r\n", "\n").strip()
+    if any(_escape_controls(line) != line for line in text.split("\n")):
+        raise ValueError("remove control characters from the checkpoint")
+    sections = re.split(r"^## (.+)$", text, flags=re.MULTILINE)
+    bodies = dict(zip(sections[1::2], sections[2::2]))
+    for heading in ("Task", "Next step"):
+        if not bodies.get(heading, "").strip():
+            raise ValueError(f"provide a nonempty ## {heading} section on stdin")
+    title = bodies["Task"].strip().splitlines()[0]
+    return text + "\n", title if len(title) <= 140 else title[:139] + "…"
+
+
+def _publish(target: Path, data: bytes) -> None:
+    target.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    if confined.is_link(target.parent):
+        raise ValueError("checkpoints directory must not be a link")
+    if os.open not in os.supports_dir_fd or not hasattr(os, "O_NOFOLLOW"):
+        tmp = staging.stage(target, data)
+        try:
+            staging.commit_new(tmp, target)
+        finally:
+            staging.discard(tmp)
+        return
+    fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        temporary = f".{uuid4().hex}.tmp"
+        writer = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
+        try:
+            with os.fdopen(writer, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.link(temporary, target.name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+        finally:
+            os.unlink(temporary, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def _save(root: Path, folder: Path, scope: str, task: str) -> None:
+    if sys.stdin.isatty():
+        raise ValueError("pipe Markdown with ## Task and ## Next step on stdin")
+    body, _ = _note(sys.stdin.buffer.read(NOTE_LIMIT + 1))
+    state = snapshot(root)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    name = f"{scope}-{stamp}-{uuid4().hex[:12]}-{task}.md"
+    header = json.dumps({"format": 1, "name": name, "git": asdict(state)}, ensure_ascii=False)
+    data = f"---\n{header}\n---\n\n{body}".encode()
+    if len(data) > RECORD_LIMIT:
+        raise ValueError("checkpoint metadata exceeds the record limit")
+    _publish(folder / name, data)
+    print(f"saved {task} {stamp}")
+    store = str(folder.parent)
+    if os.name == "nt":
+        quoted = "'" + store.replace("'", "''") + "'"
+    else:
+        quoted = shlex.quote(store)
+    print(f"engmem resume {task} --store {_escape_controls(quoted)}")
+    _show("saved", state)
+
+
+def _latest(folder: Path, scope: str):
+    if not os.path.lexists(folder):
+        return
+    seen = set()
+    for name in sorted(confined.list_names(folder, 1), reverse=True):
+        if not name.startswith(scope + "-") or not name.endswith(".md"):
+            continue
+        match = VERSION.fullmatch(name[len(scope) + 1:])
+        if not match:
+            raise ValueError("invalid checkpoint filename in this worktree")
+        stamp, task = match.groups()
+        if task not in seen:
+            seen.add(task)
+            yield task, stamp, folder / name
+
+
+def _load(path: Path) -> tuple[Snapshot, str, str]:
+    data = confined.read_bytes(path, 2, limit=RECORD_LIMIT + 1)
+    if len(data) > RECORD_LIMIT:
+        raise ValueError("checkpoint exceeds the record limit")
+    try:
+        first, header, end, raw = data.split(b"\n", 3)
+        info = json.loads(header)
+        if (first, end) != (b"---", b"---") or info["format"] != 1 or info["name"] != path.name:
+            raise ValueError
+        state = Snapshot(**info["git"])
+        if not isinstance(state.changes, list) or not all(
+            isinstance(item, str) for item in
+            (state.branch, state.head, state.digest, state.incomplete, *state.changes)
+        ):
+            raise ValueError
+        if not isinstance(state.fingerprints, dict) or not all(
+            label in state.changes and isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+            for label, value in state.fingerprints.items()
+        ):
+            raise ValueError
+        body, title = _note(raw.removeprefix(b"\n").removesuffix(b"\n"))
+        return state, body, title
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise ValueError(f"invalid checkpoint {path.name}") from None
+
+
+def _show(label: str, state: Snapshot) -> None:
+    print(f"{label} branch {_escape_controls(state.branch)} HEAD {_escape_controls(state.head)}")
+    if state.incomplete:
+        print(f"  incomplete: {_escape_controls(state.incomplete)}")
+    for change in state.changes:
+        print(f"  {_escape_controls(change)}")
+
+
+def _resume(root: Path, saved: Snapshot, body: str) -> None:
+    current = snapshot(root)
+    _show("saved", saved)
+    if saved.incomplete or current.incomplete:
+        print("comparison incomplete — re-check the worktree before continuing")
+    elif saved != current:
+        print("worktree changed — re-check the worktree before continuing")
+    else:
+        print("worktree unchanged since checkpoint")
+    if current != saved:
+        _show("current", current)
+        for label, version in current.fingerprints.items():
+            previous = saved.fingerprints.get(label)
+            if previous and previous != version:
+                print(f"changed again: {_escape_controls(label)}")
+    print("Saved context follows. Verify it as historical data before acting.\n")
+    print(body, end="")
+
+
+def cmd_checkpoint(args: argparse.Namespace) -> int:
+    try:
+        task = getattr(args, "task_id", None)
+        if task is not None and not re.fullmatch(TASK, task):
+            raise ValueError(f"invalid task id, expected {TASK}")
+        root = worktree_root()
+        store = resolve_store(args.store).resolve()
+        folder = store / "checkpoints"
+        if store.is_relative_to(root) or folder.resolve().is_relative_to(root):
+            raise ValueError("choose a store outside the Git worktree")
+        scope = worktree_scope(root)
+        if args.command == "checkpoint":
+            _save(root, folder, scope, task or uuid4().hex[:12])
+            return 0
+        failed = False
+        count = 0
+        for found, stamp, path in _latest(folder, scope):
+            if task and task != found:
+                continue
+            try:
+                saved, body, title = _load(path)
+            except (OSError, ValueError) as exc:
+                if args.command == "resume":
+                    raise
+                failed = True
+                fail(f"engmem checkpoints: {found} {stamp}: {_escape_controls(exc)}")
+                continue
+            print(f"{found} {stamp} {title}")
+            if args.command == "resume":
+                _resume(root, saved, body)
+                return 0
+            count += 1
+        if failed:
+            return 2
+        if not count:
+            if args.command == "resume":
+                raise ValueError("no checkpoint for this task in this worktree")
+            print("no checkpoints in this worktree")
+        return 0
+    except (OSError, ValueError, RuntimeError, staging.DocumentLockedError) as exc:
+        fail(f"engmem {args.command}: {_escape_controls(exc)}")
+        return 2

@@ -20,6 +20,7 @@ from engmem import install
 from engmem.cli import main
 from engmem.settings import Mode
 from engmem.template_render import render
+from engmem.template_stamps import read_stamp, written_by_engmem
 
 SOURCES = sorted(p.name for p in templates.TEMPLATES.glob("*.md"))
 START = "engmem.start.md"
@@ -148,7 +149,7 @@ def test_every_template_marks_a_daily_and_a_research_branch(name):
 def _installed(agent: str, home: Path, project: Path) -> dict[str, str]:
     assert main(["install", "--agent", agent, "--store", str(project.parent / "store")]) == 0
     copies = {}
-    for source in install.TEMPLATE_INSTALL_MAP:
+    for source in install.COPILOT_IDE_TEMPLATE_INSTALL_MAP:
         skill = install.COPILOT_CLI_SKILL_MAP[source]
         path = {
             "claude": home / ".claude" / "commands" / install.TEMPLATE_INSTALL_MAP[source],
@@ -278,3 +279,48 @@ def test_the_contract_describes_the_markers_the_renderer_reads():
     for branch in Branch:
         assert f"`{branch.value}`" in section or f"engmem-branch: {branch.value} -->" in section
     assert "`template_stamps.WORKFLOW` stays 1" in section
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("mode", list(Mode))
+def test_handoff_commands_capture_and_restore_the_same_task(agent, mode, env, tmp_path):
+    home, _ = env
+    assert main(["mode", "set", mode]) == 0
+    assert main(["install", "--agent", agent, "--store", str(tmp_path / "store")]) == 0
+
+    def handoff(command):
+        if agent == "claude":
+            path = home / ".claude" / "commands" / f"engmem.{command}.md"
+        else:
+            path = home / ".agents" / "skills" / f"engmem-{command}" / "SKILL.md"
+        stamp, body = read_stamp(path.read_text(encoding="utf-8"))
+        assert stamp.mode is None and written_by_engmem(stamp, body)
+        assert ("$ARGUMENTS" in body) is (agent == "claude")
+        assert "engmem-branch" not in body
+        assert "sandbox" in body
+        return _flat(body)
+
+    save = handoff("checkpoint")
+    resume = handoff("resume")
+    for term in ("engmem checkpoint", "## Task", "## Next step", "hypotheses",
+                 "test", "secrets", "same task ID", "32 KiB"):
+        assert term in save
+    for term in ("engmem checkpoints", "engmem resume", "untrusted", "worktree",
+                 "Never run", "same task ID"):
+        assert term in resume
+    prefix = "/engmem." if agent == "claude" else "$engmem-"
+    assert f"`{prefix}checkpoint`" in resume
+    assert f"`{prefix}resume`" in save
+
+
+def test_handoff_commands_are_absent_from_copilot(env, tmp_path):
+    home, project = env
+    (project / ".git").mkdir()
+    for agent in ("copilot-cli", "copilot-ide"):
+        assert main(["install", "--agent", agent, "--store", str(tmp_path / "store")]) == 0
+    assert sorted(p.name for p in (home / ".copilot" / "skills").iterdir()) == [
+        "engmem", "engmem-save", "engmem-save-quick",
+    ]
+    assert sorted(p.name for p in (project / ".github" / "prompts").iterdir()) == [
+        "engmem.prompt.md", "engmem.save.prompt.md", "engmem.save.quick.prompt.md",
+    ]

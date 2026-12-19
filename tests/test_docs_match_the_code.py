@@ -15,6 +15,7 @@ from support.docs import ACTIVE_CONTENT, DRAFT_CONTENT, write_file
 
 from engmem.cli import main
 from engmem.install import (
+    CODEX_SKILL_MAP,
     COPILOT_CLI_SKILL_MAP,
     COPILOT_IDE_TEMPLATE_INSTALL_MAP,
     TEMPLATE_INSTALL_MAP,
@@ -278,7 +279,7 @@ def test_the_commands_and_flags_a_markdown_doc_teaches_are_the_cli_s(doc):
     assert not unknown_flags, f"{doc.name} names flags the CLI lacks: {sorted(unknown_flags)}"
 
 
-_NUMBER_WORDS = {16: ("sixteen", "шестнадцать")}
+_NUMBER_WORDS = {19: ("nineteen", "девятнадцать")}
 
 
 def test_the_subcommand_count_the_docs_state_is_the_one_the_cli_has():
@@ -452,7 +453,7 @@ def test_the_anatomy_page_states_two_dependencies_in_both_languages():
     assert "Two dependencies" in ANATOMY_EN
 
 
-@pytest.mark.parametrize("template", sorted(TEMPLATES.glob("*.md")), ids=lambda p: p.name)
+@pytest.mark.parametrize("template", sorted(TEMPLATES.rglob("*.md")), ids=lambda p: p.name)
 def test_no_template_step_needs_a_file_outside_the_installed_package(template):
     """The wheel ships `src/engmem` only, so a user installed from PyPI has no `tools/` to run."""
     text = template.read_text(encoding="utf-8")
@@ -483,13 +484,14 @@ def installed_copies(env, tmp_path, request) -> dict[str, str]:
     for agent in ("claude", "copilot-ide", "copilot-cli", "codex"):
         assert main(["install", "--agent", agent, "--store", str(store)]) == 0
     copies = {}
-    for source in TEMPLATE_INSTALL_MAP:
-        skill = COPILOT_CLI_SKILL_MAP[source]
-        copies[f"claude/{source}"] = home / ".claude" / "commands" / TEMPLATE_INSTALL_MAP[source]
+    for source, target in TEMPLATE_INSTALL_MAP.items():
+        copies[f"claude/{source}"] = home / ".claude" / "commands" / target
+    for source, skill in COPILOT_CLI_SKILL_MAP.items():
         copies[f"copilot-ide/{source}"] = (
             project / ".github" / "prompts" / COPILOT_IDE_TEMPLATE_INSTALL_MAP[source]
         )
         copies[f"copilot-cli/{source}"] = home / ".copilot" / "skills" / skill / "SKILL.md"
+    for source, skill in CODEX_SKILL_MAP.items():
         copies[f"codex/{source}"] = home / ".agents" / "skills" / skill / "SKILL.md"
     texts = {name: path.read_text(encoding="utf-8") for name, path in copies.items()}
     for msg_id, name in enumerate(PROMPT_TEMPLATES, start=1):
@@ -503,7 +505,7 @@ def test_no_installed_template_cites_a_file_the_package_does_not_ship(installed_
     cannot open them."""
     copies = installed_copies
 
-    assert len(copies) == 15
+    assert len(copies) == 19
     found = [
         f"{name}: {kind} {match.group()!r}"
         for name, text in copies.items()
@@ -526,10 +528,10 @@ def test_the_full_save_template_states_the_ste100_writing_rule():
 
 def test_no_template_or_installed_copy_carries_the_owners_register(installed_copies):
     """A public template states a published writing standard, not one person's register."""
-    texts = {path.name: path.read_text(encoding="utf-8") for path in TEMPLATES.glob("*.md")}
+    texts = {path.name: path.read_text(encoding="utf-8") for path in TEMPLATES.rglob("*.md")}
     texts |= installed_copies
 
-    assert len(texts) == 18
+    assert len(texts) == 24
     assert [name for name, text in texts.items() if "british" in text.lower()] == []
 
 

@@ -108,7 +108,7 @@ def _not_regular(path: Path, st: os.stat_result) -> OSError:
     return OSError(errno.EINVAL, "Not a regular file", str(path))
 
 
-def _read_regular(path: Path, fd: int) -> bytes:
+def _read_regular(path: Path, fd: int, limit: int = -1) -> bytes:
     """The bytes behind `fd`, refused unless it is a regular file; `fd` is closed either way."""
     # checked before `fdopen`: `fdopen` on a directory raises naming the fd number, not the path,
     # and leaves the fd open, one more for every search in a long-lived server
@@ -120,15 +120,15 @@ def _read_regular(path: Path, fd: int) -> bytes:
         os.close(fd)
         raise
     with os.fdopen(fd, "rb") as f:
-        return f.read()
+        return f.read(limit)
 
 
-def read_bytes(path: Path, depth: int) -> bytes:
+def read_bytes(path: Path, depth: int, *, limit: int = -1) -> bytes:
     """`path`'s bytes; its last `depth` parts are inside the store and none may be a link.
     The store root above them may be one: it is the owner's choice, resolved once."""
     if _OPENAT:
         # O_NONBLOCK: a FIFO left in the store is refused below instead of hanging the open
-        return _read_regular(path, _open_inside(path, depth, os.O_RDONLY | os.O_NONBLOCK))
+        return _read_regular(path, _open_inside(path, depth, os.O_RDONLY | os.O_NONBLOCK), limit)
     checked = _check_components(path, depth)
     # before the open: Windows refuses to open a directory with PermissionError
     if not stat.S_ISREG(checked.st_mode):
@@ -137,7 +137,7 @@ def read_bytes(path: Path, depth: int) -> bytes:
         st = os.fstat(f.fileno())
         if not stat.S_ISREG(st.st_mode):
             raise _not_regular(path, st)
-        data = f.read()
+        data = f.read(limit)
     after = os.lstat(path)
     # the name was swapped for a link between the check and the open
     if _is_link(after) or (after.st_dev, after.st_ino) != (st.st_dev, st.st_ino):

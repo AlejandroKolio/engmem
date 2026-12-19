@@ -294,7 +294,7 @@ def test_uninstall_reports_an_instructions_file_it_could_not_rewrite(env, tmp_pa
 
     assert exit_code == 2
     assert "engmem uninstall incomplete:" in out
-    assert "3 template file(s) removed" in out, "what did come off must still be reported"
+    assert "5 template file(s) removed" in out, "what did come off must still be reported"
     assert str(claude_md) in out, "the file left for the user to fix must be named on stdout"
     assert claude_md.read_bytes() == original, "a failed rewrite must not damage the file"
 
@@ -572,3 +572,18 @@ def test_uninstall_rejects_local_flag_for_home_scoped_agents(
     assert exit_code == 2
     assert "--local" in err
     assert agent in err
+
+
+@pytest.mark.parametrize(("agent", "existing"), [
+    ("claude", ".claude/commands/engmem.resume.md"),
+    ("codex", ".agents/skills/engmem-checkpoint/SKILL.md"),
+])
+def test_uninstall_preserves_a_foreign_handoff_command_after_conflict(env, tmp_path, agent, existing):
+    home, _ = env
+    target = home / existing
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"my previous command")
+    args = ["--agent", agent, "--store", str(tmp_path / "store")]
+    assert _install(*args) == 2
+    assert _uninstall(*args) == 0
+    assert target.read_bytes() == b"my previous command"

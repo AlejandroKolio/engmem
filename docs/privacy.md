@@ -17,7 +17,7 @@ decision. The logs follow the same rule: `telemetry.jsonl`, `cost.jsonl` and
 into a file outside the store. The store directory itself may be a link, for example into a
 synced folder.
 
-**Writes stay inside `sessions/`.** The MCP write tools resolve every path first and
+**MCP document writes stay inside `sessions/`.** The MCP write tools resolve every path first and
 compare after, so `..` segments, absolute paths, symlinks pointing out of the store, and
 ids containing separators or NUL bytes are refused. Writes stage to a temporary file and
 re-validate before the document appears, so a crash mid-write cannot leave half a document.
@@ -91,3 +91,23 @@ writes no version copy and neither log; its searches still write telemetry rows.
 
 One thing to know: `engmem search` prints matched document text to stdout. In a shared
 terminal or a logged CI job, that text goes wherever the output goes.
+
+## Local checkpoints
+
+The shell command `engmem checkpoint` creates a private Markdown file under
+`checkpoints/` for each save. Files contain the supplied text, an identifier derived
+from the local checkout, branch, HEAD, a digest and up to 100 change entries with paths
+shortened to 240 characters. Entries with full paths can include fingerprints of the
+file or index version to identify repeated edits. Leave credentials and sensitive content out of the note.
+There is no transcript capture, automatic expiration or secret detection. Keep this
+directory private along with the rest of the store. A client reading a note may send
+its contents to the model provider. MCP tools do not expose checkpoints.
+
+Capture and resume ask Git for the root, Git directory, branch, revision, tree and index
+and for non-ignored untracked paths. They disable fsmonitor and lazy fetching and read
+worktree bytes directly, without invoking clean filters. They retain no copies of source
+files. Git commands have a five-second timeout each and an 8 MiB listing limit. The scan
+reads up to 16 MiB per file and 256 MiB overall, plus a byte to detect overflow.
+Links, submodules, unreadable paths, merge conflicts and exceeded limits can leave
+the comparison incomplete. Files can change during the scan. Stop writers before saving
+if a consistent snapshot matters. Ignored untracked files are outside the comparison.

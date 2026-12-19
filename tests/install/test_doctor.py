@@ -107,7 +107,7 @@ def test_codex_report_names_store_source_executables_sessions_and_wiring(
     assert sys.executable in running and __version__ in running
     [shell] = _with(lines, "ok", "engmem command")
     assert __version__ in shell
-    assert len(_with(lines, "ok", "skill")) == 3
+    assert len(_with(lines, "ok", "skill")) == 5
     assert _with(lines, "ok", "trigger rule")
     [entry] = _with(lines, "ok", "mcp entry")
     assert str(store) in entry and "same store" in entry
@@ -453,7 +453,7 @@ def test_a_broken_saved_choice_is_an_error_and_the_rest_is_still_checked(
 
     [line] = _with(lines, "error", "store")
     assert str(setting) in line
-    assert len(_with(lines, "ok", "template")) == 3
+    assert len(_with(lines, "ok", "template")) == 5
     assert code == 1
 
 
@@ -467,7 +467,7 @@ def test_templates_that_were_never_installed_are_named_with_the_install_command(
     code, lines = _doctor(capsys)
 
     missing = _with(lines, "error", "template")
-    assert len(missing) == 3
+    assert len(missing) == 5
     assert all("FileNotFoundError" in l and "engmem install --agent claude" in l for l in missing)
     [rule] = _with(lines, "warning", "trigger rule")
     assert "engmem install --agent claude" in rule
@@ -548,7 +548,7 @@ def test_a_local_install_is_checked_where_it_was_written(home, tmp_path, shell_p
     code, lines = _doctor(capsys, "--local")
 
     templates = _with(lines, "ok", "template")
-    assert len(templates) == 3 and all(str(Path.cwd() / ".claude") in l for l in templates)
+    assert len(templates) == 5 and all(str(Path.cwd() / ".claude") in l for l in templates)
     assert code == 0
 
 
