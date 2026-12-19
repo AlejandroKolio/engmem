@@ -16,7 +16,7 @@ from engmem.sections import (
     split_sections,
 )
 from engmem.spine import Doc, linked_repos
-from engmem.tokens import camel_expansion, is_restricted, normalize_token, tokenize_raw
+from engmem.tokens import camel_expansion, contains_literal, is_restricted, normalize_token, tokenize_raw
 
 FIELD_WEIGHTS = {"id": 5, "entities": 3, "title": 2, "tags": 1}
 
@@ -30,9 +30,8 @@ ID_SLUG_WEIGHT = FIELD_WEIGHTS["title"]
 # distribution — see contracts/scoring.md
 BM25_K1 = 1.2
 BM25_B = 0.6
-# a term in over half the corpus's sections is dropped from body scoring
-# entirely — self-tuning stopword substitute; see contracts/scoring.md
 DF_CEILING_RATIO = 0.5
+PHRASE_BONUS = 0.25
 # a hit matching fewer distinct query words than this, and no identifier, is a weak candidate;
 # a shorter query needs all its words. A count, not a calibrated threshold — contracts/scoring.md
 MIN_COVERED_WORDS = 2
@@ -305,6 +304,46 @@ def _document_frequencies(
     return df_literal, df_derived
 
 
+def _single_document_terms(entries: list[SectionEntry], terms: set[str]) -> set[str]:
+    owners: dict[str, str] = {}
+    remaining = terms.copy()
+    for entry in entries:
+        if not remaining:
+            break
+        candidates = {
+            term for term in remaining
+            if term in entry.literal_tf and owners.get(term) != entry.doc_id
+        }
+        if not candidates:
+            continue
+        body = normalize_token(entry.section.body)
+        for term in candidates:
+            if not contains_literal(body, term):
+                continue
+            if term in owners:
+                remaining.remove(term)
+            else:
+                owners[term] = entry.doc_id
+    return owners.keys() & remaining
+
+
+@dataclass(frozen=True)
+class _LiteralQuery:
+    originals: set[str]
+    phrase: str
+    unique: set[str]
+
+    def match(self, entry: SectionEntry) -> tuple[set[str], bool]:
+        candidate = bool(self.phrase) and self.originals <= entry.literal_tf.keys()
+        terms = self.unique & entry.literal_tf.keys() if self.unique else set()
+        if not candidate and not terms:
+            return terms, False
+        body = " ".join(normalize_token(entry.section.body).split())
+        if candidate and contains_literal(body, self.phrase):
+            return self.originals, True
+        return {word for word in terms if contains_literal(body, word)}, False
+
+
 def _bm25_entry_score(
     query_tokens: list[_QueryToken],
     entry: SectionEntry,
@@ -312,8 +351,10 @@ def _bm25_entry_score(
     df_derived: Counter[str],
     n: int,
     avgdl: float,
+    literal: _LiteralQuery,
 ) -> tuple[float, list[str]]:
-    score = 0.0
+    allowed, exact = literal.match(entry)
+    score = PHRASE_BONUS if exact else 0.0
     matched: list[str] = []
     for qt in query_tokens:
         # restricted tokens may only match literal text, never a CamelCase
@@ -326,7 +367,10 @@ def _bm25_entry_score(
         # df >= 1 whenever tf > 0: this entry contributed the key to the counter
         df = df_map[qt.text]
         if df / n > DF_CEILING_RATIO:
-            continue
+            if qt.text not in allowed:
+                continue
+            df = df_literal[qt.text]
+            tf = entry.literal_tf[qt.text]
         idf = math.log(1 + (n - df + 0.5) / (df + 0.5))
         denom = tf + BM25_K1 * (1 - BM25_B + BM25_B * entry.length / avgdl)
         score += idf * tf * (BM25_K1 + 1) / denom
@@ -335,7 +379,7 @@ def _bm25_entry_score(
 
 
 def _body_scores_from_entries(
-    entries: list[SectionEntry], query_tokens: list[_QueryToken]
+    entries: list[SectionEntry], query_tokens: list[_QueryToken], query: str, originals: set[str]
 ) -> dict[str, tuple[float, list[SectionHit]]]:
     """A document scores its single best section, not the sum — else it wins by section count."""
     if not query_tokens:
@@ -349,9 +393,20 @@ def _body_scores_from_entries(
         return {}
     df_literal, df_derived = _document_frequencies(entries, query_tokens)
 
+    phrase = " ".join(normalize_token(query).split()) if len(originals) >= 2 else ""
+    frequent = {
+        qt.text for qt in query_tokens
+        if qt.text in originals
+        and (df_literal if qt.restricted else df_derived)[qt.text] / n > DF_CEILING_RATIO
+    }
+    unique = _single_document_terms(entries, frequent) if frequent else set()
+    literal = _LiteralQuery(originals, phrase, unique)
+
     by_doc: dict[str, list[SectionHit]] = {}
     for entry in entries:
-        score, matched = _bm25_entry_score(query_tokens, entry, df_literal, df_derived, n, avgdl)
+        score, matched = _bm25_entry_score(
+            query_tokens, entry, df_literal, df_derived, n, avgdl, literal
+        )
         if score <= 0:
             continue
         by_doc.setdefault(entry.doc_id, []).append(
@@ -493,7 +548,9 @@ def _search_core(
     """Ranks `corpus`; `store_docs` only resolves a superseded document's successor."""
     query_tokens = _build_query_tokens(query)
     query_words = _build_query_words(query)
-    body_scores = _body_scores_from_entries(entries, query_tokens)
+    body_scores = _body_scores_from_entries(
+        entries, query_tokens, query, {word.original for word in query_words}
+    )
 
     scored: list[Hit] = []
     for doc in corpus:

@@ -978,7 +978,8 @@ warnings[0] = "20260820-cache-new-endpoint.md: entities is empty"</code></pre>
             <pre><code>score = спайн + тело
 спайн = Σ max(вес поля, где совпал токен) × (совпало / всего)
         веса: id 5 · entities 3 · title 2 · tags 1
-тело  = BM25 лучшего раздела (k1 1.2, b 0.6)
+тело  = максимум по разделам (BM25 + 0.25 за точную фразу из двух и более разных слов)
+        k1 1.2, b 0.6
 
 спайн = (3+3+3+3+3) × 5/7 = 15 × 0.714 = 10.71
 тело  = 10.02                     →  score 20.7</code></pre>
@@ -2062,7 +2063,8 @@ warnings[0] = "20260820-cache-new-endpoint.md: entities is empty"</code></pre>
             <pre><code>score = spine + body
 spine = Σ max(weight of the field where the token matched) × (matched / total)
         weights: id 5 · entities 3 · title 2 · tags 1
-body  = BM25 of the best section (k1 1.2, b 0.6)
+body  = best section (BM25 + 0.25 for an exact phrase with at least two distinct words)
+        k1 1.2, b 0.6
 
 spine = (3+3+3+3+3) × 5/7 = 15 × 0.714 = 10.71
 body  = 10.02                    →  score 20.7</code></pre>

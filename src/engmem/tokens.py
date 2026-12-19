@@ -61,6 +61,24 @@ def tokenize_raw(text: str) -> list[str]:
     return _token_run_re().findall(normalized)
 
 
+def contains_literal(text: str, phrase: str) -> bool:
+    if not phrase:
+        return False
+    is_word = _token_run_re().fullmatch
+    start = text.find(phrase)
+    while start >= 0:
+        end = start + len(phrase)
+        left = text[start - 1] if start else ""
+        right = text[end:end + 1]
+        marker = left == "[" and right == "]" and phrase in {"verified", "assumed", "open"}
+        inside_left = is_word(left) and is_word(phrase[0])
+        inside_right = is_word(right) and is_word(phrase[-1])
+        if not (marker or inside_left or inside_right):
+            return True
+        start = text.find(phrase, start + 1)
+    return False
+
+
 def _char_class(char: str) -> str:
     category = unicodedata.category(char)
     if category in ("Lu", "Lt"):
