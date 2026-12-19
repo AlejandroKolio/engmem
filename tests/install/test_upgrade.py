@@ -19,7 +19,7 @@ from support.templates import MCP_PROMPT_SENTENCE, before_rendering
 from engmem import __version__
 from engmem.cli import main
 from engmem.install import PENDING_SUFFIX
-from engmem.template_stamps import WORKFLOW, read_stamp, stamp_line, written_by_engmem
+from engmem.template_stamps import WORKFLOW, read_stamp, stamp_line, workflow_for, written_by_engmem
 
 RELEASED = TESTS_DIR / "fixtures" / "released-templates"
 EDIT = "\nMy team runs `make check` before every save.\n"
@@ -52,8 +52,8 @@ def _copilot_start(home: Path) -> Path:
 def _restamped(path: Path, version: str, workflow: int) -> None:
     """The file as an engmem of `version` writing `workflow` would have stamped it."""
     stamp, body = read_stamp(path.read_text(encoding="utf-8"))
-    line = stamp_line("engmem.start.md", version, body).replace(
-        f" workflow {WORKFLOW} ", f" workflow {workflow} "
+    line = stamp_line(f"{stamp.name}.md", version, body).replace(
+        f" workflow {workflow_for(stamp.name)} ", f" workflow {workflow} "
     )
     path.write_text(_insert_stamp(body, line), encoding="utf-8")
 
@@ -85,6 +85,23 @@ def test_a_released_skill_from_an_older_workflow_is_an_incompatible_error(
     assert "engmem install --agent copilot-cli" in line and "new Copilot CLI session" in line
     assert "you edited it" not in line, "a released body is engmem's own"
     assert code == 1
+
+
+def test_only_the_full_save_must_be_reinstalled_for_publish_first(home, tmp_path, shell_path, capsys):
+    _install("claude", tmp_path / "notes", capsys)
+    commands = _claude_start(home).parent
+    full_save = commands / "engmem.save.md"
+    for path in commands.glob("*.md"):
+        _restamped(path, "0.1.13", 1)
+
+    code, lines = _doctor(capsys)
+
+    [line] = _with(lines, "error", "template")
+    assert str(full_save) in line and "level 1" in line and "level 2" in line
+    assert code == 1
+    assert _install("claude", tmp_path / "notes", capsys) == 0
+    assert _doctor(capsys)[0] == 0
+    assert read_stamp(full_save.read_text(encoding="utf-8"))[0].workflow == 2
 
 
 def test_a_template_from_a_newer_workflow_is_an_incompatible_error(
@@ -538,7 +555,7 @@ def test_a_conflict_on_one_file_still_installs_the_rest(home, tmp_path, shell_pa
     assert _install("claude", store, capsys) == 2
 
     stamp, _body = read_stamp((commands / "engmem.save.md").read_text(encoding="utf-8"))
-    assert (stamp.version, stamp.workflow) == (__version__, WORKFLOW)
+    assert (stamp.version, stamp.workflow) == (__version__, 2)
     assert "engmem search" in rule_file.read_text(encoding="utf-8")
 
 

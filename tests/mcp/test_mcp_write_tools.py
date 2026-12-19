@@ -879,9 +879,15 @@ def test_a_write_tool_refuses_a_document_on_disk_that_does_not_parse(store, tool
 # ---------------------------------------------------------------------------
 
 
+def _publish_successor(store):
+    successor = "20260201-widget-cache-v2"
+    _write_raw(store, successor, replaced(ACTIVE_CONTENT, "20260101-widget-cache", successor))
+
+
 def test_mark_superseded_sets_status_and_superseded_by(store):
     _write_raw(store, "20260101-widget-cache", ACTIVE_CONTENT)
 
+    _publish_successor(store)
     result, is_error = rpc.call(
         store,
         name=SUPERSEDE_TOOL,
@@ -1046,6 +1052,7 @@ def test_supersede_ignores_a_key_indented_inside_a_block_scalar(store):
         "  status: this line is prose, not a key\n",
     )
 
+    _publish_successor(store)
     result, is_error = rpc.call(
         store,
         name=SUPERSEDE_TOOL,
@@ -1074,6 +1081,7 @@ def test_supersede_patches_the_real_key_when_a_quoted_value_holds_a_lookalike(st
         "status: active\n",
     )
 
+    _publish_successor(store)
     result, is_error = rpc.call(
         store,
         name=SUPERSEDE_TOOL,
@@ -1220,6 +1228,7 @@ def test_supersede_refuses_a_document_that_changed_after_the_bytes_it_rebuilds(
 
     monkeypatch.setattr(mcp_documents, "decode_document", racing_decode)
 
+    _publish_successor(store)
     result, is_error = rpc.call(
         store,
         name=SUPERSEDE_TOOL,
@@ -1231,7 +1240,7 @@ def test_supersede_refuses_a_document_that_changed_after_the_bytes_it_rebuilds(
     assert is_error, rpc.text(result)
     assert "changed on disk" in rpc.text(result)
     assert path.read_text(encoding="utf-8") == newer, "the newer version must survive intact"
-    assert entry_names(store / "sessions") == ["20260101-widget-cache.md"], "no temp file left behind"
+    assert entry_names(store / "sessions") == ["20260101-widget-cache.md", "20260201-widget-cache-v2.md"], "no temp file left behind"
 
 
 def test_supersede_refuses_a_document_that_stopped_being_utf8_between_its_two_reads(
@@ -1400,7 +1409,8 @@ def test_a_failing_commit_still_discards_the_staged_file(
     def failing_commit(tmp_path, target):
         raise OSError(28, "No space left on device")
 
-    # create and complete write through `drafts`; supersede is MCP-only, in mcp_documents
+    if name == SUPERSEDE_TOOL:
+        _publish_successor(store)
     owner = mcp_documents if name == SUPERSEDE_TOOL else drafts
     monkeypatch.setattr(owner, committer, failing_commit)
     _, responses, _ = rpc.run(
@@ -1567,6 +1577,7 @@ def test_mark_superseded_rewrites_a_document_whose_front_matter_only_libyaml_rea
     """The read accepted `status:<tab>active`; the rewrite must re-read it with the same loader."""
     _write_raw(store, "20260101-widget-cache", replaced(ACTIVE_CONTENT, "status: active", "status:\tactive"))
 
+    _publish_successor(store)
     result, is_error = rpc.call(
         store,
         name=SUPERSEDE_TOOL,

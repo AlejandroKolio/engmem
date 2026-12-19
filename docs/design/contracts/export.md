@@ -59,15 +59,20 @@ missing fields.
 | `mode`, `baseline_unavailable`, `capture_minutes`, cost fields and any other | cut | the owner's own measurement and anything engmem does not know; an unknown field fails closed |
 
 Every cut field is listed in the preview with its value. Kept values go through the same cutting
-as the body, so a `covers_files` entry written as an absolute path is cut. The document's own id
-is never cut. Its own title is kept wherever no other document's title runs across it: a neighbour
-sharing the title is not a title to cut, and a neighbour's title lying inside the own one
-(`Widget cache` in `Widget cache eviction`) is not matched there, because the own title sits in
-the same longest-first alternation and wins (`_titles`). A neighbour's title that starts inside
-the own title and runs past it (`Cache eviction policy` in `Widget cache eviction policy`) is
-found by a second search that sees overlapping titles (`_title_spans`, run once per text), and
-then the own title is cut with it. The cut runs to the end of that neighbour title, and on through
-any further title that starts inside the cut (`_crossed_end`), so `Widget cache eviction policy
+as the body, so a `covers_files` entry written as an absolute path is cut. The selected
+document's id and title take precedence over a neighbour's title that equals either of them
+or lies entirely inside it. For example,
+the title `Plan` cannot split the selected id `plan-b`, and `Widget cache` cannot shorten the
+selected title `Widget cache eviction`. Both protected strings participate in the longest-first
+title search (`_titles`). IDs, versioned citations, paths and wiki links are searched independently,
+including inside the selected title. In `Replacing plan-a@0123456789abcdef` the citation is cut
+both in the front matter and in a heading. Overlapping cuts merge so a title matching part of
+an id cannot leave the rest of the id in the file.
+
+A second search finds overlapping titles (`_title_spans`, run once per text). If a
+neighbour's title starts inside the selected title and runs past it (`Cache eviction policy`
+in `Widget cache eviction policy`), both are cut. The cut continues through
+any further title that starts inside it (`_crossed_end`), so `Widget cache eviction policy
 for tenants` goes whole when `Eviction policy for tenants` is another document's title. A
 reference that begins inside a cut and runs past it is taken by the same cut. The preview lists
 each cut as exactly the text removed from the file. A wrong cut shows in the preview; a
@@ -83,8 +88,10 @@ holds it.
 - **Another document's id.** Every id in the store other than the selected one, when it has the
   id shape (`DOC_ID_RE`, two or more hyphen-separated parts), plus every id the document itself
   points at (`related`, `superseded_by`, `supersedes`, `navigation_miss`, Reuse Log rows),
-  whatever its shape. A one-word stem such as `notes` is cut only when the document points at
-  it: cut everywhere, it would delete an ordinary word. Every neighbour's file stem is an id too,
+  whatever its shape. A versioned `supersedes` reference also identifies the bare id
+  and, when available, the predecessor's title. A one-word stem such as `notes` is cut only
+  when the document points at it, since it is also an ordinary word.
+  Every neighbour's file stem is an id too,
   so `sessions/old-name.md` is cut when that file's `id` says something else, and a broken
   neighbour cannot leak through its own load error. Matching ignores case and takes whole words
   only, bounded by anything but a letter, digit or `-`: `sessions/<id>.md` and `<id>_v2` are cut,

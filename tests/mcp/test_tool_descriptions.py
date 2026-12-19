@@ -72,6 +72,7 @@ _INSTRUCTIONS = {
         "`status: draft`",
         "`status: active`",
         "`engmem_mark_superseded`",
+        "`supersedes`",
         "`expected_version`",
         "`Prior docs used: none.`",
         "tell the user",
@@ -81,6 +82,8 @@ _INSTRUCTIONS = {
         "call again with that version",
     ],
     mcp_tools.MARK_SUPERSEDED_TOOL_NAME: [
+        "already published",
+        "same link",
         "`status: active`",
         "`superseded_by`",
         "`expected_version`",

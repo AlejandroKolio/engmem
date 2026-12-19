@@ -27,7 +27,8 @@ SOURCE_TEMPLATE_NAMES = ("engmem.start.md", "engmem.save.md", "engmem.save.quick
 def _stamp(template: str, mode: str | None = None) -> str:
     """The stamp's fixed part; the digest after it is checked against the body."""
     mode_token = "" if mode is None else f"mode {mode} "
-    return f"<!-- engmem-template: {template} v{__version__} workflow {WORKFLOW} {mode_token}sha256:"
+    workflow = 2 if template == "engmem.save" else WORKFLOW
+    return f"<!-- engmem-template: {template} v{__version__} workflow {workflow} {mode_token}sha256:"
 
 
 def _assert_stamped(path: Path, line: str, expected: str) -> None:

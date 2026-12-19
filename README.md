@@ -128,8 +128,9 @@ engmem. No database, no daemon, no open port, no hosted service. Two dependencie
    next session needs, and the prior documents it used. In research mode it completes the draft and
    adds a Reuse Log row for each prior document that changed a decision. Saving is an explicit step;
    nothing is captured in the background.
-5. **Reuse.** The next related task finds this document. A replaced document points to its
-   successor with `superseded_by`, and search sends the agent to the current one.
+5. **Reuse.** When you confirm a replacement, engmem publishes the new decision before linking
+   the old one to it with `superseded_by`. Search follows that link. If the save stops halfway,
+   run `engmem doctor --integrity` to see which replacements still need your attention.
 
 Sessions run in `daily` mode by default. `engmem mode set research` adds a naive plan written
 without memory before the first search, for the comparison described below.

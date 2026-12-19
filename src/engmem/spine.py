@@ -71,7 +71,7 @@ def validate_doc_id(doc_id: object) -> str | None:
         return "id must not start with '.'"
     if "/" in doc_id or "\\" in doc_id:
         return "id must not contain a path separator"
-    if not DOC_ID_RE.match(doc_id):
+    if not DOC_ID_RE.fullmatch(doc_id):
         return (
             "id must match <story-id>-<slug> or <YYYYMMDD>-<slug>: lowercase "
             "letters, digits and hyphens only, at least two hyphen-separated parts "
@@ -146,6 +146,7 @@ class LoadResult:
     # set only when sessions/ itself could not be listed, distinct from a
     # one-document failure in `errors` that leaves the rest of the store intact
     scan_error: Problem | None = None
+    duplicate_ids: set[str] = field(default_factory=set)
 
 
 def load_error_for(errors: list[Problem], doc_id: str) -> Problem | None:
@@ -380,7 +381,10 @@ _YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 def load_yaml(text: str):
     """Safe YAML load through `_YAML_LOADER`; how it differs: contracts/cache.md."""
-    return yaml.load(text, Loader=_YAML_LOADER)
+    try:
+        return yaml.load(text, Loader=_YAML_LOADER)
+    except (AttributeError, IndexError, KeyError, TypeError, OverflowError, RecursionError) as exc:
+        raise ValueError("invalid YAML value in front matter") from exc
 
 
 def compose_yaml(text: str):
@@ -528,7 +532,7 @@ def _parse_text(path: Path, text: str, identity: tuple[int, int] | None) -> Doc:
             field_warnings.append(minutes_warning)
 
     # str like every other id-shaped field. Unquoted, `superseded_by: 2026-01-01` is a
-    # `datetime.date`, and `mcp_documents.handle_mark_superseded` writes the value unquoted,
+    # `datetime.date`, and older writers emitted the value unquoted,
     # re-reads it and compares against the `str` it was given — so that round trip refused
     # its own write. A non-string is still reported: it would print as a fabricated id
     superseded_by = None
@@ -647,6 +651,7 @@ def _load_once(sessions_dir: Path, kept: KeptByPath[Doc] | None) -> tuple[LoadRe
                 continue
 
             if doc.id in seen_ids:
+                result.duplicate_ids.add(doc.id)
                 other = seen_ids[doc.id]
                 result.errors.append(
                     Problem(

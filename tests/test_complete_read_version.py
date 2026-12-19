@@ -331,6 +331,10 @@ def test_two_supersedes_of_one_document_cannot_both_win(store, target, monkeypat
 
     monkeypatch.setattr(mcp_documents, "commit", commit_pausing_a)
     successors = {"A": "20260201-widget-cache-a", "B": "20260201-widget-cache-b"}
+    for successor in successors.values():
+        (target.parent / f"{successor}.md").write_bytes(
+            ACTIVE_CONTENT.replace(DOC_ID, successor).encode("utf-8")
+        )
     read = staging.version_of(ACTIVE_CONTENT.encode("utf-8"))
     results: dict[str, tuple[str, bool]] = {}
 
@@ -353,4 +357,4 @@ def test_two_supersedes_of_one_document_cannot_both_win(store, target, monkeypat
     assert not results["A"][1], results["A"][0]
     assert results["B"][1], "both supersedes were told they succeeded"
     assert parse_document(target).superseded_by == successors["A"]
-    assert entry_names(store / "sessions") == [f"{DOC_ID}.md"]
+    assert entry_names(store / "sessions") == [f"{n}.md" for n in (DOC_ID, *successors.values())]

@@ -264,11 +264,11 @@ A refusal tells the caller what to do in its own terms. `drafts.Surface` names t
 `--expected-version <v>` on the CLI. An agent reading a CLI refusal is never sent to a tool it
 does not have.
 
-`engmem_mark_superseded` stays MCP-only, in `mcp_documents.py`, using the shared
-containment, lock and, since US-25, version check. The full save's step for superseding an
-older document sends an agent that has the tool to it first. Only an agent without it is still
-told to edit that document directly, with no lock, version or status check. This is a recorded
-limit (owner decision, 2026-10-13): a CLI supersede is a separate story after US-25.
+`engmem_mark_superseded` and `engmem supersede` share the writer in `mcp_documents.py`.
+The full save publishes the new decision first. Its optional `supersedes` reference
+records the earlier document's id and the version the agent actually used. This
+reference lets `engmem doctor --integrity` detect an interrupted save. It never
+triggers a write.
 
 ## Write tools: security contract
 
@@ -283,9 +283,9 @@ Every write target MUST resolve inside the resolved store's `sessions/`. Order m
    symlink, checked before `Path.resolve()` would follow it and compare the wrong location.
 
 Points 2 and 3 are `engmem backfill`'s rules too (`commands._sessions_is_contained`,
-`apply_backfill`; `contracts/backfill.md`, "What the replaced file inherits"). Point 1 is
-MCP-only: these tools take a `doc_id` from a caller, `backfill` writes only where `load_store`
-already found a file.
+`apply_backfill`; `contracts/backfill.md`, "What the replaced file inherits"). CLI and MCP writers validate
+caller-supplied ids. Backfill edits only files found by `load_store` and checks
+both ids before adding a replacement link.
 
 Every write is staged through `engmem/staging.py` (shared with `backfill`) to a hidden
 sibling `.<target>.<hex>.tmp`, parsed with the same `spine.parse_document` `load_store` uses,
@@ -306,7 +306,7 @@ The three document tools' own rules (`engmem_record_feedback` writes no document
   content to be `status: active` with a matching `id` — it can never touch an active or
   superseded document. It also requires `expected_version`, and the draft on disk to be that
   version ("Rewriting a document: the version read", below).
-- `engmem_mark_superseded` requires the existing file to be `status: active` and to be the
+- A new `engmem_mark_superseded` link requires the existing file to be `status: active` and to be the
   `expected_version` the client read (same section), and patches only
   the `status`/`superseded_by` lines (`_patch_front_matter_line`), leaving the rest
   byte-for-byte; retyping the whole document to flip two fields risks silent drift in
@@ -535,7 +535,24 @@ only as true as the caller.
 Both sit in the `_WRITE_TOOL_*` tables, which list every tool but the two searches, so neither is
 in `_SEARCH_TOOL_NAMES` and a `--read-only` server lists and runs neither.
 
-### `engmem_mark_superseded`: two reads of one document
+### Publish before superseding
+
+Acquire the write locks for both filenames in sorted order. A new link requires
+distinct, unambiguous records with explicit ids and active status. The successor
+must have a nonempty body and no outgoing link. If it declares a predecessor, that
+id must agree. If the earlier record itself declares a predecessor, finish that
+link before replacing it again. The writer scans the store for duplicate ids.
+These checks keep two writers attempting opposite links from
+creating a cycle. The second writer sees the first writer's result under lock.
+
+The earlier record remains active until the staged patch replaces it. An interruption
+before publication leaves that record available. An interruption after publication
+can leave both active. Once the patch lands, the new decision is already available.
+Replaying the same link with a well-formed version checks the chain through to an
+active record without rewriting any file. This also covers a lost reply when a
+later save has already replaced the successor. A different link is refused.
+
+### `engmem_mark_superseded` preserves the bytes outside the patch
 
 This is the only write tool that rebuilds a file from what is on disk, and it needs the
 document twice: the validating `parse_document` (which strips the BOM and translates line
@@ -605,9 +622,10 @@ value is a `-32602`). A missing or blank version goes to the handler and is refu
 an `isError` that carries the document's current text and version, like a stale one. A
 `-32602` would carry neither: a client that lost the version, or an old template that never
 passed one, would have no way back in the same turn. With the refusal, the retry is one read
-away, and nothing was written either way. The CLI does the same: `--expected-version` stays
-an optional flag to `argparse`, and `engmem draft complete` without it exits 2 with the
-current draft and version, not with a usage line.
+away, and nothing was written either way. The CLI lets `engmem draft complete`
+omit `--expected-version` to get the current draft and version with exit code 2.
+For `engmem supersede` the flag is required. Pass an empty string to request
+a fresh read of the active record without changing it.
 
 **Superseding the version read (US-25).** `engmem_mark_superseded` used to take no version: it
 rebuilt the document from the bytes it read under the lock, so no client copy of the file
@@ -636,8 +654,9 @@ by then the write has happened. A lock still held after the wait is refused as a
 that says nothing was written and names the lock to remove if no engmem process is running.
 It is never broken automatically: deciding a lock is stale by its age races with a second
 breaker, which can remove a lock a live writer has just taken, and a wrongly broken lock is
-the silent replace this exists to prevent. A lock left by a killed process costs one
-document a manual `rmdir`. The name does not end in `.md`, so no scan sees it.
+the silent replace this exists to prevent. A killed process may leave one or both locks.
+`engmem doctor --integrity` lists them. Remove empty lock directories only after
+confirming that no writer is running.
 
 A lock and not a rename-based compare-and-swap (move the document aside, check it, publish
 the new one): between the move and the publish the document is absent from the store, and a
@@ -647,11 +666,10 @@ intact.
 Limits, recorded rather than closed:
 
 - The guarantee holds between writers that take the lock: `engmem_complete_draft`,
-  `engmem draft complete`, `engmem_mark_superseded` and, since US-25, `engmem backfill`
+  `engmem draft complete`, `engmem_mark_superseded`, `engmem supersede` and `engmem backfill`
   (`contracts/backfill.md`, "The write lock"). A backfill and a supersede of one document run
   one after the other, and the second one refuses, since the first changed what it read.
-  Hand edits, the explicit-request fallback and the full save's supersede step for an agent
-  without the MCP tool never reach engmem. Against them `drafts.refuse_if_changed_since_read`
+  Hand edits, including the explicit-request fallback, bypass the locks. Against them `drafts.refuse_if_changed_since_read`
   runs after the replacement is staged, as late as a check can run before the commit. It
   narrows the window and does not close it: an edit landing between that check and
   `os.replace` is overwritten. That residual race is with writers outside the protocol, and

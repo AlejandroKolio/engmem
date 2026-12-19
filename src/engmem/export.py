@@ -4,10 +4,11 @@ previewed (US-20). Rules and their reasons: contracts/export.md."""
 from __future__ import annotations
 
 import bisect
+import heapq
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -91,32 +92,32 @@ def _home_paths(store: Path) -> set[str]:
     return {p for p in paths if Path(p).parent != Path(p)}
 
 
-def _titles(titles: set[str], own_title: str) -> str:
-    """The titles longest first, with the document's own in its place as the `own` group, so a
-    neighbour's title inside it is not matched there."""
-    ranked = sorted({*titles, own_title} - {""}, key=lambda v: (-len(v), v))
+def _titles(titles: set[str], own_title: str, own_id: str) -> str:
+    protected = {own_title: "own_title", own_id: "own_id"}
+    ranked = sorted({*titles, *protected} - {""}, key=lambda v: (-len(v), v))
     return "|".join(
-        f"(?P<own>{re.escape(v)})" if v == own_title else re.escape(v) for v in ranked
+        f"(?P<{protected[v]}>{re.escape(v)})" if v in protected else re.escape(v)
+        for v in ranked
     )
 
 
 @dataclass(frozen=True)
 class _Patterns:
     references: re.Pattern[str]
+    titles: re.Pattern[str] | None
     # every neighbour title at every position, overlapping ones included: the alternation above
     # finds one match per position, and the own title's match can hide a neighbour's that crosses it
     titles_ahead: re.Pattern[str] | None
 
 
 def _pattern(
-    ids: set[str], titles: set[str], own_title: str, home_paths: set[str]
+    ids: set[str], titles: set[str], own_title: str, own_id: str, home_paths: set[str]
 ) -> _Patterns:
     groups = {
         "link": r"\[\[[^\[\]\n]*\]\]",
         "path": _LOCAL_PATH,
         "home": f"(?i:{_alternation(home_paths)}){_PATH_CHARS}" if home_paths else "",
         "versioned": rf"{_ID_START}[a-z0-9]+(?:-[a-z0-9]+)+@[0-9a-f]{{16}}{_ID_END}",
-        "title": rf"(?<!\w)(?i:{_titles(titles, own_title)})(?!\w)" if titles else "",
         "doc_id": (
             rf"{_ID_START}(?i:{_alternation(ids)})(?:@[0-9a-f]{{16}})?{_ID_END}" if ids else ""
         ),
@@ -124,8 +125,11 @@ def _pattern(
     references = re.compile(
         "|".join(f"(?P<{name}>{body})" for name, body in groups.items() if body)
     )
-    ahead = rf"(?=((?<!\w)(?i:{_alternation(titles)})(?!\w)))" if titles else None
-    return _Patterns(references, re.compile(ahead) if ahead else None)
+    if not titles:
+        return _Patterns(references, None, None)
+    names = rf"(?<!\w)(?i:{_titles(titles, own_title, own_id)})(?!\w)"
+    ahead = rf"(?=((?<!\w)(?i:{_alternation(titles)})(?!\w)))"
+    return _Patterns(references, re.compile(names), re.compile(ahead))
 
 
 def _title_spans(text: str, patterns: _Patterns) -> tuple[list[int], list[int]]:
@@ -146,15 +150,29 @@ def _crossed_end(spans: tuple[list[int], list[int]], start: int, end: int) -> in
     return reach
 
 
+def _title_cuts(text: str, patterns: _Patterns) -> Iterator[tuple[int, int, str]]:
+    if patterns.titles is None:
+        return
+    spans = None
+    for match in patterns.titles.finditer(text):
+        start, end = match.span()
+        if match.lastgroup in {"own_title", "own_id"}:
+            spans = spans or _title_spans(text, patterns)
+            end = _crossed_end(spans, start, end)
+            if end == match.end():
+                continue
+        yield start, end, "title"
+
+
 def _redact(
     patterns: _Patterns, text: str, where: Callable[[int], str], into: list[Excluded]
 ) -> str:
     """`text` with every reference replaced by the marker; each cut is listed exactly as removed."""
     pieces: list[str] = []
     cursor = 0
-    spans = None
-    for match in patterns.references.finditer(text):
-        start, end = match.span()
+    references = ((m.start(), m.end(), m.lastgroup) for m in patterns.references.finditer(text))
+    cuts = heapq.merge(references, _title_cuts(text, patterns), key=lambda cut: cut[0])
+    for start, end, kind in cuts:
         if start < cursor:
             # a reference begun inside the last cut and running past it goes with that cut
             if end > cursor:
@@ -162,13 +180,7 @@ def _redact(
                 into[-1] = Excluded(last.where, last.kind, last.value + text[cursor:end])
                 cursor = end
             continue
-        if match.lastgroup == "title" and match.group("own") is not None:
-            spans = spans or _title_spans(text, patterns)
-            end = _crossed_end(spans, start, end)
-            if end == match.end():
-                continue
-            # a wrong cut shows in the preview; a neighbour title left in the file does not
-        into.append(Excluded(where(start), _KINDS[match.lastgroup], text[start:end]))
+        into.append(Excluded(where(start), _KINDS[kind], text[start:end]))
         pieces += [text[cursor:start], MARKER]
         cursor = end
     pieces.append(text[cursor:])
@@ -191,7 +203,9 @@ def _referenced(
     """`(ids, titles)` of the other documents `doc` could name; see contracts/export.md."""
     explicit = {*doc.related, doc.superseded_by or "", *(m.doc for m in doc.navigation_miss)}
     supersedes = raw.get("supersedes") or ""
-    explicit |= set(map(str, supersedes)) if isinstance(supersedes, list) else {str(supersedes)}
+    references = supersedes if isinstance(supersedes, list) else [supersedes]
+    for reference in map(str, references):
+        explicit.update((reference, split_reference(reference)[0]))
     explicit |= {
         split_reference(row.cells[0].strip("[] `"))[0]
         for span in _reuse_spans(body, spans)
@@ -206,11 +220,11 @@ def _referenced(
     }
     shaped = {i for i in {d.id for d in others} | stems if DOC_ID_RE.match(i.casefold())}
     ids = (explicit | shaped) - {doc.id}
-    own_title = doc.title.strip().casefold()
+    protected = {doc.title.strip().casefold(), doc.id.casefold()}
     titles = {
         d.title.strip() for d in others
         if (len(d.title.split()) >= 2 or d.id in explicit)
-        and d.title.strip().casefold() != own_title
+        and d.title.strip().casefold() not in protected
     }
     return ids, titles
 
@@ -327,7 +341,7 @@ def prepare_export(store: Path, result: LoadResult, doc_id: str) -> Export:
     raw, body = _read(doc)
     body, spans = h2_spans(body)
     ids, titles = _referenced(doc, raw, body, spans, result)
-    patterns = _pattern(ids, titles, doc.title.strip(), _home_paths(store))
+    patterns = _pattern(ids, titles, doc.title.strip(), doc.id, _home_paths(store))
 
     fields: list[Excluded] = []
     kept = _front_matter(raw, patterns, fields)

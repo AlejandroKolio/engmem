@@ -17,6 +17,7 @@ YAML front matter + a fixed set of markdown body sections.
 | `date` | date | derived | automatic | when the document was written |
 | `task_date` | date | derived (defaults to `date`) | automatic | when the underlying work happened; differs from `date` only for backfilled docs |
 | `status` | enum | derived (defaults to `active`) | automatic / human (save flow) | `draft` \| `active` \| `superseded` |
+| `supersedes` | string (id@version) | no | human confirms at save | earlier record and version used to prepare a replacement, retained for recovery |
 | `superseded_by` | string (id) | no | human (save flow) | id of the document that superseded this one; empty if not superseded |
 | `backfilled` | bool | no (defaults to `false`) | automatic | `true` for documents written after the fact (seeding) |
 | `tags` | list[string] | no (empty — warning) | agent draft, human confirms | domain tags, lowercase |
@@ -124,15 +125,19 @@ active --(save of a LATER doc: human confirms "yes, this supersedes it")--> supe
   intentionally out of scope — reversing supersession is a manual front-matter edit, not
   a supported CLI/template operation, per principle V).
 
-A document has no stored version field. Its version is derived from its bytes on disk
+The full save publishes the new decision before linking the old one.
+`supersedes` names the predecessor and the version originally read. Only
+`superseded_by` on the earlier record redirects a search. An interruption between
+the two writes leaves both decisions available (`engmem doctor --integrity`).
+
+A document has no stored version field of its own. Its version is derived from its bytes on disk
 (`staging.version_of`), so every existing document has one; `engmem_complete_draft` uses it
 to refuse completing a draft that changed after the client read it (`contracts/mcp-server.md`,
 "Rewriting a document: the version read").
 
-`superseded_by` is coerced to `str` like every other id-shaped field. Unquoted, YAML reads
-`2026-01-01` as a `date`, and the MCP `mark_superseded` tool writes the value unquoted,
-re-reads it and compares it against the string it was given — so that round trip used to
-refuse its own write.
+The CLI and MCP writer quote the successor id. YAML can otherwise interpret
+`2026-01-01` as a date. The reader converts older unquoted dates to strings so
+existing links still resolve.
 
 ### Reuse Log Entry (row of the Reuse Log table)
 

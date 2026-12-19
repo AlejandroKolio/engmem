@@ -45,11 +45,16 @@ def digest(body: str) -> str:
     return hashlib.sha256(body.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:16]
 
 
+def workflow_for(name: str) -> int:
+    return 2 if name == "engmem.save" else WORKFLOW
+
+
 def stamp_line(source_name: str, version: str, body: str, mode: str | None = None) -> str:
+    name = source_name.removesuffix(".md")
     mode_token = "" if mode is None else f" mode {mode}"
     return (
-        f"<!-- engmem-template: {source_name.removesuffix('.md')} v{version} "
-        f"workflow {WORKFLOW}{mode_token} sha256:{digest(body)} -->"
+        f"<!-- engmem-template: {name} v{version} "
+        f"workflow {workflow_for(name)}{mode_token} sha256:{digest(body)} -->"
     )
 
 

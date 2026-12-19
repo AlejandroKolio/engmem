@@ -83,7 +83,7 @@ rest of the list is unchanged and still in force.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ CLI `engmem` (Python): nineteen subcommands, no thinking.     │
+│ CLI `engmem` (Python): twenty subcommands, no thinking.       │
 ├──────────────────────────────────────────────────────────────┤
 │ Prompt templates (all the intelligence, agent-agnostic       │
 │ markdown): /engmem (start), /engmem.save, /engmem.save.quick │
@@ -147,6 +147,7 @@ title: Response Cache API
 date: 2026-08-18                  # when the doc was written (CLI/agent)
 task_date: 2026-06-10             # when the work happened (for backfill; otherwise = date)
 status: draft                     # draft | active | superseded
+supersedes:                       # optional <old-id>@<old-version> for a confirmed replacement
 superseded_by:                    # id of the doc that superseded this one (empty = not superseded)
 backfilled: false                 # true for docs written after the fact
 tags: [platform, caching]         # domain, lowercase
@@ -830,6 +831,23 @@ only an explicit request from the user makes the agent write the file by hand, l
 saved outside these checks. Rules: `docs/design/contracts/mcp-server.md`, "One writer for every
 surface", and `docs/design/contracts/prompt-templates.md`, "Writes go through engmem".
 
+### `engmem supersede OLD --by NEW --expected-version VERSION [--store PATH]`
+
+The CLI and `engmem_mark_superseded` share one operation. Publish NEW first. Both
+documents must explicitly identify themselves and be active. NEW must contain a body.
+Lock both documents in filename order, check the exact version of OLD and replace
+only OLD's `status` and `superseded_by` lines. If OLD already points to NEW, a retry
+with a well-formed version succeeds without writing when the chain ends at an active
+record. A conflicting link is refused. Exit 0 on success or 2 on refusal.
+
+### `engmem doctor --integrity [--store PATH]`
+
+Check the store without running installation probes or changing any file. Report
+invalid, missing or unpublished successors, cycles, conflicting or unfinished replacements
+and write locks. The `supersedes` reference on a published replacement lets the user
+recover an interrupted save. It never authorizes a write. Exit 0 when clean, 1 for
+findings or 2 for an invalid store setting.
+
 ### `engmem draft status [--hook] [--store PATH]`
 
 *(US-29)* Names the unsaved drafts whose `repos` names the repository the working directory is
@@ -898,7 +916,7 @@ so a link into the store, or the folder a linked `sessions/` points at, counts) 
 Every refusal exits 2, names the cause on both streams and writes nothing anywhere. The front
 matter is rebuilt from an allow-list (`id`, `title`, `date`, `task_date`, `status`, `backfilled`,
 `tags`, `entities`, `covers_files`, `repos`, `verified_at`, `verified_at_commit`, `author`,
-`branch`, `pr`), so `related`, `superseded_by`, `navigation_miss`, the measurement fields and any
+`branch`, `pr`), so `related`, `supersedes`, `superseded_by`, `navigation_miss`, the measurement fields and any
 field engmem does not know are cut, and YAML comments never reach the file. In the body and in
 every kept value, another document's id or file name (with or without a version), a versioned
 citation, a `[[wiki link]]`, the title of a document this one points at, the title of any other
@@ -982,16 +1000,18 @@ daily `/engmem` that never saves leaves nothing behind. Rules and reasons:
    concrete (class/contract/decision/landmine); a row without a quote is invalid; do NOT
    estimate time saved — that's the author's judgment at review time; nothing used →
    exactly the line `Prior docs used: none.`
-4. Ask: "does this work supersede a decision from some prior doc?" → if yes, call
-   `engmem_mark_superseded` with the version of that doc this one was built on (its Reuse
-   Log `<id>@<version>`), which refuses a doc changed since (US-25); an agent without the tool
-   sets that doc's `status: superseded` and `superseded_by` by hand.
+4. Ask whether this work supersedes a prior decision. If confirmed, put
+   `supersedes: "<id>@<version>"` in the new document using the prior document's original
+   Reuse Log reference. Leave the prior document untouched until step 6.
 5. Flip `status: draft → active`, set `capture_minutes` to the whole minutes between two
    readings of the shell's UTC clock, one as the save starts and one just before it publishes
    (otherwise leave it blank — "never measured"), fill in `verified_at`: for each
    repository in `repos`, `git -C <its checkout> rev-parse HEAD`; a repository with no
    checkout or no shell at hand is left out, never guessed.
-6. *(US-15, optional)* Ask the user once whether the documents this session's searches showed
+6. Only after publication, finish a confirmed replacement with `engmem_mark_superseded`
+   or `engmem supersede`, passing the version from step 4. Review any intervening changes
+   before retrying with a newer version. Never patch the old document by hand.
+7. *(US-15, optional)* Ask the user once whether the documents this session's searches showed
    helped, did not apply, or did harm. Record only what the user answers (`engmem feedback
    record`, or `engmem_record_feedback`); no answer is recorded as nothing, and the find stays
    unknown. Never record an assessment the user did not give.
@@ -1141,7 +1161,7 @@ same code as the MCP tools. So that code now lives in `src/engmem/drafts.py`, an
 call it. Tests patch the module that owns a call, so no re-export layer was added. *(Owner
 request, 2026-10-22: split the large modules before they grow.)* `mcp_server.py` then lost two
 parts that never needed the server: the tool catalog, which is data, to `mcp_tools.py`, and the
-document-writing tools, the MCP-only supersede among them, to `mcp_documents.py`; `serve` and
+document-writing tools, including the shared supersede operation, to `mcp_documents.py`; `serve` and
 the dispatch stay. `install.py` lost its MCP client configs (Claude Desktop's JSON, Codex's
 TOML, the wiring verdict `doctor` and `store show` read) to `mcp_clients.py`, and the
 primitives for a file engmem edits but does not own to `user_files.py`, which both use.
