@@ -141,6 +141,11 @@ A file engmem cannot decode as UTF-8 stops the command with a named cause. It is
 and not rewritten from a lossy reading: install's whole job on that file is to append to a
 copy of it, and a copy engmem could not read is not one.
 
+The engineering trigger also directs shell-capable clients to `engmem capture show`.
+The agent interprets milestones and asks at most once per decision. The CLI
+checks the current preference again when the agent reports an event. Installation
+does not enable automatic saves or add a background watcher.
+
 ## An earlier wording of the rule is updated in place, never skipped
 
 `_append_trigger_rule` decides "leave alone" on `TRIGGER_MARKER` (`` `engmem search``), a

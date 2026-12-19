@@ -7,7 +7,7 @@ import sys
 from collections.abc import Container
 from typing import NoReturn
 
-from engmem import __version__, feedback
+from engmem import __version__, capture, feedback
 from engmem.checkpoints import cmd_checkpoint
 from engmem.commands import (
     cmd_backfill,
@@ -122,6 +122,21 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
             )
         _add_store_option(handoff)
         handoff.set_defaults(func=cmd_checkpoint)
+
+    policy = subparsers.add_parser("capture", help="configure agent capture for one store")
+    policy.set_defaults(func=capture.cmd_capture)
+    actions = policy.add_subparsers(dest="action", required=True)
+    show = actions.add_parser("show", help="show the active capture mode and agent instructions")
+    _add_store_option(show)
+    change = actions.add_parser("set", help="save a capture mode for this store")
+    change.add_argument("mode", choices=capture.MODES)
+    _add_store_option(change)
+    event = actions.add_parser("event", help="handle a milestone reported by an agent")
+    event.add_argument("event", choices=capture.EVENTS)
+    event.add_argument("task_id", nargs="?", help="task ID from checkpoint or resume")
+    event.add_argument("--expected-store", help="store-key from capture show at task start")
+    event.add_argument("--note-stdin", action="store_true", help="supply unfinished work on stdin")
+    _add_store_option(event)
 
     search_parser = subparsers.add_parser("search", help="search prior engineering sessions")
     search_parser.add_argument("query")

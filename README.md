@@ -96,6 +96,11 @@ Run `engmem checkpoints` to list tasks or `engmem resume` to see the latest one.
 [Checkpoints](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#continue-unfinished-work) require shell access and stay outside
 decision search. Re-run install for each client after upgrading.
 
+Optional [capture modes](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#capture-at-milestones)
+let a shell-capable agent suggest saving decisions (`engmem capture set suggest`)
+or checkpoint unfinished work (`engmem capture set auto-checkpoint`). The default is
+manual. Publishing a decision still needs your approval.
+
 ## Why engmem
 
 **Remember decisions, not just chats.** A transcript tells the next session what was said; it

@@ -101,6 +101,12 @@ terminal or a logged CI job, that text goes wherever the output goes.
 
 ## Local checkpoints
 
+The same limits apply to agent-generated notes in `auto-checkpoint` mode. Each save
+adds a version on disk. Switching modes does not delete old versions. The agent
+chooses what to include. engmem validates the note format and size but does not
+redact its contents. Use `engmem capture set manual` to disable automatic capture
+for the selected store.
+
 The shell command `engmem checkpoint` creates a private Markdown file under
 `checkpoints/` for each save. Files contain the supplied text, an identifier derived
 from the local checkout, branch, HEAD, a digest and up to 100 change entries with paths

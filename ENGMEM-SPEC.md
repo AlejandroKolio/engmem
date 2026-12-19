@@ -83,7 +83,7 @@ rest of the list is unchanged and still in force.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ CLI `engmem` (Python): twenty-one subcommands, no thinking.   │
+│ CLI `engmem` (Python): twenty-two subcommands, no thinking.   │
 ├──────────────────────────────────────────────────────────────┤
 │ Prompt templates (all the intelligence, agent-agnostic       │
 │ markdown): /engmem (start), /engmem.save, /engmem.save.quick │
@@ -269,6 +269,19 @@ path spelled `mcp`, both keep the ordinary stdout mirror. Which options take a v
 read off the actions each parser owns — argument groups included, since a group shares its
 parser's action list — so a new one cannot silently reopen the gap.
 
+### `engmem capture`
+
+`engmem capture show` reports the selected store, mode and instructions.
+`engmem capture set manual|suggest|auto-checkpoint` selects a user preference per store.
+`engmem capture event EVENT [task-id] [--note-stdin]` accepts an agent-reported
+`commit`, `decision`, `bug-fix`, `context-low`, `session-end` or `task-complete`.
+Each command accepts `--store PATH`. Manual is the default. Suggest offers a save
+for a decision, bug fix or task completion when the agent identifies a decision.
+Auto-checkpoint saves unfinished work only, through the checkpoint writer, with
+Markdown explicitly supplied on stdin. Completion takes precedence over other
+events. No mode publishes long-term knowledge automatically. See
+[the guide](docs/guide.md#capture-at-milestones) for client and privacy limits.
+
 ### `engmem checkpoint [task-id]`, `engmem checkpoints`, `engmem resume [task-id]`
 
 The [guide](docs/guide.md#continue-unfinished-work) gives the input format and examples.
@@ -300,7 +313,7 @@ Idempotent (re-running = upgrade, nothing breaks):
    `docs/design/contracts/install.md`.
 4. Appends the trigger rule to `CLAUDE.md` / `.github/copilot-instructions.md` /
    `$CODEX_HOME/AGENTS.md` (default `~/.codex/AGENTS.md`) if not
-   already present: "Before proposing a plan for engineering work in a repository (not study, writing or personal tasks), run `engmem search "<key terms for the task>"`, adding `--session <draft-id>` only when `/engmem` created a draft for this task (research mode; without it that search is unattributed)". Presence is detected by the substring `` `engmem search ``, so a
+   already present. The rule directs the agent to check `engmem capture show` and includes this search instruction: "Before proposing a plan for engineering work in a repository (not study, writing or personal tasks), run `engmem search "<key terms for the task>"`, adding `--session <draft-id>` only when `/engmem` created a draft for this task (research mode; without it that search is unattributed)". Presence is detected by the substring `` `engmem search ``, so a
    rule the user reworded is recognised and never duplicated; a skip for this reason
    is reported on stdout, not left silent. A line that is exactly an earlier wording engmem
    itself wrote (with or without the sentinel below) is not skipped but updated in place to
