@@ -371,6 +371,64 @@ def test_an_id_of_one_word_is_cut_only_when_the_document_points_at_it(
             in written)
 
 
+@pytest.mark.parametrize("as_list", [False, True])
+@pytest.mark.parametrize("available", [False, True])
+def test_versioned_supersedes_protects_the_prior_title_and_bare_id(
+    store, out_dir, capsys, as_list, available
+):
+    ref = f"{NEIGHBOUR}@0123456789abcdef"
+    if available:
+        _rewrite(store, NEIGHBOUR, title="Cumulus")
+    else:
+        (store / "sessions" / f"{NEIGHBOUR}.md").unlink()
+    _rewrite(store, SELECTED, front=f"supersedes: {[ref] if as_list else ref}\n",
+             body=f"## Decision Log\n\nCumulus replaced. See {NEIGHBOUR} and {ref}.")
+
+    written = _export(capsys, store, out_dir / "shared.md").decode("utf-8")
+
+    assert NEIGHBOUR not in written and "supersedes:" not in written
+    assert f"See {export.MARKER} and {export.MARKER}." in written
+    if available:
+        assert "Cumulus" not in written
+
+
+@pytest.mark.parametrize("reference", ["plan-a", "plan-a@0123456789abcdef"])
+def test_a_selected_title_cannot_hide_a_predecessor_id(store, out_dir, capsys, reference):
+    _rewrite(store, "plan-a", title="Cumulus")
+    title = f"Replacing {reference}"
+    _rewrite(store, "plan-b", title=title, front="supersedes: plan-a@0123456789abcdef\n",
+             body=f"# {title}\n\nKeep the rest.")
+
+    written = _export(capsys, store, out_dir / "shared.md", "plan-b").decode("utf-8")
+
+    assert "plan-a" not in written
+    assert written.count(f"Replacing {export.MARKER}") == 2
+    assert "Keep the rest." in written
+
+
+def test_a_predecessor_title_that_starts_both_ids_does_not_split_them(store, out_dir, capsys):
+    _rewrite(store, "plan-a", title="Plan")
+    _rewrite(store, "plan-b", title="New", front="supersedes: plan-a@0123456789abcdef\n",
+             body="See plan-a from plan-b. Plan was replaced.")
+
+    preview = _preview(capsys, store, "plan-b")
+    written = _export(capsys, store, out_dir / "shared.md", "plan-b").decode("utf-8")
+
+    assert "id: plan-b\n" in written
+    assert f"See {export.MARKER} from plan-b. {export.MARKER} was replaced." in written
+    assert any(line.endswith(": document id: plan-a") for line in _excluded(preview))
+
+
+def test_a_neighbour_title_equal_to_the_selected_id_cannot_cut_it(store, out_dir, capsys):
+    _rewrite(store, "plan-a", title="Plan-B")
+    _rewrite(store, "plan-b", title="New", front="supersedes: plan-a@0123456789abcdef\n",
+             body="See plan-a from plan-b.")
+
+    written = _export(capsys, store, out_dir / "shared.md", "plan-b").decode("utf-8")
+    assert "id: plan-b\n" in written
+    assert f"See {export.MARKER} from plan-b." in written
+
+
 def test_an_id_is_matched_whatever_its_case(store, out_dir, capsys):
     _doc(store / "sessions", "20260805-Mixed-Case")
     _rewrite(store, SELECTED, body="## Decision Log\n\nSee 20260805-mixed-case.")

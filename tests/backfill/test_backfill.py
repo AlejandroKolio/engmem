@@ -1773,6 +1773,95 @@ def test_a_blank_label_line_is_not_reported_as_a_value(tmp_path):
     assert by_name["tags"].source == "no '- Repos:' preamble line with a value found"
 
 
+_PUBLISHED_V2 = "---\nid: widget-cache-v2\nstatus: active\n---\n\nKeep the cache warm.\n"
+
+
+@pytest.mark.parametrize("old", [
+    SUPERSEDED_WIDGET_CACHE,
+    "# Cache\n\n- Status: Superseded\n",
+    "---\nsuperseded_by: widget-cache-v2\n---\n\n# Cache\n\n- Status: Superseded\n",
+    "---\nstatus: superseded\n---\n\n" + SUPERSEDED_WIDGET_CACHE,
+    "---\nsuperseded_by: ../other-note\n---\n\n# Cache\n\n- Status: Superseded\n",
+], ids=["missing", "no-id", "existing-link", "existing-status", "bad-path"])
+def test_backfill_cannot_add_a_dead_end(tmp_path, old):
+    path = write_file(tmp_path, "widget-cache-v1.md", old)
+    doc = parse_document(path)
+    with pytest.raises(BackfillWriteError):
+        apply_backfill(doc, propose_backfill(doc))
+    assert path.read_bytes() == old.encode("utf-8")
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("status", [
+    "draft", "unrecognized", "superseded\nsuperseded_by: widget-cache-v1",
+])
+def test_backfill_only_redirects_to_published_decisions(tmp_path, status):
+    path = write_file(tmp_path, "widget-cache-v1.md", SUPERSEDED_WIDGET_CACHE)
+    write_file(tmp_path, "widget-cache-v2.md", _PUBLISHED_V2.replace("active", status))
+    doc = parse_document(path)
+    with pytest.raises(BackfillWriteError):
+        apply_backfill(doc, propose_backfill(doc))
+    assert path.read_bytes() == SUPERSEDED_WIDGET_CACHE.encode("utf-8")
+
+
+@pytest.mark.parametrize("name", ["widget-cache-v1.md", "widget-cache-warmup.md"])
+def test_backfill_locks_both_documents_in_name_order_through_commit(tmp_path, monkeypatch, name):
+    path = write_file(tmp_path, name, SUPERSEDED_WIDGET_CACHE)
+    new = write_file(tmp_path, "widget-cache-v2.md", _PUBLISHED_V2)
+    doc = parse_document(path)
+    acquired = []
+    lock = backfill.document_lock
+    commit = backfill.commit
+
+    def track(target):
+        acquired.append(target.name)
+        return lock(target)
+
+    def verify(staged, target):
+        assert acquired == sorted([path.name, new.name])
+        assert all((tmp_path / f".{n}.write-lock").is_dir() for n in acquired)
+        commit(staged, target)
+
+    monkeypatch.setattr(backfill, "document_lock", track)
+    monkeypatch.setattr(backfill, "commit", verify)
+    apply_backfill(doc, propose_backfill(doc))
+    assert parse_document(path).superseded_by == new.stem
+    assert set(tmp_path.iterdir()) == {path, new}
+
+
+def test_backfill_rejects_a_different_successor_in_the_staged_front_matter(tmp_path, monkeypatch):
+    path = write_file(tmp_path, "widget-cache-v1.md", SUPERSEDED_WIDGET_CACHE)
+    new = write_file(tmp_path, "widget-cache-v2.md", _PUBLISHED_V2)
+    doc = parse_document(path)
+    stage = backfill.stage
+
+    def change_link(target, data):
+        return stage(target, data.replace(b"widget-cache-v2", b"widget-cache-v3", 1))
+
+    monkeypatch.setattr(backfill, "stage", change_link)
+    with pytest.raises(BackfillWriteError, match="staged supersession"):
+        apply_backfill(doc, propose_backfill(doc))
+    assert path.read_bytes() == SUPERSEDED_WIDGET_CACHE.encode("utf-8")
+    assert set(tmp_path.iterdir()) == {path, new}
+
+
+def test_backfill_refuses_a_successor_replaced_during_staging(tmp_path, monkeypatch):
+    path = write_file(tmp_path, "widget-cache-v1.md", SUPERSEDED_WIDGET_CACHE)
+    new = write_file(tmp_path, "widget-cache-v2.md", _PUBLISHED_V2)
+    doc = parse_document(path)
+    stage = backfill.stage
+
+    def replace_before_commit(target, data):
+        new.write_bytes(_PUBLISHED_V2.replace("active", "draft").encode("utf-8"))
+        return stage(target, data)
+
+    monkeypatch.setattr(backfill, "stage", replace_before_commit)
+    with pytest.raises(BackfillWriteError):
+        apply_backfill(doc, propose_backfill(doc))
+    assert path.read_bytes() == SUPERSEDED_WIDGET_CACHE.encode("utf-8")
+    assert set(tmp_path.iterdir()) == {path, new}
+
+
 def test_superseded_by_survives_the_write_and_reloads(tmp_path):
     write_file(
         tmp_path,
@@ -1782,6 +1871,8 @@ def test_superseded_by_survives_the_write_and_reloads(tmp_path):
     )
     path = tmp_path / "widget-cache-warmup.md"
     doc = load_store(tmp_path).docs[0]
+
+    write_file(tmp_path, "widget-cache-v2.md", _PUBLISHED_V2)
 
     apply_backfill(doc, propose_backfill(doc))
 
@@ -1840,3 +1931,21 @@ def test_declared_keys_are_dropped_from_front_matter_only_libyaml_reads():
     front_matter = "title: Widget Cache Warmup\nstatus:\tactive\ntags:\n"
 
     assert _drop_declared_keys(front_matter, {"tags"}) == "title: Widget Cache Warmup\nstatus:\tactive\n"
+
+
+def test_backfill_cannot_publish_an_invalid_predecessor_id(tmp_path):
+    path = write_file(tmp_path, "legacy.md", SUPERSEDED_WIDGET_CACHE)
+    write_file(tmp_path, "widget-cache-v2.md", _PUBLISHED_V2)
+    doc = parse_document(path)
+    with pytest.raises(BackfillWriteError):
+        apply_backfill(doc, propose_backfill(doc))
+    assert path.read_bytes() == SUPERSEDED_WIDGET_CACHE.encode("utf-8")
+
+
+def test_backfill_does_not_add_active_status_to_an_existing_redirect(tmp_path):
+    path = write_file(tmp_path, "widget-cache-v1.md",
+                      "---\nsuperseded_by: widget-cache-v2\n---\n# Legacy\n")
+    doc = parse_document(path)
+    proposal = propose_backfill(doc)
+    assert "status" not in {f.name for f in proposal.fields}
+    assert "superseded_by" in " ".join(proposal.notes)

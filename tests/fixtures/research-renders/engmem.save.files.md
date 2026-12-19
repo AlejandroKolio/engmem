@@ -191,25 +191,20 @@ One row per prior document that **actually influenced** this work:
 
 ## 3. Supersede check
 
-Ask the user: "does this work supersede a decision recorded in an earlier document?" If
-yes:
-
-- If your runtime exposes the `engmem_mark_superseded` MCP tool: prefer it to editing the file
-  when you have both. Call it with `id` set to the earlier document's id, `superseded_by` set
-  to this document's id, and `expected_version` set to the version of the earlier document
-  this document was built on: the `<version>` of its `<id>@<version>` row in your Reuse Log.
-  Do not read the earlier document again to get a newer version: the check catches changes
-  made since you built this document. Only if you have no such version, read it now with
-  `engmem_read`, check that this document really replaces it, and pass that read's version.
-  The tool changes only those two fields and refuses unless the earlier document is `active`.
-  If it refuses because the earlier document changed since you read it, the refusal carries
-  its current text and version. Read what changed, tell the user, and call again with that
-  version only if this document still replaces it.
-- Otherwise, if you can edit files directly: set that earlier document's `status: superseded`
-  and `superseded_by:` to this document's `id`. Nothing checks this edit, so read the document
-  again just before you edit it.
+Ask the user which earlier decision this replaces, if any. If none, skip to step 4.
+Otherwise add
+`supersedes: "<old-id>@<version>"` to the new front matter. Do not edit the earlier document.
+Use the version of the earlier document this document was built on.
+In research mode use its `<id>@<version>` row in your Reuse Log.
+Do not read the earlier document again to get a newer version. Only if you have no such
+version, read it now with `engmem_read` or `engmem read` and check it really is replaced.
+If the earlier version is stale in step 4, the refusal carries its current text and
+version. Read the changes, tell the user and call again with that version only if this
+document still replaces it.
 
 ## 4. Close out
+
+For publication, include step 3’s `supersedes` if confirmed.
 
 - Set `status: active` (from `draft`).
 - Set `capture_minutes`. Just before you publish, read the UTC time again with the same command.
@@ -221,7 +216,7 @@ yes:
   `git -C <that repository's checkout> rev-parse HEAD`. Leave a repository out when you have
   no shell or no checkout of it, and leave the field blank when you have neither; never guess
   a sha. Do not write the older single `verified_at_commit`.
-- Write the finished document (front matter from step 1, body sections from step 2) through
+- Publish the finished document from steps 1–3 through
   engmem, never as a plain file write:
   - If your runtime exposes the `engmem_complete_draft` MCP tool: call it with `id` set to
     `<id>`, `content` set to the document, and `expected_version` set to the version create
@@ -250,6 +245,14 @@ yes:
     set, else the path saved in `$XDG_CONFIG_HOME/engmem/store` (default
     `~/.config/engmem/store`; `%APPDATA%\engmem\store` on Windows) if that file exists, else
     `~/Developer/engmem`.
+
+### Finish the replacement
+
+Only after successful publication and the user's confirmation in step 3, call
+`engmem_mark_superseded` with `id=<old-id>`, `superseded_by=<id>`, `expected_version=<version>`
+from step 3, or run `engmem supersede <old-id> --by <id> --expected-version <version>`.
+On refusal tell the user the new document is published and this call left the old one unchanged.
+After interruption check `engmem doctor --integrity` and confirm the replacement before retrying.
 
 ### Usefulness feedback (optional)
 

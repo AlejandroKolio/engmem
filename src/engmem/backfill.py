@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -10,7 +11,7 @@ from urllib.parse import unquote, urlsplit
 import yaml
 from markdown_it import MarkdownIt
 
-from engmem import confined
+from engmem import confined, links
 from engmem.cache import identity_for
 from engmem.sections import sections_for_role, split_sections
 from engmem.spine import (
@@ -21,6 +22,7 @@ from engmem.spine import (
     preamble_label_value,
     split_front_matter,
     stated,
+    validate_doc_id,
 )
 from engmem.staging import (
     DocumentLockedError,
@@ -477,6 +479,9 @@ def propose_backfill(doc: Doc) -> BackfillProposal:
     ))
 
     fields = [f for f in candidates if not stated(raw, f.name)]
+    if not stated(raw, "status") and status == "active" and stated(raw, "superseded_by"):
+        fields = [f for f in fields if f.name != "status"]
+        notes.append("Existing superseded_by without a status: review the link before setting status.")
     return BackfillProposal(doc.id, doc.path, False, fields, notes, doc.source_identity)
 
 
@@ -517,24 +522,43 @@ class BackfillWriteError(Exception):
     """Raised when a staged write cannot be safely committed; `doc.path` is never touched."""
 
 
+def _proposed_successor(doc: Doc, proposal: BackfillProposal) -> str | None:
+    fields = {f.name: f.value for f in proposal.fields}
+    status = str(fields.get("status", "")).strip().casefold()
+    if status != "superseded" and "superseded_by" not in fields:
+        return None
+    if validate_doc_id(doc.id) or doc.path.stem != doc.id:
+        raise BackfillWriteError(f"{doc.path.name}: supersession requires a valid id matching the filename")
+    successor = fields.get("superseded_by", doc.superseded_by)
+    if validate_doc_id(successor) or successor in (doc.id, doc.path.stem.casefold()):
+        raise BackfillWriteError(
+            f"{doc.path.name}: superseded_by must name a different published document"
+        )
+    return successor
+
+
 def apply_backfill(doc: Doc, proposal: BackfillProposal) -> str:
     """Writes `proposal`'s fields into the front matter, preserving the body byte-for-byte."""
     if proposal.already_complete or not proposal.fields:
         return "nothing to backfill"
+    successor = _proposed_successor(doc, proposal)
+    targets = [doc.path]
+    if successor:
+        targets.append(doc.path.with_name(f"{successor}.md"))
     try:
-        # the write lock the MCP and CLI writers hold: a supersede or completion of this
-        # document runs wholly before or after the backfill, never between its read and replace
-        with document_lock(doc.path):
-            return _apply_backfill_locked(doc, proposal)
+        with ExitStack() as locks:
+            for target in sorted(targets, key=lambda path: path.name):
+                locks.enter_context(document_lock(target))
+            return _apply_backfill_locked(doc, proposal, successor)
     except DocumentLockedError as exc:
         raise BackfillWriteError(
-            f"{doc.path.name}: being written by another engmem call — refusing to write. "
+            f"{target.name}: being written by another engmem call — refusing to write. "
             "Re-run `engmem backfill`; if this repeats while no engmem process is running, "
             f"an interrupted write left {exc.lock.name} behind: remove it"
         ) from None
 
 
-def _apply_backfill_locked(doc: Doc, proposal: BackfillProposal) -> str:
+def _apply_backfill_locked(doc: Doc, proposal: BackfillProposal, successor: str | None) -> str:
     if proposal.doc_id != doc.id or proposal.path != doc.path:
         # the caller paired the wrong two objects; writing one document's derived values into
         # another would put a foreign `id` in its front matter and duplicate an id in the store
@@ -594,6 +618,11 @@ def _apply_backfill_locked(doc: Doc, proposal: BackfillProposal) -> str:
             "Replace it with the document itself, or back the target up and copy it in"
         )
 
+    try:
+        published = links.published_successor(doc.path, successor) if successor else None
+    except ValueError as exc:
+        raise BackfillWriteError(f"{doc.path.name}: {exc}") from exc
+
     tmp_path = stage(doc.path, bom + new_content.encode("utf-8"))
     # BaseException, not Exception: a Ctrl-C landing between the stage and the commit must
     # still take the temp file with it
@@ -607,6 +636,12 @@ def _apply_backfill_locked(doc: Doc, proposal: BackfillProposal) -> str:
             )
         try:
             parse_document(tmp_path)
+            if published:
+                edge = links.parse_links(staged_text, doc.id)
+                if edge.status != "superseded" or edge.successor != published.id:
+                    raise BackfillWriteError(
+                        f"{doc.path.name}: staged supersession differs from the proposal"
+                    )
         except (yaml.YAMLError, ValueError, OSError) as exc:
             raise BackfillWriteError(
                 f"{doc.path.name}: staged content does not parse ({exc}) — "
@@ -622,6 +657,16 @@ def _apply_backfill_locked(doc: Doc, proposal: BackfillProposal) -> str:
                 f"{doc.path.name}: staged front matter does not state "
                 f"{', '.join(unwritten)} — refusing to write"
             )
+        if published:
+            for current in (doc, published):
+                if (
+                    current.source_identity is None
+                    or confined.is_link(current.path)
+                    or identity_for(current.path) != current.source_identity
+                ):
+                    raise BackfillWriteError(
+                        f"{current.path.name}: changed on disk — refusing to write"
+                    )
         commit(tmp_path, doc.path)
     except BaseException:
         discard(tmp_path)

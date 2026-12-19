@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from engmem import drafts
+from engmem import confined, drafts, links
 from engmem.mcp_tools import MARK_SUPERSEDED_TOOL_NAME
 # imported, not reimplemented, so a document a write tool below produces is
 # validated by the exact rules load_store applies when reading it back
@@ -18,6 +18,7 @@ from engmem.spine import (
     validate_doc_id,
 )
 from engmem.staging import commit, decode_document, discard, newline_of
+from engmem.versions import is_version
 
 _ToolError = drafts.WriteRefused
 
@@ -42,38 +43,47 @@ def handle_complete_draft(arguments: dict, store: Path) -> tuple[str, bool]:
 
 
 def handle_mark_superseded(arguments: dict, store: Path) -> tuple[str, bool]:
-    doc_id = arguments.get("id")
-    superseded_by = arguments.get("superseded_by")
-    expected_version = arguments.get("expected_version")
-
     try:
-        target = drafts.resolve_write_target(store, doc_id)
-
-        reason = validate_doc_id(superseded_by)
-        if reason is not None:
-            raise _ToolError(f"invalid 'superseded_by' id {superseded_by!r}: {reason}")
-        if superseded_by == doc_id:
-            raise _ToolError(
-                f"'superseded_by' must name a different document than 'id' "
-                f"(both are {doc_id!r})."
-            )
-
-        # the same lock `engmem_complete_draft` holds: two supersedes of one document can no
-        # longer both see `status: active`, and the later one replace the earlier's successor
-        with drafts.locked(target, doc_id, drafts.MCP):
-            _mark_superseded_locked(target, doc_id, superseded_by, expected_version)
+        return mark_superseded(
+            store, arguments.get("id"), arguments.get("superseded_by"),
+            arguments.get("expected_version"), drafts.MCP,
+        ), False
     except _ToolError as exc:
         return str(exc), True
 
+
+def mark_superseded(
+    store: Path, doc_id: str, superseded_by: str, expected_version: str | None,
+    surface: drafts.Surface,
+) -> str:
+    target = drafts.resolve_write_target(store, doc_id)
+    reason = validate_doc_id(superseded_by)
+    if reason is not None:
+        raise _ToolError(f"invalid 'superseded_by' id {superseded_by!r}: {reason}")
+    if superseded_by == doc_id:
+        raise _ToolError(
+            f"'superseded_by' must name a different document than 'id' (both are {doc_id!r})."
+        )
+    successor = drafts.resolve_write_target(store, superseded_by)
+    first, second = sorted((target, successor), key=lambda path: path.name)
+    with drafts.locked(first, first.stem, surface), drafts.locked(second, second.stem, surface):
+        try:
+            changed = _mark_superseded_locked(target, doc_id, superseded_by, expected_version, surface)
+        except (ValueError, yaml.YAMLError) as exc:
+            raise _ToolError(f"cannot verify replacement: {exc}") from exc
+
+    if not changed:
+        return f"sessions/{doc_id}.md already superseded by {superseded_by} (unchanged)"
     return (
         f"marked sessions/{doc_id}.md superseded by {superseded_by} "
         "(status: active -> superseded)"
-    ), False
+    )
 
 
 def _mark_superseded_locked(
-    target: Path, doc_id: str, superseded_by: str, expected_version: str | None
-) -> None:
+    target: Path, doc_id: str, superseded_by: str, expected_version: str | None,
+    surface: drafts.Surface,
+) -> bool:
     if not target.exists():
         raise _ToolError(
             f"no document found for id {doc_id!r}: sessions/{doc_id}.md does "
@@ -88,6 +98,14 @@ def _mark_superseded_locked(
             f"sessions/{doc_id}.md does not parse ({exc}) — refusing to "
             "modify a document that cannot first be confirmed to be active."
         ) from exc
+    if existing.status == "superseded" and existing.superseded_by == superseded_by:
+        if not is_version((expected_version or "").strip()):
+            raise _ToolError(f"a valid {surface.version_argument} is required")
+        fields = links.parse_links(confined.read_utf8(target, confined.SESSION_DEPTH), doc_id)
+        if not fields.explicit_id or fields.successor != superseded_by or fields.status != "superseded":
+            raise _ToolError("replacement changed during verification")
+        links.published_successor(target, superseded_by, replay=True)
+        return False
     if existing.status != "active":
         raise _ToolError(
             f"refusing to supersede sessions/{doc_id}.md: its current status "
@@ -103,9 +121,9 @@ def _mark_superseded_locked(
         target,
         doc_id,
         expected_version,
-        drafts.MCP,
+        surface,
         action="supersede",
-        tool=MARK_SUPERSEDED_TOOL_NAME,
+        tool=MARK_SUPERSEDED_TOOL_NAME if surface is drafts.MCP else "engmem supersede",
         redo="check that the document superseding it still holds against what it says now",
     )
     try:
@@ -117,14 +135,7 @@ def _mark_superseded_locked(
             f"sessions/{doc_id}.md could not be re-read ({exc}) — nothing was written."
         ) from exc
 
-    front_matter_text, body = split_front_matter(existing_text)
-    front_matter_text = _patch_front_matter_line(front_matter_text, "status", "superseded")
-    front_matter_text = _patch_front_matter_line(
-        front_matter_text, "superseded_by", superseded_by
-    )
-    newline = newline_of(front_matter_text) or newline_of(body) or "\n"
-    new_content = f"---{newline}" + front_matter_text + f"---{newline}" + body
-
+    new_content = replacement_text(existing_text, doc_id, superseded_by)
     doc, tmp_path, parse_error = drafts.stage_content(target, bom + new_content.encode("utf-8"))
     try:
         if parse_error is not None:
@@ -136,13 +147,32 @@ def _mark_superseded_locked(
             )
         # the lock excludes engmem writers only; a hand edit landing since the read above is
         # caught here, as late as a check can run before the replace
-        drafts.refuse_if_changed_since_read(target, existing, doc_id, "Call this tool again")
+        successor = links.published_successor(target, superseded_by)
+        again = surface.again.capitalize()
+        drafts.refuse_if_changed_since_read(successor.path, successor, superseded_by, again)
+        drafts.refuse_if_changed_since_read(target, existing, doc_id, again)
         commit(tmp_path, target)
+        return True
     # BaseException, not _ToolError: `commit` chmods and replaces, so it can raise
     # OSError of its own, and the staged file must go either way
     except BaseException:
         discard(tmp_path)
         raise
+
+
+def replacement_text(existing_text: str, doc_id: str, superseded_by: str) -> str:
+    original, _ = split_front_matter(existing_text)
+    front_matter_text = _patch_front_matter_line(original, "status", "superseded")
+    front_matter_text = _patch_front_matter_line(
+        front_matter_text, "superseded_by", f'"{superseded_by}"'
+    )
+    fields = links.parse_links(existing_text, doc_id)
+    if fields.status != "active" or fields.successor or not fields.explicit_id:
+        raise _ToolError("expected an explicit id, status: active and no existing superseded_by")
+    if fields.predecessor == superseded_by:
+        raise _ToolError("refusing to reverse the declared replacement")
+    opening = existing_text.splitlines(keepends=True)[0]
+    return opening + front_matter_text + existing_text[len(opening) + len(original):]
 
 
 def _patch_front_matter_line(front_matter_text: str, key: str, value: str) -> str:

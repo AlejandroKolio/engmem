@@ -150,6 +150,13 @@ the author's own when one is — is `superseded`. A stated `status: superseded` 
 successor from the line, the only place one is ever named, but unlocks nothing on its own:
 over `- Status: Replaced by [v2](v2.md)` nothing is proposed.
 
+Applying a proposal that adds a supersession requires a different, published,
+active successor and a valid predecessor id matching its filename. If the file already
+names a successor but lacks a status, backfill leaves the status for review unless
+the preamble explicitly states supersession. The writer locks both filenames in order and validates the
+resulting status and link, including any successor already named in front matter.
+An incomplete or unsafe proposal leaves the old document untouched.
+
 Known gaps, left: "this superseded the old flow" on an active document's status line reads as
 `superseded`, and no word test settles English; a line asserting both directions
 (`Supersedes [v1](v1.md); superseded by [v3](v3.md)`) gets the right `status` but a

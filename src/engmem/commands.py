@@ -293,6 +293,19 @@ def _draft_status_hook(store: Path) -> str:
     return unsaved_drafts.hook_json(found, datetime.date.today())
 
 
+def cmd_supersede(args: argparse.Namespace) -> int:
+    from engmem.mcp_documents import mark_superseded
+
+    try:
+        print(mark_superseded(
+            resolve_store(args.store), args.doc_id, args.by, args.expected_version, drafts.CLI
+        ))
+    except (drafts.WriteRefused, OSError) as exc:
+        fail(f"engmem supersede: {exc}")
+        return 2
+    return 0
+
+
 def cmd_draft_complete(args: argparse.Namespace) -> int:
     """Publishes a finished draft as active through the one writer the MCP tool uses (US-24)."""
     content = _document_from_stdin("complete")

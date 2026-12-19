@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from engmem import confined, cost, feedback, gate1
+from engmem import confined, cost, feedback, gate1, links
 from engmem.cache import identity_for
 from engmem.output import _escape_controls
 from engmem.settings import Mode, ModeSettingError, effective_mode, mode_setting_file
@@ -206,6 +206,19 @@ def _mode_note(doc: Doc) -> str:
     return "Recorded mode: research — the baseline is on disk before the first search."
 
 
+def _check_publication(content: str, doc: Doc) -> None:
+    try:
+        fields = links.parse_links(content, doc.id)
+    except (ValueError, yaml.YAMLError) as exc:
+        raise WriteRefused(f"invalid replacement fields: {exc}") from exc
+    if fields.successor:
+        raise WriteRefused("a draft or active document cannot have a superseded_by link")
+    if fields.status != doc.status:
+        raise WriteRefused(f"expected explicit status: {doc.status}")
+    if fields.predecessor and fields.status == "active" and not doc.body.strip():
+        raise WriteRefused("a published replacement needs a non-empty body")
+
+
 def create_draft(store: Path, doc_id: object, content: str, surface: Surface) -> str:
     """Publishes a new draft, never over an existing name; the message names its version and
     how `surface` passes it back. Raises `WriteRefused`."""
@@ -229,6 +242,7 @@ def create_draft(store: Path, doc_id: object, content: str, surface: Surface) ->
                 f"content's front matter status is {doc.status!r}, not "
                 f"'draft' — {surface.create} only ever creates a draft."
             )
+        _check_publication(content, doc)
         mode_refusal = _mode_refusal(doc)
         if mode_refusal is not None:
             raise WriteRefused(f"refusing to create sessions/{doc_id}.md: {mode_refusal}")
@@ -261,7 +275,10 @@ def create_draft(store: Path, doc_id: object, content: str, surface: Surface) ->
 def refuse_if_changed_since_read(target: Path, read: Doc, doc_id: str, again: str) -> None:
     """`backfill.apply_backfill`'s rule: a document that moved under the read a write is based
     on is refused, never overwritten from the copy that is already stale."""
-    if read.source_identity != identity_for(target):
+    if (
+        read.source_identity is None or confined.is_link(target)
+        or read.source_identity != identity_for(target)
+    ):
         raise WriteRefused(
             f"sessions/{doc_id}.md changed on disk while it was being read — "
             f"refusing to write, so a newer version is not replaced by a stale one. {again}."
@@ -392,6 +409,7 @@ def _complete_draft_locked(
                 f"'draft' and simply {surface.again} later if the "
                 "document is not actually ready to finish yet."
             )
+        _check_publication(content, doc)
         _refuse_a_changed_observation(existing, doc, doc_id)
         daily = existing.mode == Mode.DAILY
         rejections = [] if daily else _reuse_log_rejections(doc, target.parent)

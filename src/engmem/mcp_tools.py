@@ -40,30 +40,30 @@ CREATE_DRAFT_TOOL_DESCRIPTION = (
 
 COMPLETE_DRAFT_TOOL_NAME = "engmem_complete_draft"
 COMPLETE_DRAFT_TOOL_DESCRIPTION = (
-    "Finish a draft from `engmem_create_draft`: the last step of `/engmem.save` or "
-    "`/engmem.save.quick` without a shell. Replaces `sessions/<id>.md` with `content`. Refused "
+    "Publish the new `/engmem.save` or `/engmem.save.quick` document. "
+    "Replaces `sessions/<id>.md` with `content`. Refused "
     "unless the file has `status: draft` and `content` has `status: active` and the same `id`. "
     "For a draft not in `daily` mode, also refused, with each defect named: a Reuse Log row "
     f"without a quoted span or with a classification other than {drafts.CLASSIFICATION_CHOICES}, "
     "columns not in the order "
     f"`{drafts.REUSE_LOG_TABLE_HEADER}`, or neither a row nor `Prior docs used: none.`. That "
     "line in such a session that read documents is published with a warning naming them: tell "
-    "the user, do not rewrite. To supersede another document, use `engmem_mark_superseded`; "
-    "never pass its id here. Always pass `expected_version` from `engmem_create_draft`. If the draft "
+    "the user, do not rewrite. For a confirmed replacement put the earlier `<id>@<version>` in "
+    "`supersedes` in the new front matter. Only after publication call `engmem_mark_superseded`. "
+    "Always pass `expected_version` from `engmem_create_draft`. If the draft "
     "changed, or the version is missing, nothing is written and the result gives the current "
     "draft and version: carry its changes into `content` and call again with that version."
 )
 
 MARK_SUPERSEDED_TOOL_NAME = "engmem_mark_superseded"
 MARK_SUPERSEDED_TOOL_DESCRIPTION = (
-    "Mark an earlier session document as superseded by a newer one: the supersede step of "
-    "`/engmem.save`. Changes only the `status` and `superseded_by` lines of `sessions/<id>.md`. "
-    "Refused unless that document has `status: active` and `id` differs from `superseded_by`; "
-    "`superseded_by` need not exist yet. Always pass `expected_version`: the version your new "
-    "document was built on, from its `<id>@<version>` Reuse Log row (a `cite as` line). If the "
-    "document changed, or the version is missing, nothing is written and the result gives its "
-    "current text and version: check that your document still replaces it, then call again "
-    "with that version."
+    "Mark an earlier decision as superseded only after user confirmation. A new link requires "
+    "two distinct documents already published with `status: active`. Set `id` to the earlier id "
+    "and `superseded_by` to the new one. Only the earlier status and link change. "
+    "Repeating the same link is a no-op. Pass the original version from the earlier document's "
+    "`cite as` line as `expected_version`. If that active document changed or the version is "
+    "missing, nothing is written. Read the returned text and version, check that your document "
+    "still replaces it, then call again with that version."
 )
 
 RECORD_FEEDBACK_TOOL_NAME = "engmem_record_feedback"
@@ -234,7 +234,7 @@ def tools_list() -> dict:
                         },
                         "superseded_by": {
                             "type": "string",
-                            "description": "The id of the document that supersedes it.",
+                            "description": "The id of its active successor.",
                         },
                         "expected_version": {
                             "type": "string",

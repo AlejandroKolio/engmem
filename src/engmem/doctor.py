@@ -28,6 +28,7 @@ from engmem.install import (
     TRIGGER_RULE,
     _validate_agent,
 )
+from engmem.integrity import integrity_errors
 from engmem.mcp_clients import (
     codex_config_path,
     codex_home,
@@ -55,7 +56,7 @@ from engmem.runtime import (
 )
 from engmem.settings import Mode
 from engmem.staging import discard, read_document, stage
-from engmem.template_stamps import WORKFLOW, read_stamp, written_by_engmem
+from engmem.template_stamps import read_stamp, workflow_for, written_by_engmem
 
 _PROBE_SECONDS = 15.0
 _PROBE_OUTPUT_BYTES = 64 * 1024
@@ -99,6 +100,13 @@ def _install_command(agent: str, local: bool) -> str:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Prints a summary line, then one line per check; exit 1 when any check is an error."""
+    if args.integrity:
+        store = locate_store(args.store).path
+        issues = integrity_errors(store)
+        print(f"engmem doctor --integrity: {len(issues)} error(s) in {_escape_controls(store)}")
+        for issue in issues:
+            print(f"error: {_escape_controls(issue)}")
+        return 1 if issues else 0
     invalid = _validate_agent("doctor", args.agent)
     if invalid:
         return invalid
@@ -326,18 +334,19 @@ def _template_finding(
         f"{pending.name}, to compare" if edited else ""
     )
     restart = f"then start a new {client} session so it loads the new {subject}"
-    if stamp.workflow < WORKFLOW:
+    required = workflow_for(stamp.name)
+    if stamp.workflow < required:
         return Finding(
             Status.ERROR, subject,
             f"{path} is incompatible: {client} follows the workflow engmem {stamp.version} "
             f"installed (level {stamp.workflow}), and engmem {__version__} refuses its steps "
-            f"(level {WORKFLOW}) — run `{install}`, {restart}{yours}",
+            f"(level {required}) — run `{install}`, {restart}{yours}",
         )
-    if stamp.workflow > WORKFLOW:
+    if stamp.workflow > required:
         return Finding(
             Status.ERROR, subject,
             f"{path} is incompatible: engmem {stamp.version} installed it for workflow level "
-            f"{stamp.workflow}, newer than this engmem {__version__} (level {WORKFLOW}) runs — "
+            f"{stamp.workflow}, newer than this engmem {__version__} (level {required}) runs — "
             f"upgrade the engmem {client} runs, or run `{install}` with this one, {restart}",
         )
     if pending.exists():

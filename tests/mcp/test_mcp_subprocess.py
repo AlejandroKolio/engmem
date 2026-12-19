@@ -141,6 +141,14 @@ def test_mark_superseded_over_a_real_subprocess(client):
         rpc.versioned(client.store, {"id": "20260101-widget-cache", "content": ACTIVE_CONTENT}),
     )
 
+    successor = "20260201-widget-cache-v2"
+    for tool, content in [("engmem_create_draft", DRAFT_CONTENT), ("engmem_complete_draft", ACTIVE_CONTENT)]:
+        args = {"id": successor, "content": content.replace("20260101-widget-cache", successor)}
+        if tool == "engmem_complete_draft":
+            args = rpc.versioned(client.store, args)
+        result = client.tool_call(tool, args)
+        assert not result.get("isError"), _result_text(result)
+
     supersede_result = client.tool_call(
         "engmem_mark_superseded",
         rpc.versioned(

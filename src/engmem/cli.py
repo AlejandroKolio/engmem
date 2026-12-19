@@ -27,6 +27,7 @@ from engmem.commands import (
     cmd_search,
     cmd_store_set,
     cmd_store_show,
+    cmd_supersede,
     cmd_telemetry,
 )
 from engmem.doctor import cmd_doctor
@@ -305,6 +306,9 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     doctor_parser.add_argument(
         "--local", action="store_true", help="check the project-local install, as install --local"
     )
+    doctor_parser.add_argument(
+        "--integrity", action="store_true", help="check document replacements without changing the store"
+    )
     _add_store_option(doctor_parser)
     doctor_parser.set_defaults(func=cmd_doctor)
 
@@ -349,6 +353,15 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     )
     _add_store_option(telemetry_parser)
     telemetry_parser.set_defaults(func=cmd_telemetry)
+
+    supersede = subparsers.add_parser(
+        "supersede", help="point an active document at its published replacement"
+    )
+    supersede.add_argument("doc_id", metavar="OLD")
+    supersede.add_argument("--by", metavar="NEW", required=True, help="published successor id")
+    supersede.add_argument("--expected-version", required=True, help="version read of OLD")
+    _add_store_option(supersede)
+    supersede.set_defaults(func=cmd_supersede)
 
     draft_parser = subparsers.add_parser(
         "draft",

@@ -949,7 +949,7 @@ Layer 2.
 **What it does not test.** A chain's sessions run on one day, so A's and B's records carry the
 same date: engmem's newest-first rules and a dated file name cannot order them, and only the order
 of writing, a "Replaced by" line or the text can. The quick save as shipped never marks A's
-document superseded, and the shell has no command that would, so E's "marked replaced" count is
+document superseded and does not invoke `engmem supersede`, so E's "marked replaced" count is
 expected to be zero. The full `/engmem.save`, which asks about replacement, is untested. The
 history starts empty, so search does almost no work and a larger store may change the result. One
 model and one agent kind; the finder is never another agent. A folder shared across repositories

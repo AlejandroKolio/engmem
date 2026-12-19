@@ -186,13 +186,13 @@ rendered copy (`contracts/install.md`, "An installed template is engmem's until 
 it"). An unedited copy from an earlier release still matches its own stamp's digest, so the next
 install replaces it with the rendered one. A user edit still breaks that match and is kept as a
 conflict. `RELEASED_DIGESTS` lists the bodies v0.1.1–v0.1.4 wrote. They stay frozen: rendering
-changes only what this version writes. `template_stamps.WORKFLOW` stays 1. Rendering drops no
-step a target can take, and it adds no step the runtime refuses. A copy rendered for one mode has
+changes only what this version writes. The default `template_stamps.WORKFLOW` stays 1.
+The full save alone requires level 2 to publish before superseding. A copy rendered for one mode has
 its own digest, so switching the mode and reinstalling replaces an unedited copy like any upgrade.
 
-**What every copy must still hold.** Every research render is byte for byte what `main` rendered
-before the daily split: `tests/fixtures/research-renders/` holds the file copy and the MCP prompt
-of each template, and `tests/test_daily_templates.py` compares them. So every guard on research
+**What every copy must still hold.** `tests/fixtures/research-renders/` pins the file copy
+and MCP prompt of each research template. The full save fixtures include the publication
+order described below. `tests/test_daily_templates.py` compares the renders byte for byte. So every guard on research
 text holds on every research copy and on every mode-blind one. The lesson block is outside any
 branch and holds on every copy. The daily guards read the daily renders (same file).
 `tests/test_template_render.py` checks each target's diff from the full source: a file copy loses
@@ -203,8 +203,8 @@ the other mode's lines.
 
 The owner allowed daily sessions to depart from the protocol (`ENGMEM-SPEC.md` §1). A daily
 session keeps what helps a person find and trust knowledge, and drops what only the experiment
-reads. Each template has a `daily` branch and a `research` branch; the research render is the
-protocol, byte for byte as before.
+reads. Each template has a `daily` branch and a `research` branch; the research render keeps the
+measurement protocol.
 
 - **The start writes nothing.** Scope gate, step 0, then `## Daily mode`: at most two searches and
   five documents read by role, with no session id, then `prior context: …` and the answer in the
@@ -251,16 +251,15 @@ protocol, byte for byte as before.
   Considerations, from 4,587 to 5,895 at 30 KB.
 - **Supersede stays.** The full save's supersede step takes the version from the `cite as` line
   the start kept, as the research save takes it from the Reuse Log row.
-- **`template_stamps.WORKFLOW` stays 1.** The runtime refuses no step an older template takes: an
-  older copy still creates its draft at the start and completes it at the save.
+- **The full save requires workflow 2.** Both modes publish before superseding.
 
 - **A daily path in a mode-blind copy ends where it ends.** A project copy shows both modes, so a
   daily agent would read straight on into research steps. Every daily block that research steps
   follow says the daily path ends there or that what follows is research mode's (the start's
   pointer, the quick save's "Daily mode reads no clock" and "The daily save ends here", the full
-  save's "step 2 ends here", "16, which is research mode's" and "the save ends here"), or the
-  research text comes first and the daily text that replaces it right after. Only daily text was
-  added for this; `tests/test_daily_templates.py` checks every research step of every source.
+  save's "step 2 ends here", "16, which is research mode's" and the jump to "Finish the
+  replacement"), or the research text comes first and the daily text that replaces it right
+  after. The daily full save ends after the shared replacement step, before research feedback.
 - **A completion that fails after the create** leaves the draft; the daily saves name the
   `engmem draft complete <id> --expected-version <version>` call (MCP: `engmem_complete_draft`)
   that finishes it later. `related` takes the id, the part before `@` of a `cite as` line.
@@ -271,10 +270,9 @@ calls; the daily full save about 10.6 KB. The owner decided that an MCP client's
 cost is measured without `tools/list`, which a host loads once per session: about 0.9k tokens,
 against about 1.1k for a shell copy.
 
-**The one research-visible change** is outside the templates: the `engmem_create_draft`
-description no longer calls the create "the first step of `/engmem`", since a daily save makes it
-too, and `tools/list` grew by 32 bytes for every client, research ones included, within its cap
-(`contracts/mcp-server.md`, "Tool descriptions"). Every research render is unchanged.
+The daily split originally kept the research renders unchanged. The full save now
+uses the same publication order in both modes. Its research fixtures include the
+versioned `supersedes` field and the checked replacement step after publication.
 
 ## Templates may not grow the tool
 
@@ -328,19 +326,16 @@ version and read the refusal, which carries the current draft and its version. E
 omitted: the schema lists the argument as required, and a client that enforces that would
 never send the call, so the refusal would never come back. The server treats blank as missing.
 
-The full save's supersede step offers `engmem_mark_superseded` first, ahead of a direct file
-edit. The version it passes is the one the new document was built on: the `<id>@<version>` row
-of its Reuse Log, as the `cite as` line of a search or `engmem_read` gave it. A fresh read just
-before the call would hand over a version only seconds old, and the check would then cover
-those seconds and not the time since the agent built its document, which is when a colleague's
-change goes missing. So the template forbids re-reading for a newer version, and reads now
-only when the agent has no version from building the document. A refusal means someone changed
-the older document after that read, possibly with a rule the new document drops. The step
-tells the agent to read what changed and tell the user, and to call again only if the new
-document still replaces the old one. The direct edit stays for an agent without the tool, a recorded limit until the
-CLI supersede story (`contracts/mcp-server.md`, "One writer for every surface"). The template
-tells that agent to read the document again just before it edits it, since nothing checks the
-edit.
+When the user confirms a replacement, step 3 of the full save adds
+`supersedes: "<old-id>@<version>"` to the new document. Use the original `cite as`
+reference, from the Reuse Log in research mode. A fresh read at this point would miss
+changes since the work began. Read now only if the original version is unavailable.
+
+Step 4 publishes the new decision first. Only then may the agent call
+`engmem_mark_superseded` or `engmem supersede` with that earlier version. A version
+refusal leaves both documents published. Review the changes with the user before
+retrying. An interrupted save can be inspected with `engmem doctor --integrity`.
+Neither a hand edit nor an automatic retry follows from a document's metadata.
 
 ## The session id belongs inside the search instruction
 
@@ -504,8 +499,6 @@ the reader dig the fix and the files out of paragraphs.
   stale for unrelated commits. `Files:` uses the same path form.
 - **`None hit.` stays, and nothing is rewritten.** The change is to what a new save writes;
   search reads both forms as body text.
-- **`template_stamps.WORKFLOW` stays 1.** The runtime refuses no step an older template takes
-  (`contracts/doctor.md`), so an older installed copy keeps working until the next install.
 
 `tests/test_lesson_shape.py` pins the block, its labels, both templates carrying it, and the
 snippet on a search.
@@ -532,8 +525,7 @@ Through MCP only there is no such command (US-15 D5), so the kept `cite as` line
 When completion warns that a none Reuse Log left reads out, both templates say to tell the user
 and not to edit the published file. The document is already active, engmem will not rewrite it,
 and writing `sessions/<id>.md` by hand is what both templates forbid; the user decides whether a
-row is missing. `template_stamps.WORKFLOW` stays 1: the runtime refuses no step an older
-template takes.
+row is missing.
 
 ## Reads go through engmem, and the agent's own count is not a measurement (US-16)
 
@@ -596,8 +588,7 @@ every save still carries the section. The audit reads no trace value from that l
 There is no MCP tool that shows the cost summary, and adding one would grow the tool. An agent
 with MCP only therefore omits `context_bytes` and `baseline_tokens`, and writes the Search Trace
 it still knows. The baseline it recorded through `engmem_record_baseline` stays in `cost.jsonl`
-either way. `template_stamps.WORKFLOW` stays 1: the runtime refuses no step an older template
-takes.
+either way.
 
 ## `capture_minutes` is two readings of the shell clock
 
@@ -617,8 +608,6 @@ system's own, so the templates add no engmem command or field.
   a document the user did not see. The quick count leaves out the wait for that confirmation.
 - **It measures the save ritual, not the task.** `/engmem` does not read the clock, since the
   field has never covered the work itself.
-- **`template_stamps.WORKFLOW` stays 1.** The runtime checks no reading, so an older installed
-  copy keeps working and still leaves the field blank.
 
 Pinned by `tests/test_docs_match_the_code.py`, on both templates and every installed copy.
 
@@ -628,8 +617,8 @@ An agent loads the whole template on every run, so each sentence costs context. 
 every instruction. It keeps at most one sentence of reason, and only where the reason stops an
 agent from optimising the rule away. The longer reasons live here, or in the contract named.
 `tests/test_docs_match_the_code.py` holds `engmem.save.md` at or below 70 % of its size in
-release v0.1.10, 26,511 bytes, for every copy rendered for one mode: the research one (18,533
-bytes, as before the split) and the daily one. A mode-blind copy carries both modes and is above
+release v0.1.10, 26,511 bytes, for every copy rendered for one mode: the research one
+and the daily one. A mode-blind copy carries both modes and is above
 that limit: the guard measured the source file before the split, and a source with both modes
 cannot fit it without cutting research text the byte-for-byte pin holds. The owner decided that
 each shipped render has its own ceiling, line endings read as `\n`:
@@ -642,8 +631,7 @@ each shipped render has its own ceiling, line endings read as `\n`:
 | start, daily (files / MCP) | 4,500 / 4,000 bytes, less a 125-byte stamp allowance | `tests/test_daily_templates.py` |
 | quick save, daily | 6,500 bytes, less a 125-byte stamp allowance | `tests/test_daily_templates.py` |
 
-The mode-blind ceiling fails any growth; it is a stop, not a target. `template_stamps.WORKFLOW`
-stays 1: the cut changes no step.
+The size check applies to each rendered copy, including the shared replacement instructions.
 
 Reasons the templates no longer spell out:
 

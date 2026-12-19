@@ -124,7 +124,8 @@ treats that copy as the user's and puts its own beside it, as it does for an edi
 `engmem install --agent <agent>` for each agent whose home copies carry the other mode
 (`install.agents_installed_for_another_mode`), and `engmem doctor` warns about such a copy
 (`contracts/doctor.md`). The MCP prompts need nothing: they are rendered on every call.
-`template_stamps.WORKFLOW` stays 1, since the runtime refuses no step an older copy takes.
+`template_stamps.workflow_for` selects level 2 for `engmem.save` in both modes because
+the full save must publish before superseding. Other templates still use level 1.
 
 ## The file is read as bytes, and appended to in its own dialect
 

@@ -280,7 +280,7 @@ def test_the_commands_and_flags_a_markdown_doc_teaches_are_the_cli_s(doc):
     assert not unknown_flags, f"{doc.name} names flags the CLI lacks: {sorted(unknown_flags)}"
 
 
-_NUMBER_WORDS = {19: ("nineteen", "девятнадцать")}
+_NUMBER_WORDS = {20: ("twenty", "двадцать")}
 
 
 def test_the_subcommand_count_the_docs_state_is_the_one_the_cli_has():

@@ -125,6 +125,10 @@ move it over the old one, and re-run. After an upgrade,
 `error` when it is not) and, for an MCP client, whether the server it is running already logged
 a call from the new version. A client keeps its old server until you restart it.
 
+The full save now needs workflow level 2 to publish replacements in the right order.
+If doctor reports an older copy of `engmem.save`, run `engmem install --agent <agent>`
+with your original options and start a new session.
+
 ## Uninstall
 
 To remove the wiring again, mirror it with the same `--agent`:
@@ -244,6 +248,36 @@ The daily loop runs through three agent slash commands, installed by `engmem ins
   out of search results; a search still names a draft with a Decision Log that matches it). No
   YAML check, no supersede question, no quote review with the user (in research mode the MCP
   path still refuses a Reuse Log row without a quote).
+
+### Replace a decision
+
+Use `/engmem.save` and confirm which earlier decision this one replaces. The new record
+keeps the earlier document's `cite as` reference in its front matter, for example
+`supersedes: "cache-warmup@0123456789abcdef"`. The agent publishes the new document
+first. Only then does it mark the earlier one as superseded. If the save stops between
+the two writes, both decisions are still searchable.
+
+```bash
+engmem doctor --integrity
+```
+
+This checks the selected store without changing it. It reports broken links, cycles,
+unfinished replacements and locks. Use the same `--store PATH` on every command if you
+selected a store explicitly. If a lock remains, check that no writer is running before
+removing the named empty lock directory. A replacement can hold two locks.
+
+Review both documents and confirm that the replacement still applies before retrying.
+If the new record is still a draft, finish publishing it first. If it is already active,
+repeat only the link step with the earlier document's original version. For example,
+after publishing `cache-warmup-v2` you could run
+
+```bash
+engmem supersede cache-warmup --by cache-warmup-v2 --expected-version 0123456789abcdef
+```
+
+An existing link to the same successor is safe to repeat. If the old document changed,
+read the changes and check the new decision still covers them before using the current
+version. Never replay a command just because a document names a predecessor.
 
 ### With another skill
 
@@ -436,7 +470,7 @@ quotes other documents), the titles of documents this one points at, and any oth
 title of two words or more (a one-word title nothing points at is usually an ordinary word, so it
 stays). The front matter keeps a fixed list of fields (id, title, dates, status, `backfilled`,
 tags, entities, covered files, repos, commit anchors, author, branch, PR); the rest,
-`related`, `superseded_by` and `mode` among them, is cut. Repository names, commits and PR links
+`related`, `supersedes`, `superseded_by` and `mode` among them, is cut. Repository names, commits and PR links
 stay. The second command writes the file only if it would hold the same bytes, never over an
 existing file and never inside the store. Drafts are not exported.
 Nothing in the store changes, and nothing is sent anywhere: the file stays where you put it. The

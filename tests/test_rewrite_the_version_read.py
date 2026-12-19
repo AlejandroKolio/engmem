@@ -51,6 +51,9 @@ def store(tmp_path) -> Path:
 
 
 def _policy(store: Path, content: str = POLICY) -> Path:
+    (store / "sessions" / f"{SUCCESSOR_ID}.md").write_bytes(
+        POLICY.replace(POLICY_ID, SUCCESSOR_ID).encode("utf-8")
+    )
     path = store / "sessions" / f"{POLICY_ID}.md"
     path.write_bytes(content.encode("utf-8"))
     return path
@@ -91,7 +94,7 @@ def test_superseding_a_version_a_colleague_has_moved_past_is_refused_with_the_cu
     assert CURRENT_VERSION_RE.search(text).group(1) == version_of(v2_bytes)
     assert PROHIBITION.strip() in text, "the refusal must carry what the colleague added"
     assert path.read_bytes() == v2_bytes
-    assert entry_names(store / "sessions") == [f"{POLICY_ID}.md"], "no staged file or lock left behind"
+    assert entry_names(store / "sessions") == [f"{POLICY_ID}.md", f"{SUCCESSOR_ID}.md"], "no staged file or lock left behind"
 
     retried, is_error = _supersede(store, CURRENT_VERSION_RE.search(text).group(1))
     assert not is_error, retried
@@ -257,7 +260,7 @@ def test_a_supersede_committing_first_makes_the_backfill_refuse(store, monkeypat
     after = parse_document(path)
     assert after.status == "superseded" and after.superseded_by == SUCCESSOR_ID
     assert after.backfilled is not True, "the backfill must not have written over the supersede"
-    assert entry_names(store / "sessions") == [f"{POLICY_ID}.md"]
+    assert entry_names(store / "sessions") == [f"{POLICY_ID}.md", f"{SUCCESSOR_ID}.md"]
 
 
 def test_a_backfill_committing_first_makes_the_supersede_refuse(store, monkeypatch):
@@ -277,7 +280,7 @@ def test_a_backfill_committing_first_makes_the_supersede_refuse(store, monkeypat
     assert "changed since you read it" in text
     after = parse_document(path)
     assert after.status == "active" and after.backfilled is True
-    assert entry_names(store / "sessions") == [f"{POLICY_ID}.md"]
+    assert entry_names(store / "sessions") == [f"{POLICY_ID}.md", f"{SUCCESSOR_ID}.md"]
 
 
 # ---------------------------------------------------------------------------
@@ -323,7 +326,7 @@ def test_a_supersede_refuses_an_edit_made_after_it_staged(store, monkeypatch):
     assert is_error
     assert "changed on disk" in text
     assert path.read_bytes() == (POLICY + EDIT).encode("utf-8"), "the edit stays"
-    assert entry_names(store / "sessions") == [f"{POLICY_ID}.md"], "no staged file or lock left behind"
+    assert entry_names(store / "sessions") == [f"{POLICY_ID}.md", f"{SUCCESSOR_ID}.md"], "no staged file or lock left behind"
 
 
 # ---------------------------------------------------------------------------
@@ -374,31 +377,43 @@ def test_a_prohibition_added_after_the_read_stays_active_and_found(store):
 # ---------------------------------------------------------------------------
 
 
-def _save_template() -> str:
-    """The research save, the copy that completes a draft it read the version of."""
+def _save_template(mode="research", mcp=False) -> str:
     from importlib import resources
 
     from engmem.settings import Mode
     from engmem.template_render import render
 
     text = (resources.files("engmem") / "templates" / "engmem.save.md").read_text(encoding="utf-8")
-    return " ".join(render(text, mcp=False, mode=Mode.RESEARCH).split())
+    return " ".join(render(text, mcp=mcp, mode=Mode(mode)).split())
 
 
 def test_the_save_workflow_supersedes_the_version_it_read():
     text = _save_template()
     step = text.split("## 3. Supersede check", 1)[1].split("## 4.", 1)[0]
 
-    assert step.index("engmem_mark_superseded") < step.index("edit files directly"), (
-        "the checked path is offered first"
-    )
-    assert "prefer it to editing the file when you have both" in step
     built_on = step.index("the version of the earlier document this document was built on")
     assert "`<id>@<version>` row in your Reuse Log" in step
     assert "Do not read the earlier document again to get a newer version" in step
     fallback = step.index("Only if you have no such version, read it now with `engmem_read`")
     assert built_on < fallback, "a fresh read is the fallback, never the first source"
     assert "call again with that version only if this document still replaces it" in step
+
+
+@pytest.mark.parametrize("mode", ["research", "daily"])
+@pytest.mark.parametrize("mcp", [True, False])
+def test_the_save_workflow_publishes_before_superseding(mode, mcp):
+    text = _save_template(mode, mcp)
+    prepare, publish = text.split("## 3. Supersede check", 1)[1].split("## 4. Close out", 1)
+    assert 'supersedes: "<old-id>@<version>"' in prepare
+    assert "engmem_mark_superseded" not in prepare and "engmem supersede" not in prepare
+    assert "Do not edit the earlier document" in prepare
+    assert "include step 3’s `supersedes` if confirmed" in publish
+    assert "the save ends here" not in publish
+    complete = max(publish.index("engmem_complete_draft"), publish.index("engmem draft complete"))
+    after = publish.index("Only after successful publication")
+    assert complete < after < publish.index("engmem_mark_superseded")
+    assert after < publish.index("engmem supersede <old-id> --by <id> --expected-version <version>")
+    assert "new document is published" in publish and "engmem doctor --integrity" in publish
 
 
 def test_the_save_workflow_never_drops_the_completion_version():

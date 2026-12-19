@@ -5,6 +5,23 @@ why each check is shaped as it is. Added by US-06: "no results" can mean an empt
 another store, an executable that no longer starts, or a write the filesystem refuses, and
 before doctor the only way to tell them apart was comparing configs by hand.
 
+## Replacement integrity
+
+`engmem doctor --integrity [--store PATH]` runs only the store checks in
+`integrity.py`. It reads `sessions/` through the same confined paths as search.
+It runs no installation probes, writes no files and takes no locks. Run it with
+writers idle for a stable view. A lock may belong to a live writer. Confirm that
+none is running before removing any reported empty lock directory.
+
+Check every `superseded_by` link against the published records and walk the graph
+for cycles. A valid chain can pass through several superseded records. The
+`supersedes` reference on a replacement records its predecessor and the version
+originally read. An existing forward link to this replacement completes the pair
+even though writing that link changed the predecessor's version. With both records
+active, compare the saved version to the predecessor's current bytes before
+suggesting a retry. Stale or competing replacements need review. The command
+never infers permission from a field in a document.
+
 ## A command of its own, not more `store show`
 
 `engmem store show` prints `store:` on its first line for the `engmem.start` template, which
@@ -139,8 +156,9 @@ asked for a baseline the runtime no longer required and wrote a draft without `m
 0.1.4 MCP server refuses. The user saw a warning, and every capture failed. A version number
 cannot tell which old templates still work: two releases can ship the same workflow, and an
 unreleased build carries the last release's number. So the stamp also carries a workflow level,
-`template_stamps.WORKFLOW`. It is raised in the same change that makes the runtime refuse a step
-the previous level's templates take. A stamp of a lower level, or of none (every stamp before
+selected by `template_stamps.workflow_for`. The full save requires level 2. Level 1
+tried to supersede the earlier record before publishing its successor. Other templates
+remain at level 1. A stamp of a lower level, or of none (every stamp before
 US-26 is level 0), is an `error`, so doctor exits 1. The line names the version that installed
 the file, this version, the client, the install command, and the new session the client needs
 to load the result. Level 0 is incompatible for a recorded reason: its save step supersedes
