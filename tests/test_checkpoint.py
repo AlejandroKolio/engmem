@@ -123,7 +123,7 @@ def test_branch_head_unborn_and_repo_isolation(project, tmp_path):
 @pytest.mark.parametrize(("task", "body"), [
     ("../escape", NOTE), ("bad\nname", NOTE), ("timer", "## Task\nDoing"),
     ("timer", NOTE + "a" * 32768), ("timer", "## Task\n## Next step\nNext"),
-])
+], ids=["path", "control", "missing-next", "oversize", "empty-task"])
 def test_bad_input_never_publishes(project, task, body):
     cli(project, "checkpoint", task, note=body, error=True)
     assert not (project.parent / "memory/checkpoints").exists()
