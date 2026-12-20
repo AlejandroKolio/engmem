@@ -25,7 +25,11 @@ class Links:
 
 
 def parse_links(text: str, doc_id: str) -> Links:
-    front, _ = split_front_matter(text.removeprefix("\ufeff"))
+    return parse_metadata(text, doc_id)[0]
+
+
+def parse_metadata(text: str, doc_id: str) -> tuple[Links, dict, yaml.Node | None, str]:
+    front, body = split_front_matter(text.removeprefix("\ufeff"))
     node = compose_yaml(front)
     raw = load_yaml(front) or {}
     if not isinstance(raw, dict):
@@ -66,7 +70,7 @@ def parse_links(text: str, doc_id: str) -> Links:
             raise ValueError("supersedes must be an id@version")
         if predecessor == doc_id:
             raise ValueError("supersedes cannot name the document itself")
-    return Links(status, successor, predecessor, version, explicit_id)
+    return Links(status, successor, predecessor, version, explicit_id), raw, node, body
 
 
 def published_successor(old_path: Path, successor_id: str, *, replay: bool = False) -> Doc:
