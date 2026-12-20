@@ -244,3 +244,95 @@ def test_repeated_edits_identify_the_file_and_show_a_truncated_title(project):
     assert "changed again: untracked test_timer.py" in resumed
     assert "changed again: untracked other" not in resumed
     assert resumed.splitlines()[0].endswith("…") and note in resumed
+
+
+def test_capture_is_manual_by_default_and_suggestions_never_publish(project):
+    store = project.parent / "memory"
+    assert "capture: manual" in cli(project, "capture", "show")
+    assert cli(project, "capture", "event", "decision", "--note-stdin", note=NOTE) == ""
+    cli(project, "capture", "set", "suggest")
+    for event in ("decision", "bug-fix", "task-complete"):
+        assert "engmem.save" in cli(project, "capture", "event", event)
+    assert cli(project, "capture", "event", "commit") == ""
+    assert not store.exists()
+
+
+def test_capture_tracks_unfinished_work_across_agents_and_respects_mode_changes(project):
+    store = project.parent / "memory"
+    cli(project, "capture", "set", "auto-checkpoint")
+    assert "--note-stdin" in cli(project, "capture", "event", "commit", error=True)
+    assert "Next step" in cli(project, "capture", "event", "commit", "--note-stdin",
+                              note="## Task\nTest", error=True)
+    assert not store.exists()
+    saved = cli(project, "capture", "event", "commit", "--note-stdin", note=NOTE)
+    task = saved.split()[1]
+    for event in ("decision", "bug-fix", "context-low", "session-end"):
+        update = NOTE.replace("Repair", event)
+        assert f"saved {task} " in cli(project, "capture", "event", event, task,
+                                       "--note-stdin", note=update)
+    assert update in cli(project, "resume", task)
+    assert cli(project, "capture", "event", "task-complete", task, "--note-stdin", note=NOTE) == ""
+    cli(project, "capture", "set", "manual")
+    assert cli(project, "capture", "event", "commit", task, "--note-stdin", note=NOTE) == ""
+    assert len(list((store / "checkpoints").glob("*.md"))) == 5
+    assert not (store / "sessions").exists()
+
+
+def test_capture_does_not_follow_the_agent_to_a_different_store(project):
+    cli(project, "capture", "set", "auto-checkpoint")
+    other = project.parent / "personal"
+    assert "capture: manual" in cli(project, "capture", "show", store=other)
+    assert cli(project, "capture", "event", "context-low", "--note-stdin",
+               store=other, note=NOTE) == ""
+    assert not other.exists()
+    assert "auto-checkpoint" in cli(project, "capture", "show")
+
+
+def test_capture_rejects_a_switch_between_two_enabled_workspaces(project):
+    from engmem.cli import main
+    from engmem.capture import _setting
+
+    store = project.parent / "memory"
+    other = project.parent / "study"
+    first = cli(project, "capture", "set", "auto-checkpoint")
+    cli(project, "capture", "set", "auto-checkpoint", store=other)
+    key = first.split("store-key: ")[1].splitlines()[0]
+    assert "changed" in cli(project, "capture", "event", "commit", "--expected-store", key,
+                            "--note-stdin", store=other, note=NOTE, error=True)
+    assert not other.exists()
+    _setting(store.resolve()).write_bytes(b"automatic\n")
+    assert main(["capture", "show", "--store", str(store)]) == 2
+
+
+def test_suggest_names_each_clients_save_command(project):
+    out = cli(project, "capture", "set", "suggest")
+    assert all(name in out for name in ("/engmem.save", "$engmem-save", "/engmem-save"))
+
+
+def test_implicit_workspace_requires_the_original_key_before_reading_stdin(project, monkeypatch, capsys):
+    from support.docs import piped_stdin
+    from engmem.cli import main
+
+    monkeypatch.chdir(project)
+    for name in ("work", "study"):
+        store = project.parent / name
+        assert main(["workspace", "create", name, "--store", str(store)]) == 0
+        assert main(["workspace", "use", name]) == 0
+        assert main(["capture", "set", "auto-checkpoint"]) == 0
+    capsys.readouterr()
+    assert main(["capture", "show"]) == 0
+    key = capsys.readouterr().out.split("store-key: ")[1].splitlines()[0]
+    event = ["capture", "event", "commit", "lantern", "--note-stdin"]
+    stream = piped_stdin(NOTE)
+    monkeypatch.setattr(sys, "stdin", stream)
+    assert main(event) == 2
+    assert stream.tell() == 0
+    pinned = [*event, "--expected-store", key]
+    assert main(pinned) == 0
+    assert main(["resume", "lantern"]) == 0
+    assert NOTE in capsys.readouterr().out
+    assert main(["workspace", "use", "work"]) == 0
+    stream.seek(0)
+    assert main(pinned) == 2
+    assert stream.tell() == 0
+    assert not (project.parent / "work/checkpoints").exists()

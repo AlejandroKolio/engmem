@@ -82,6 +82,22 @@ written through, like the user files install edits (`contracts/install.md`). A p
 break, or one that cannot be encoded as UTF-8, is refused rather than written as something the
 reader would reject.
 
+## Capture preference
+
+`engmem capture set` records a per-user choice under the settings directory in
+`capture/<sha256>.txt`, keyed by the resolved store path. A shared store cannot opt
+its readers into automatic saves. A missing preference means `manual`. Invalid
+settings stop capture. Moving the store to a new path requires selecting a mode
+there. Reusing an old path can reuse its preference, so check `engmem capture show`.
+
+Every event resolves the store once, checks that store's current preference and
+uses the same path for a checkpoint. Only unfinished events in `auto-checkpoint`
+consume Markdown, and only with `--note-stdin`. Supply the original `capture show`
+store-key as `--expected-store` or pin the store with an explicit `--store PATH`.
+A mismatched key stops the event before stdin is read. The checkpoint writer applies its
+usual Git worktree, size, format and path checks. Other modes and completed tasks
+leave stdin untouched. The agent supplies the event and keeps the task ID.
+
 ## The saved mode: a second one-line file (US-08, owner decision 2026-10-08)
 
 `$XDG_CONFIG_HOME/engmem/mode`, next to the store file and found by the same rules

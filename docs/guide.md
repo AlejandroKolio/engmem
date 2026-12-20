@@ -358,6 +358,55 @@ From there the rest of the line, that name included, becomes the task text and r
 search. Under `claude -p` and the Agent SDK only the first command loads: the other skill does
 not run, and its name becomes part of the task text.
 
+## Capture at milestones
+
+Capture is a per-store preference for engineering work. It is separate from the
+daily or research mode. Use `engmem capture show` to check the selected store and
+current instructions. Choose one mode.
+
+| Command | What the agent does |
+|---|---|
+| `engmem capture set manual` | Default. Leave saving to you. |
+| `engmem capture set suggest` | Offer to save a reusable decision once, then wait for your answer. |
+| `engmem capture set auto-checkpoint` | Save a short handoff for unfinished work in this Git worktree. |
+
+Re-run `engmem install` with the original agent and scope flags, then start a new
+session. Claude Code, Codex and Copilot IDE get a trigger rule. Check any rule you
+edited yourself, since install preserves it. The agent needs shell access and must
+observe the milestone while it can still run commands. There is no background
+watcher. A sudden disconnect leaves you with the last successful checkpoint.
+
+For example, after a commit with more work to do, an agent in auto-checkpoint mode
+can run the following in a POSIX shell.
+
+```bash
+engmem capture show
+# Set STORE_KEY to the store-key printed at task start.
+engmem capture event commit timer --note-stdin --expected-store "${STORE_KEY:?}" <<'NOTE'
+## Task
+Repair the lantern timer.
+## Progress
+The midnight fix is committed. Daylight saving boundaries remain unchecked.
+## Checks
+The midnight test passed.
+## Next step
+Run the clock-change tests.
+NOTE
+engmem resume timer
+```
+
+Omit the task ID for a new task and reuse the returned ID on later events. Keep the
+same store throughout, passing the same `--store PATH` if you selected one explicitly.
+Use `decision`, `bug-fix`, `commit`, `context-low` or `session-end` for unfinished work.
+For finished work use `task-complete` instead, even if a commit just landed. Completion
+never creates a checkpoint. Suggestions apply to decisions, bug fixes and completed
+tasks when there is a reusable decision. The agent tracks prior offers.
+
+Capture never publishes a session document. Review the decision and explicitly
+choose a save command to publish it. Switching to manual leaves earlier checkpoints
+on disk. Keep secrets, logs, file contents and transcripts out of the note.
+See [privacy and limits](privacy.md#local-checkpoints).
+
 ## Continue unfinished work
 
 Use a checkpoint when you want to switch clients or sessions before finishing a task.

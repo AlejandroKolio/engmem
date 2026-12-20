@@ -13,6 +13,7 @@ from support.home import (
     INSTRUCTIONS_BYTE_CASES,
     ENGINEERING_TRIGGER_RULE,
     LEGACY_TRIGGER_RULE,
+    PRE_CAPTURE_TRIGGER_RULE,
     SESSION_TRIGGER_RULE,
     TRIGGER_RULE,
     claude_desktop_config_path,
@@ -385,6 +386,8 @@ def test_uninstall_does_not_delete_unrelated_line_containing_trigger_substring(e
 
 
 TRIGGER_RULE_REMOVAL_CASES = [
+    pytest.param(PRE_CAPTURE_TRIGGER_RULE, True, id="before-capture-with-sentinel"),
+    pytest.param(PRE_CAPTURE_TRIGGER_RULE, False, id="before-capture-bare"),
     pytest.param(LEGACY_TRIGGER_RULE, True, id="legacy-rule-with-sentinel"),
     # installs already in the wild wrote the rule line with no sentinel at all and would
     # otherwise be orphaned forever — for the legacy wording and the current one alike

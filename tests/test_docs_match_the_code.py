@@ -280,7 +280,7 @@ def test_the_commands_and_flags_a_markdown_doc_teaches_are_the_cli_s(doc):
     assert not unknown_flags, f"{doc.name} names flags the CLI lacks: {sorted(unknown_flags)}"
 
 
-_NUMBER_WORDS = {21: ("twenty-one", "двадцать одна")}
+_NUMBER_WORDS = {22: ("twenty-two", "двадцать две")}
 
 
 def test_the_subcommand_count_the_docs_state_is_the_one_the_cli_has():
@@ -296,7 +296,7 @@ def test_the_subcommand_count_the_docs_state_is_the_one_the_cli_has():
 
     assert f"{english} subcommands" in spec
     assert f"{english} subcommands" in ANATOMY_EN, "the English page states another count"
-    assert f"{russian} подкоманда" in ANATOMY_RU, "the Russian page states another count"
+    assert f"{russian} подкоманды" in ANATOMY_RU, "the Russian page states another count"
 
 
 def test_the_spec_parking_section_exists_and_is_not_empty():
@@ -1217,3 +1217,13 @@ def test_workspace_guide_teaches_isolated_mcp_and_fallback_behavior():
     for command in ("workspace create", "workspace bind", "workspace use --clear",
                     "workspace mcp", "mcp --workspace", "workspace unbind", "workspace remove"):
         assert f"engmem {command}" in guide
+
+
+def test_capture_guide_describes_the_modes_and_the_publication_boundary():
+    guide = _flat((ROOT / "docs" / "guide.md").read_text(encoding="utf-8"))
+    for mode in ("manual", "suggest", "auto-checkpoint"):
+        assert f"engmem capture set {mode}" in guide
+    assert "engmem capture show" in guide
+    assert "engmem capture event commit timer --note-stdin" in guide
+    assert "never publishes a session document" in guide
+    assert "task-complete" in guide

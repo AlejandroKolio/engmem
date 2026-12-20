@@ -8,6 +8,7 @@ from support.home import (
     INSTRUCTIONS_BYTE_CASES,
     ENGINEERING_TRIGGER_RULE,
     LEGACY_TRIGGER_RULE,
+    PRE_CAPTURE_TRIGGER_RULE,
     SESSION_TRIGGER_RULE,
     TRIGGER_RULE,
     claude_desktop_config_path,
@@ -258,8 +259,8 @@ def test_reworded_trigger_rule_is_not_duplicated(env, tmp_path):
 
 @pytest.mark.parametrize(
     "legacy",
-    [LEGACY_TRIGGER_RULE, SESSION_TRIGGER_RULE, ENGINEERING_TRIGGER_RULE],
-    ids=["no-session", "any-task", "draft-in-every-mode"],
+    [LEGACY_TRIGGER_RULE, SESSION_TRIGGER_RULE, ENGINEERING_TRIGGER_RULE, PRE_CAPTURE_TRIGGER_RULE],
+    ids=["no-session", "any-task", "draft-in-every-mode", "before-capture"],
 )
 def test_install_updates_a_legacy_trigger_rule_in_place(env, tmp_path, capsys, legacy):
     """Re-running install used to skip on the marker the old rule contains, so the new wording
