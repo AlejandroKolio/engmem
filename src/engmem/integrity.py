@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import shlex
 from collections import Counter
@@ -13,9 +14,12 @@ import yaml
 
 from engmem import confined
 from engmem.drafts import WriteRefused
-from engmem.links import Links, parse_links
+from engmem.decisions import Decision, history, parse_decisions
+from engmem.links import Links, parse_links, parse_metadata
+from engmem.output import _escape_controls
+from engmem.runtime import fail, resolve_store
 from engmem.mcp_documents import replacement_text
-from engmem.spine import DOC_ID_RE, load_store
+from engmem.spine import DOC_ID_RE, load_store, validate_doc_id
 from engmem.staging import version_of
 
 
@@ -135,32 +139,77 @@ def _pending(records: dict[str, _Record], store: Path, blocked: set[str]) -> Ite
             yield f"{pair}: pending replacement, {hint}"
 
 
-def integrity_errors(store: Path) -> list[str]:
+@dataclass
+class _Scan:
+    records: dict[str, _Record]
+    decisions: dict[str, Decision]
+    errors: list[str]
+    blocked: set[str]
+
+
+def _scan(store: Path) -> _Scan:
+    records = {}
+    decisions = {}
     sessions = store / "sessions"
     result = load_store(sessions)
     if result.scan_error:
-        return [result.scan_error.message]
+        return _Scan({}, {}, [result.scan_error.message], set())
     errors = [
         f"{problem.path.name}: cannot read or parse document"
         if problem.message.startswith(f"{problem.path.name}: ") else problem.message
         for problem in result.errors
     ]
-    records = {}
     for doc in result.docs:
         try:
             data = confined.read_bytes(doc.path, confined.SESSION_DEPTH)
-            links = parse_links(data.decode("utf-8-sig"), doc.path.stem)
+            links, raw, node, body = parse_metadata(data.decode("utf-8-sig"), doc.path.stem)
+            records[doc.id] = _Record(links, version_of(data), bool(body.strip()))
+            for decision in parse_decisions(raw, node, doc.path.name, links.status, body):
+                if prior := decisions.get(decision.id):
+                    errors.append(
+                        f"{doc.path.name}: duplicate decision id {decision.id} in {prior.filename}"
+                    )
+                else:
+                    decisions[decision.id] = decision
         except (OSError, yaml.YAMLError, UnicodeError):
             errors.append(f"{doc.path.name}: cannot read or parse document")
         except ValueError as exc:
             errors.append(f"{doc.path.name}: {exc}")
-        else:
-            records[doc.id] = _Record(links, version_of(data), bool(doc.body.strip()))
+    edges = {d.id: d.successor for d in decisions.values() if d.successor}
+    for name, target in edges.items():
+        if target not in decisions:
+            errors.append(f"{decisions[name].filename}: decision {name} has missing successor {target}")
+    for cycle in _cycles(edges):
+        errors.append(f"{decisions[cycle[0]].filename}: decision cycle: " + " -> ".join(cycle))
+    return _Scan(records, decisions, errors, result.duplicate_ids.copy())
+
+
+def cmd_history(args: argparse.Namespace) -> int:
+    if validate_doc_id(args.decision_id):
+        fail("invalid decision id")
+        return 1
+    scan = _scan(resolve_store(args.store))
+    decisions = scan.decisions
+    if scan.errors:
+        for error in scan.errors:
+            fail(_escape_controls(error))
+        return 1
+    if args.decision_id not in decisions:
+        fail(f"decision not found: {args.decision_id}")
+        return 1
+    for decision in history(decisions, args.decision_id):
+        print(decision.render())
+    return 0
+
+
+def integrity_errors(store: Path) -> list[str]:
+    sessions = store / "sessions"
+    scan = _scan(store)
+    records, errors, blocked = scan.records, scan.errors, scan.blocked
     try:
         names = confined.list_names(sessions, confined.SESSIONS_DEPTH)
     except OSError:
         return [*errors, "cannot inspect sessions/ for locks"]
-    blocked = result.duplicate_ids.copy()
     for name in sorted(names):
         if name.startswith(".") and name.endswith((".md.write-lock", ".md.create-lock")):
             blocked.add(name[1:].rsplit(".md.", 1)[0])

@@ -280,7 +280,7 @@ def test_the_commands_and_flags_a_markdown_doc_teaches_are_the_cli_s(doc):
     assert not unknown_flags, f"{doc.name} names flags the CLI lacks: {sorted(unknown_flags)}"
 
 
-_NUMBER_WORDS = {22: ("twenty-two", "двадцать две")}
+_NUMBER_WORDS = {23: ("twenty-three", "двадцать три")}
 
 
 def test_the_subcommand_count_the_docs_state_is_the_one_the_cli_has():
@@ -1227,3 +1227,11 @@ def test_capture_guide_describes_the_modes_and_the_publication_boundary():
     assert "engmem capture event commit timer --note-stdin" in guide
     assert "never publishes a session document" in guide
     assert "task-complete" in guide
+
+
+def test_decision_history_guide_shows_a_partial_replacement():
+    guide = _flat((ROOT / "docs" / "guide.md").read_text(encoding="utf-8"))
+    assert "engmem history beacon-retry" in guide
+    assert "superseded_by: beacon-backoff" in guide
+    assert "id: beacon-backoff status: active" in guide
+    assert "engmem doctor --integrity" in guide

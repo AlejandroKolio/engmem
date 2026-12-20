@@ -137,6 +137,9 @@ engmem. No database, no daemon, no open port, no hosted service. Two dependencie
    the old one to it with `superseded_by`. Search follows that link. If the save stops halfway,
    run `engmem doctor --integrity` to see which replacements still need your attention.
 
+When only one decision changes, [track it separately](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#replace-one-decision)
+and use `engmem history beacon-retry` to see its replacements across documents.
+
 Sessions run in `daily` mode by default. `engmem mode set research` adds a naive plan written
 without memory before the first search, for the comparison described below.
 

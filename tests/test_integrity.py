@@ -245,3 +245,12 @@ def test_pending_on_unpatchable_yaml_does_not_offer_a_failing_command(store, cap
     _write(store, "plan-b", extra=f"supersedes: plan-a@{version_of(old.read_bytes())}\n")
     out = _check(store, capsys)
     assert "front matter" in out and "engmem supersede" not in out
+
+
+def test_integrity_rejects_decision_cycle_across_documents(store, capsys):
+    for old, new in (("rule-a", "rule-b"), ("rule-b", "rule-a")):
+        _write(store, f"doc-{old}", extra=(
+            f"decisions:\n  - id: {old}\n    status: superseded\n    superseded_by: {new}\n"
+        ))
+    out = _check(store, capsys)
+    assert "cycle" in out and "rule-a" in out and "rule-b" in out

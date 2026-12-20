@@ -31,6 +31,7 @@ from engmem.commands import (
     cmd_telemetry,
 )
 from engmem.doctor import cmd_doctor
+from engmem.integrity import cmd_history
 from engmem.install import cmd_install, cmd_uninstall, VALID_AGENTS
 from engmem.runtime import StoreSettingError, fail, force_utf8_streams
 from engmem.settings import Mode, ModeSettingError
@@ -327,7 +328,7 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
         "--local", action="store_true", help="check the project-local install, as install --local"
     )
     doctor_parser.add_argument(
-        "--integrity", action="store_true", help="check document replacements without changing the store"
+        "--integrity", action="store_true", help="check decision and document replacements without changing the store"
     )
     _add_store_option(doctor_parser)
     doctor_parser.set_defaults(func=cmd_doctor)
@@ -373,6 +374,11 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     )
     _add_store_option(telemetry_parser)
     telemetry_parser.set_defaults(func=cmd_telemetry)
+
+    history = subparsers.add_parser("history", help="show the replacement history of a decision")
+    history.add_argument("decision_id", metavar="ID")
+    _add_store_option(history)
+    history.set_defaults(func=cmd_history)
 
     supersede = subparsers.add_parser(
         "supersede", help="point an active document at its published replacement"

@@ -339,6 +339,42 @@ An existing link to the same successor is safe to repeat. If the old document ch
 read the changes and check the new decision still covers them before using the current
 version. Never replay a command just because a document names a predecessor.
 
+### Replace one decision
+
+Suppose a beacon now retries with backoff, but its timeout stays the same.
+Keep the document active. Edit its YAML front matter by hand, adding this list
+beside the document's own `id` and `status`.
+
+```yaml
+decisions:
+  - id: beacon-timeout
+    status: active
+  - id: beacon-retry
+    status: superseded
+    superseded_by: beacon-backoff
+    changed_at: 2026-09-14
+    reason: Fixed delays made all beacons retry at once.
+  - id: beacon-backoff
+    status: active
+```
+
+```bash
+engmem doctor --integrity
+engmem history beacon-retry
+```
+
+The history connects `beacon-retry` to `beacon-backoff`. Ask for either ID to see
+both decisions and their sources. The timeout has its own independent history.
+You can put the successor in another published document in the same store. Add
+it there first, then update the old entry. Keep each decision ID unique across
+the store and use lowercase letters and digits in at least two hyphen-separated
+parts. Use `--store PATH` on both commands to select a store explicitly.
+
+Record the date of the status change and its reason when known. Omit either if
+unknown. History reads published session documents, skips drafts and stops if
+the decision graph is invalid. The document's status and search ranking remain
+independent of these entries. Use `engmem supersede` only for a whole document.
+
 ### With another skill
 
 In Claude Code, `/engmem` combines with a skill that runs inline: put the skills straight after

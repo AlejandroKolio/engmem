@@ -83,7 +83,7 @@ rest of the list is unchanged and still in force.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ CLI `engmem` (Python): twenty-two subcommands, no thinking.   │
+│ CLI `engmem` (Python): twenty-three subcommands, no thinking. │
 ├──────────────────────────────────────────────────────────────┤
 │ Prompt templates (all the intelligence, agent-agnostic       │
 │ markdown): /engmem (start), /engmem.save, /engmem.save.quick │
@@ -864,6 +864,23 @@ Lock both documents in filename order, check the exact version of OLD and replac
 only OLD's `status` and `superseded_by` lines. If OLD already points to NEW, a retry
 with a well-formed version succeeds without writing when the chain ends at an active
 record. A conflicting link is refused. Exit 0 on success or 2 on refusal.
+
+### `engmem history ID [--store PATH]`
+
+Read the entire connected history of a decision in the selected store, including
+predecessors that converge on a common successor. Show each decision once, its
+successor if any, source document and both statuses. Report missing dates and
+reasons explicitly. No writes or changes to document ranking or replacement.
+
+Published session front matter may contain a manually maintained `decisions`
+list. A nonempty list requires a document ID matching the filename, explicit
+`active` or `superseded` document status and a nonempty body. Skip drafts.
+Each entry requires an `id` with document ID syntax unique among decisions in
+the store, and `status` of `active` or `superseded`. Only superseded entries must
+name a successor via `superseded_by`. Active entries cannot have that field.
+Optional `changed_at` (YYYY-MM-DD) and nonblank `reason` describe the status change.
+Reject unknown entry fields. An invalid decision graph anywhere in the store
+prevents partial history output.
 
 ### `engmem doctor --integrity [--store PATH]`
 

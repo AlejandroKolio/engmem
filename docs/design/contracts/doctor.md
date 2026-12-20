@@ -13,7 +13,14 @@ It runs no installation probes, writes no files and takes no locks. Run it with
 writers idle for a stable view. A lock may belong to a live writer. Confirm that
 none is running before removing any reported empty lock directory.
 
-Check every `superseded_by` link against the published records and walk the graph
+Validate decision IDs and replacement links separately from document links.
+A document can contain several unrelated decisions, so replacing one never
+changes the others. Reject duplicate IDs, ambiguous YAML fields, unresolved
+targets and cycles. Several predecessors may name the same successor. Check
+the whole selected store because even a distant duplicate can make a lookup
+ambiguous. Skip draft decisions until publication.
+
+Check every document `superseded_by` link against the published records and walk the graph
 for cycles. A valid chain can pass through several superseded records. The
 `supersedes` reference on a replacement records its predecessor and the version
 originally read. An existing forward link to this replacement completes the pair
