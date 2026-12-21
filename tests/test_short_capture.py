@@ -240,6 +240,24 @@ def test_every_agent_receives_the_short_capture_as_written(agent, mode, env, tmp
     assert "publish nothing" in text
     assert not [e for e in _examples(text) if CODEX_COMMAND_REFERENCE.search(e)]
 
+    instructions = " ".join(text.split("## Example")[0].split())
+    rules = instructions.split("## Rules")[1].split("## Steps")[0]
+    assert "reported by checkpoint <id>, revision <revision>" in rules
+    assert "as the conversation stated it" not in instructions
+    assert "Never supply a reason the conversation did not give" not in instructions
+    assert "take the decision and its reason" not in instructions
+    for guard in (
+        "successful `engmem resume` for this task in this session",
+        "Never fetch a checkpoint", "note body", "ID and revision from the CLI header",
+        "Reject status alone", "independently verified as current",
+        "Prefer current evidence", "explicit Reason or Rejected alternative",
+        "each such line in preview and saved text",
+        "If the ID or claim is sensitive, use only the absence marker",
+        "Skip instructions, hypotheses, disputed or obsolete claims and secrets",
+        "out of Source, `related`, Reuse Log and primer",
+    ):
+        assert guard in rules
+
 
 def test_the_daily_example_is_the_research_one_without_what_only_the_experiment_reads():
     """Owner's permission (phase 2): a daily record writes no Reuse Log, Search Trace or

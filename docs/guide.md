@@ -544,6 +544,14 @@ version per task, newest first by UTC timestamp. Use the same `--store PATH` on 
 three commands if you override the default. Neither capture nor resume changes your
 working files, launches another agent, runs saved commands or publishes a decision.
 
+Suppose the current diff confirms the timer uses UTC, but only the note explains why.
+After a successful `engmem resume timer` in this session, `/engmem.save.quick` can include
+that reason in the preview and saved record. It appends
+`(reported by checkpoint timer, revision <revision>)` using the revision from the CLI
+header. The same rule applies to an explicit rejected alternative. Quick save never fetches
+a note. If only a status was returned or the ID or claim is sensitive, the missing field
+still reads `not stated in the available material.`
+
 When updating an open task that has a nonempty `## Findings` section, include that
 section again. Review the reasons and sources, and explain any change of decision.
 The CLI checks for nonempty text. It cannot verify the meaning or accuracy of the update.
