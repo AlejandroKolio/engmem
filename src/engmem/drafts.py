@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from engmem import confined, cost, feedback, gate1, links
+from engmem import confined, conflicts, cost, feedback, gate1, links
 from engmem.cache import identity_for
 from engmem.output import _escape_controls
 from engmem.settings import Mode, ModeSettingError, effective_mode, mode_setting_file
@@ -353,7 +353,7 @@ def complete_draft(
 
     message = f"completed sessions/{doc_id}.md (status: draft -> active)"
     citation_notes = [] if daily else _citation_notes(store, doc, surface)
-    for note in [*_snapshot_notes(doc), *citation_notes]:
+    for note in [*_snapshot_notes(doc), *citation_notes, *conflicts.publication_notes(store, doc.id)]:
         message += f"\n{note}"
     return message
 

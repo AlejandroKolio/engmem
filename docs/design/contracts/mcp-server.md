@@ -462,6 +462,14 @@ The Reuse Log is the one section the Gate 1 count reads mechanically (`ENGMEM-SP
      (`spine.load_store` caches only with `kept`), so it costs one more parse, once per
      completion, for a none report in a session that read something.
 
+**Conflict review after publication.** Both modes perform a separate, read-only
+comparison of the published document against active sessions after releasing
+the write lock. CLI and MCP share this step. They report up to three candidate
+pairs with matching metadata and ask the agent to read the sources before
+proposing a relationship. A partial or failed comparison leaves the success
+result and existing notes intact. Never retry a committed write to repeat this
+check. Use `engmem conflicts --doc ID` to review the current store again.
+
 **Daily sessions skip both tiers.** The owner allowed daily sessions to drop or relax the
 measurement parts (`ENGMEM-SPEC.md` §1). The mode is read from the draft on disk
 (`_complete_draft_locked`, after `_refuse_a_changed_observation` has made the content's mode

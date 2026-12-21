@@ -83,7 +83,7 @@ rest of the list is unchanged and still in force.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ CLI `engmem` (Python): twenty-three subcommands, no thinking. │
+│ CLI `engmem` (Python): twenty-four subcommands, no thinking.  │
 ├──────────────────────────────────────────────────────────────┤
 │ Prompt templates (all the intelligence, agent-agnostic       │
 │ markdown): /engmem (start), /engmem.save, /engmem.save.quick │
@@ -864,6 +864,29 @@ Lock both documents in filename order, check the exact version of OLD and replac
 only OLD's `status` and `superseded_by` lines. If OLD already points to NEW, a retry
 with a well-formed version succeeds without writing when the chain ends at an active
 record. A conflicting link is refused. Exit 0 on success or 2 on refusal.
+
+### `engmem conflicts [--repo NAME] [--doc ID] [--limit N] [--store PATH]`
+
+Read active sessions using the spine's status rules. Exclude ambiguous IDs.
+Compare whole trimmed entity names and repository names case-insensitively,
+and whole trimmed file paths case-sensitively. Require at least one shared
+entity or file. Exclude pairs with two disjoint nonempty repository sets.
+With `--repo`, require both documents to name that repository.
+
+Use an inverted index to find candidates. Bound broad scans at 50,000 pair
+comparisons. With `--doc`, consider all eligible peers of that document.
+Rank by the number of matching kinds (entity, file), then shared values,
+then a shared repository, all descending, with IDs breaking ties. Show up
+to `--limit` pairs (1–100, default 20). Exit 0 for a complete scan even when
+the display limit truncates output. Exit 1 for an unknown target or incomplete
+scan (load errors, ambiguous IDs, unreadable repository fields or exhausted budget), 2 for
+invalid arguments.
+
+After a successful CLI or MCP draft completion, offer up to three candidates
+for the published document. Review errors cannot invalidate a committed save.
+An agent can compare sources and propose replacement, complementary advice,
+a different context, contradiction or no relation. Require user confirmation
+before edits. Neither the review nor the command stores classifications.
 
 ### `engmem history ID [--store PATH]`
 

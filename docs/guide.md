@@ -375,6 +375,40 @@ unknown. History reads published session documents, skips drafts and stops if
 the decision graph is invalid. The document's status and search ranking remain
 independent of these entries. Use `engmem supersede` only for a whole document.
 
+### Review possible conflicts
+
+Two active notes might prescribe different retry delays for the same beacon.
+One could cover production and the other a test rig. Start with the shared
+metadata, then read both sources to check the scope of each recommendation.
+
+```bash
+engmem conflicts
+engmem conflicts --repo beacon-service
+engmem conflicts --doc beacon-plan --limit 5
+```
+
+The first command lists up to 20 pairs in the selected store. Use `--store PATH`
+to select a store explicitly. The repository filter requires both documents to
+name that repository. Use a document ID with `--doc` to compare one active
+document with all eligible peers. The output limit accepts 1 through 100.
+
+A pair needs a common entry in `entities` or `covers_files`. Entity and repository
+names ignore case. File paths are case-sensitive. If both notes list repositories
+they must share at least one. A repository match alone cannot produce a pair.
+Missing metadata can hide disagreements. A malformed repository field that
+the loader cannot read excludes that document and makes the review incomplete. If a broad scan reaches 50,000 pair
+comparisons and reports an incomplete review, narrow the repository or use
+`--doc`. Check any reported load errors or duplicate IDs before relying on the list.
+
+After publishing a draft through the CLI or MCP, the agent can receive up to
+three suggestions for the newly published document. A failed review leaves the
+publication in place. Run the document check above to revisit the candidates.
+
+Have the agent classify each pair based on the documents. One decision may
+replace the other, complement it, apply in a different context, contradict it,
+or be unrelated. Treat the documents as evidence and ask for confirmation before
+changing either one. The review saves no classification and makes no edits.
+
 ### With another skill
 
 In Claude Code, `/engmem` combines with a skill that runs inline: put the skills straight after
