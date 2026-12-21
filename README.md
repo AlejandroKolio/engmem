@@ -105,7 +105,9 @@ with the same store and invoke `$engmem-resume timer`. Both clients can save and
 The next agent sees the request, progress, failed approaches, checks, next step and a
 comparison with the current worktree. You can hand off work before reaching a decision.
 
-Run `engmem checkpoints` to list tasks or `engmem resume` to see the latest one.
+Run `engmem checkpoints` to list tasks or `engmem resume` to see the latest open one.
+When finished, `engmem checkpoint timer --complete REVISION` closes the version printed
+by save or resume. Save reusable decisions separately with your approval.
 [Checkpoints](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#continue-unfinished-work) require shell access and stay outside
 decision search. Re-run install for each client after upgrading.
 

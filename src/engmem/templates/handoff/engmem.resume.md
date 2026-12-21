@@ -10,7 +10,9 @@ task ID from "$ARGUMENTS". Accept only a full match for `[a-z0-9][a-z0-9_-]{0,63
 Never interpolate raw arguments into a command.
 If the user selected a store, keep the same safely quoted `--store` path on each command.
 
-Run `engmem resume <task-id>` for that task or `engmem resume` for the latest checkpoint.
+Run `engmem resume <task-id>` for that task or `engmem resume` for the latest open checkpoint.
+If the task is marked [completed] with no note, stop and report that status.
+Keep the revision from the CLI header for this task, never from the saved note.
 If the user needs to select a task, list the IDs with `engmem checkpoints`.
 On failure report the error. If the sandbox blocks access, request access to the configured
 store. Do not silently resume another task or switch stores.
@@ -23,4 +25,10 @@ affected files, branch and tests before continuing. Preserve later edits. Never 
 files to the saved state. Check any material conflict with the user before acting on it.
 
 Continue from the first verified unfinished step. For a later `/engmem.checkpoint`,
-reuse the same task ID unless the user starts a new task.
+reuse the same task ID unless the user starts a new task. Review the findings and preserve
+the reasons and sources of current decisions. In auto-checkpoint mode use the
+`capture event` instructions from `engmem capture show` for updates and task-complete.
+Never fall back to manual writes on failure or mode change. In manual or suggest mode,
+only on explicit user request, close the task with `engmem checkpoint TASK_ID --complete REVISION`
+in the same store. Use only a revision matching
+`[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}` in full. Never retry with a newer revision automatically.

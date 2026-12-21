@@ -94,7 +94,9 @@ Every event resolves the store once, checks that store's current preference and
 uses the same path for a checkpoint. Only unfinished events in `auto-checkpoint`
 consume Markdown, and only with `--note-stdin`. Supply the original `capture show`
 store-key as `--expected-store` or pin the store with an explicit `--store PATH`.
-A mismatched key stops the event before stdin is read. The checkpoint writer applies its
+For automatic updates, pass the task ID and `--revision` from the last save or resume.
+Automatic completion always requires that revision and the original `--expected-store`,
+even with an explicit path. A mismatched key stops the event before stdin is read. The checkpoint writer applies its
 usual Git worktree, size, format and path checks. Other modes and completed tasks
 leave stdin untouched. The agent supplies the event and keeps the task ID.
 

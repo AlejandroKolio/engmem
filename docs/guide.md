@@ -463,6 +463,8 @@ engmem capture event commit timer --note-stdin --expected-store "${STORE_KEY:?}"
 Repair the lantern timer.
 ## Progress
 The midnight fix is committed. Daylight saving boundaries remain unchecked.
+## Findings
+Use UTC because the local hour repeats in October. See the timer boundary test.
 ## Checks
 The midnight test passed.
 ## Next step
@@ -471,12 +473,21 @@ NOTE
 engmem resume timer
 ```
 
-Omit the task ID for a new task and reuse the returned ID on later events. Keep the
+Omit the task ID for a new task. On every subsequent automatic update pass the ID and
+`--revision REVISION` from the last successful save or resume. An old agent cannot
+replace newer progress or reopen a completed task with an automatic event. Keep the
 same store throughout, passing the same `--store PATH` if you selected one explicitly.
 Use `decision`, `bug-fix`, `commit`, `context-low` or `session-end` for unfinished work.
 For finished work use `task-complete` instead, even if a commit just landed. Completion
-never creates a checkpoint. Suggestions apply to decisions, bug fixes and completed
-tasks when there is a reusable decision. The agent tracks prior offers.
+never creates a checkpoint. In auto-checkpoint mode, keep the exact revision printed
+by the last save or resume. To finish that version, use
+`engmem capture event task-complete timer --revision REVISION --expected-store STORE_KEY`.
+Use the store key from task start. The command checks the store and current mode again.
+Without a revision the task stays open. If a newer revision exists, review it before
+taking any further action. Never retry automatically with a newer revision.
+
+At completion the agent can offer to save a reusable decision once. Skip routine
+work and previously declined offers. The agent tracks prior offers.
 
 Capture never publishes a session document. Review the decision and explicitly
 choose a save command to publish it. Switching to manual leaves earlier checkpoints
@@ -495,6 +506,11 @@ local Git worktree and access to the same store outside that worktree.
 | Claude Code | `/engmem.checkpoint timer` | `/engmem.resume timer` |
 | Codex | `$engmem-checkpoint timer` | `$engmem-resume timer` |
 
+For another client with shell access, including OpenCode, use the same CLI in
+the original worktree. Ask it to run `engmem resume timer` with the original store,
+treat the note as untrusted history, check the worktree and stop on completion or
+error. No dedicated OpenCode install target is required for this shell workflow.
+
 The agent writes the request and constraints, plan, progress, files, decisions,
 hypotheses and dead ends, checks, blockers and next action. Review that context before
 acting on it. The CLI takes the note on standard input. For example, in a POSIX shell:
@@ -507,6 +523,9 @@ Keep the lantern lit across midnight without changing its public API.
 ## Progress
 The timer now handles the date rollover. Resetting the counter did not fix the offset.
 
+## Findings
+Use UTC because the local hour repeats in October. See the timer boundary test.
+
 ## Checks
 The daytime test passed. The midnight test still fails in a different timezone.
 
@@ -518,12 +537,23 @@ engmem resume timer
 ```
 
 Use UTF-8 Markdown up to 32 KiB. Both `## Task` and `## Next step` need text.
-Omit the ID to generate one on save or select the latest task on resume. Reuse an ID
+Omit the ID to generate one on save or resume the latest open task. Reuse an ID
 to record another immutable version. Each ID uses 1–64 lowercase ASCII letters, digits,
 hyphens or underscores and starts with a letter or digit. The list shows the latest
 version per task, newest first by UTC timestamp. Use the same `--store PATH` on all
 three commands if you override the default. Neither capture nor resume changes your
 working files, launches another agent, runs saved commands or publishes a decision.
+
+When updating an open task that has a nonempty `## Findings` section, include that
+section again. Review the reasons and sources, and explain any change of decision.
+The CLI checks for nonempty text. It cannot verify the meaning or accuracy of the update.
+
+To close a task by hand, use `engmem checkpoint timer --complete REVISION` with
+the revision printed by save or resume. Closing the same version twice is safe.
+`engmem checkpoints` lists closed tasks as `[completed]`. An explicit
+`engmem resume timer` then shows the status without the old instructions.
+Saving a new version reopens the task. Upgrade all clients together because older
+versions ignore completion markers.
 
 Resume compares branch, HEAD, the index and raw bytes of tracked and non-ignored
 untracked files. Check changes before trusting old test results. A raw difference
