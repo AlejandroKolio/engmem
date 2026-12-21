@@ -594,7 +594,7 @@ mode: research
           <div class="io-k">Что получается</div>
           <div class="io-v"><pre><code>### 1000001-response-cache (score: 20.7)
 path: /Users/…/sessions/1000001-response-cache.md
-snapshot: platform-core b5cb7e6: HEAD is now 4f97c9d, covered files unchanged
+snapshot: platform-core b5cb7e6: HEAD is now 4f97c9d, covered files unchanged (local changes not checked)
 matched: entities=responsecachecontroller,response,cache,controller,etag; §4-cold-start-primer=responsecachecontroller,response,cache,controller,etag
   §4-cold-start-primer   0.2 KB   (shown below)
   §2-decision-log   0.3 KB   Reused the ETAG and TTL headers the upstream service already sends instead of adding a separate cache-metadata table; rejected the…
@@ -616,7 +616,7 @@ note: unattributed search — pass --session &lt;draft-id&gt;</code></pre>
             <ul>
               <li>Разрыв 20.7 против 16.3 отделяет прямое попадание от касательного, а <code>matched</code> показывает, чем: пятью словами, а не одним.</li>
               <li>Строки с <code>§</code> — адреса разделов: агент прочитает <code>§2-decision-log</code>, триста байт вместо двадцати килобайт. У праймера вместо первой фразы стоит <code>(shown below)</code>: эта фраза уже есть в строке под разделами, и второй раз её не печатают.</li>
-              <li>Строка <code>snapshot:</code> говорит, на каком коде запись проверяли. Первый документ сверяли на коммите <code>b5cb7e6</code>; с тех пор <code>HEAD</code> ушёл вперёд, но файлы из его <code>covers_files</code> не менялись. У второго нужный файл изменился, и строка кончается на <code>re-check</code>. Верен ли сам текст, эта строка не говорит.</li>
+              <li>Строка <code>snapshot:</code> сравнивает коммиты. Локальные правки в сравнение не входят. Первый документ сверяли на коммите <code>b5cb7e6</code>; с тех пор <code>HEAD</code> ушёл вперёд, но файлы из его <code>covers_files</code> не менялись. У второго нужный файл изменился, и строка кончается на <code>re-check</code>. Верен ли сам текст, эта строка не говорит.</li>
               <li>Здесь обе находки надёжные: у каждой совпали сущности из шапки целиком. Документ, у которого с длинным запросом совпало одно слово и ни одного идентификатора, пришёл бы с пометкой <code>[weak candidate]</code> и строкой с причиной и стоял бы после надёжных. Если надёжных нет вовсе, вывод начинается строкой <code>prior context: no reliable match</code>.</li>
               <li>Строка <code>cite as</code> — готовая ссылка для журнала переиспользования. Каждую показанную версию engmem сохранил в <code>versions/</code>, и цитату потом сверят именно с этой копией.</li>
               <li>Футер — состояние памяти: 7 документов, среди них черновик из шага 02 (восьмой файл не прочитался и в счёт не вошёл), последний написан 19 дней назад.</li>
@@ -787,10 +787,10 @@ engmem feedback: recorded helped for 1000001-response-cache in session 20260820-
           <div class="io-k">Что получается</div>
           <div class="io-v"><pre><code>status: draft  →  active
 capture_minutes:  →  (пусто: время начала не записали)
-verified_at: → {platform-core: 4f1c2a8}   (HEAD на момент сохранения, после коммита этой работы)
+verified_at: → {platform-core: 4f1c2a8}   (проверили именно этот коммит)
 entities: []  →  [EndpointConfig, ResponseCacheController, ETAG]</code></pre>
             <pre><code>docs: 7 (1 failed to load) | drafts: 0 | last doc: 0d ago</code></pre>
-            <p><code>verified_at</code> отвечает на будущий вопрос «на каком коде это проверяли», по коммиту на каждый репозиторий: строка <code>snapshot:</code> из шага 03 потом покажет рядом с ним <code>HEAD</code> вашего клона; <code>capture_minutes</code> копит цену ритуала там, где её действительно измерили.</p></div>
+            <p>В <code>verified_at</code> попадает только проверенный коммит каждого репозитория. Если тест прошёл лишь с локальной правкой, SHA этого репозитория пропускают. Строка <code>snapshot:</code> из шага 03 сравнит сохранённый коммит с <code>HEAD</code> вашего клона. В <code>capture_minutes</code> записывают время сохранения, если его измеряли.</p></div>
           <div class="io-k">Чего это стоит</div>
           <div class="io-v"><p>Четыре необязательных поля отвечают, окупилась ли память по контексту:</p>
             <pre><code>baseline_tokens: 1840   # расход под-агента на наивный план
@@ -1679,7 +1679,7 @@ control invalidation that way.</code></pre></div>
           <div class="io-k">What comes back</div>
           <div class="io-v"><pre><code>### 1000001-response-cache (score: 20.7)
 path: /Users/…/sessions/1000001-response-cache.md
-snapshot: platform-core b5cb7e6: HEAD is now 4f97c9d, covered files unchanged
+snapshot: platform-core b5cb7e6: HEAD is now 4f97c9d, covered files unchanged (local changes not checked)
 matched: entities=responsecachecontroller,response,cache,controller,etag; §4-cold-start-primer=responsecachecontroller,response,cache,controller,etag
   §4-cold-start-primer   0.2 KB   (shown below)
   §2-decision-log   0.3 KB   Reused the ETAG and TTL headers the upstream service already sends instead of adding a separate cache-metadata table; rejected the…
@@ -1701,7 +1701,7 @@ note: unattributed search — pass --session &lt;draft-id&gt;</code></pre>
             <ul>
               <li>The gap between 20.7 and 16.3 separates a direct hit from a tangential one, and <code>matched</code> shows by what: five words, not one.</li>
               <li>The <code>§</code> lines are section addresses: the agent reads <code>§2-decision-log</code>, three hundred bytes instead of twenty kilobytes. The primer's line says <code>(shown below)</code> instead of its first sentence: that sentence is already in the line under the sections, so it is not printed twice.</li>
-              <li>The <code>snapshot:</code> line says which code the record was checked against. The first document was checked at commit <code>b5cb7e6</code>; <code>HEAD</code> has moved on since, but the files in its <code>covers_files</code> have not changed. The second one's file has changed, so its line ends in <code>re-check</code>. Whether the text itself is right, the line does not say.</li>
+              <li>The <code>snapshot:</code> line compares commits only. Local changes are outside that comparison. The first document was checked at commit <code>b5cb7e6</code>; <code>HEAD</code> has moved on since, but the files in its <code>covers_files</code> have not changed. The second one's file has changed, so its line ends in <code>re-check</code>. Whether the text itself is right, the line does not say.</li>
               <li>Both finds here are reliable: each matched entities from its header in full. A document that shared one word with a longer query and no identifier would come back tagged <code>[weak candidate]</code>, with a line giving the reason, after the reliable ones. When nothing reliable matched, the output opens with <code>prior context: no reliable match</code>.</li>
               <li>The <code>cite as</code> line is the reference ready for the Reuse Log. engmem kept a copy of each version it showed under <code>versions/</code>, and the quote is later checked against that copy.</li>
               <li>The footer is the state of the memory: 7 documents, the draft from step 02 among them (an eighth file failed to load and is not counted), the newest written 19 days ago.</li>
@@ -1872,10 +1872,10 @@ engmem feedback: recorded helped for 1000001-response-cache in session 20260820-
           <div class="io-k">What comes back</div>
           <div class="io-v"><pre><code>status: draft  →  active
 capture_minutes:  →  (blank: no start time was recorded)
-verified_at: → {platform-core: 4f1c2a8}   (HEAD at save time, after this work was committed)
+verified_at: → {platform-core: 4f1c2a8}   (checked on this commit)
 entities: []  →  [EndpointConfig, ResponseCacheController, ETAG]</code></pre>
             <pre><code>docs: 7 (1 failed to load) | drafts: 0 | last doc: 0d ago</code></pre>
-            <p><code>verified_at</code> answers the future question "which code was this checked against", one commit per repository: the <code>snapshot:</code> line from step 03 later shows your checkout's <code>HEAD</code> next to it; <code>capture_minutes</code> accumulates the ritual's price where it was actually measured.</p></div>
+            <p>Record only checked commits in <code>verified_at</code>. If a test passed only with a local edit, omit that repository’s SHA. The <code>snapshot:</code> line from step 03 compares the recorded commit with your checkout’s <code>HEAD</code>. The <code>capture_minutes</code> field records time spent saving when measured.</p></div>
           <div class="io-k">What it costs</div>
           <div class="io-v"><p>Four optional fields answer whether memory paid for itself in context:</p>
             <pre><code>baseline_tokens: 1840   # the sub-agent's spend on the naive plan

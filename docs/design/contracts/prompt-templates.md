@@ -217,7 +217,9 @@ measurement protocol.
   the front matter and `engmem draft complete` with the whole document (MCP:
   `engmem_create_draft`, `engmem_complete_draft`). One shell call,
   `git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name`, gives the
-  repository, the sha for `verified_at`, the branch and the author. `store show` is only where
+  repository, a candidate SHA, the branch and the author. Only a commit supported by
+  verification evidence qualifies for `verified_at` (see `contracts/provenance.md`).
+  `store show` is only where
   the save needs it, naming the store for a file the user asks to write by hand.
   The full save declines a manual write without a shell or after a resolution error.
   A saved path or an environment variable alone cannot identify the current workspace. The quick save

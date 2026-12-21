@@ -123,7 +123,7 @@ to `QUERY_RECORD_MAX` characters; a capped row says so (`ENGMEM-SPEC.md` §5, se
 
 Every hit, successor and `--role` block of a record that carries an anchor or a repository link
 has a `snapshot:` line after `path:` (and after `repos:` when scoped): per repository, the
-recorded commit next to the current checkout's `HEAD`, as `same commit as HEAD`,
+recorded commit next to the current checkout's `HEAD`, as `same commit as HEAD (local changes not checked)`,
 `HEAD is now <sha>, re-check`, or `unknown, <reason>` (`_snapshot_line`; the rules are
 `contracts/provenance.md`). Neighbouring repositories unknown for the same reason share one
 part, `svc-a, svc-b: unknown, <reason>` (`contracts/provenance.md`, "Where it is shown"). A
@@ -131,7 +131,7 @@ record with neither gets no line.
 
 When the commits differ and the record lists `covers_files`, US-12 replaces the bare
 `re-check` with the result of comparing those files (`_covered_part`): `covered files
-unchanged`, `covered file(s) changed: <path>[ (deleted)], … and N more, re-check` (at most
+unchanged (local changes not checked)`, `covered file(s) changed: <path>[ (deleted)], … and N more, re-check` (at most
 `COVERED_DISPLAY_MAX` paths named, each cut to `COVERED_PATH_DISPLAY_MAX` characters from the
 front), or `covered files not checked: <reason>, re-check`. The commit difference stays on the
 line in every case.

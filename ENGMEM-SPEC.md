@@ -167,8 +167,8 @@ baseline_unavailable:             # research only: why no baseline could be had;
 ---
 ```
 
-Manually filled fields — **zero**: id/date/verified_at/author/branch are computed
-automatically; title/tags/entities/related/covers_files/repos/pr are drafted by the agent
+The agent derives id/date/author/branch automatically and records only commits supported
+by verification evidence in `verified_at`. It drafts title/tags/entities/related/covers_files/repos/pr
 from the diff and transcript, and the human replies "y". `capture_minutes` is filled by the
 agent from two readings of its shell's UTC clock, and left blank otherwise; a daily document does
 not write it. In research mode `mode` is written into the draft from `engmem mode show` and
@@ -663,7 +663,8 @@ rules below apply when the option is absent.
    (`docs/design/contracts/scoring.md`, "Weak candidates"; `contracts/output.md`).
 3b. *(US-11)* Each block of a record with an anchor or a repository link carries a
    `snapshot:` line: per repository, the recorded `verified_at` commit next to the `HEAD` of
-   the git checkout the search runs in (matched by directory name), as `same commit as HEAD`,
+   the git checkout the search runs in (matched by directory name), as
+   `same commit as HEAD (local changes not checked)`,
    `HEAD is now <sha>, re-check`, or `unknown, <reason>` (no anchor, no checkout of that
    repository here, git unavailable, …). It states a commit fact and never that the text is
    true; a difference asks for a re-check and changes no rank. A legacy `verified_at_commit`
@@ -674,7 +675,7 @@ rules below apply when the option is absent.
    (`docs/design/contracts/provenance.md`).
    *(US-12)* When the commits differ and the record lists `covers_files` (paths from the
    repository's top-level directory), the `re-check` is refined by comparing exactly those
-   files between the anchor and `HEAD`: `covered files unchanged` (no change signal),
+   files between the anchor and `HEAD`: `covered files unchanged (local changes not checked)`,
    `covered file changed: <path>[ (deleted)], re-check`, or `covered files not checked:
    <reason>, re-check`. One `git cat-file --batch` per such block reads only commits and
    trees; it never decides whether the decision is still right. A record linked to several
@@ -1106,9 +1107,10 @@ daily `/engmem` that never saves leaves nothing behind. Rules and reasons:
    Reuse Log reference. Leave the prior document untouched until step 6.
 5. Flip `status: draft → active`, set `capture_minutes` to the whole minutes between two
    readings of the shell's UTC clock, one as the save starts and one just before it publishes
-   (otherwise leave it blank — "never measured"), fill in `verified_at`: for each
-   repository in `repos`, `git -C <its checkout> rev-parse HEAD`; a repository with no
-   checkout or no shell at hand is left out, never guessed.
+   (otherwise leave it blank — "never measured"). Both save templates fill `verified_at`
+   only for repositories where evidence identifies one commit checked for all of that
+   repository's decisions. Reading `HEAD` alone is insufficient. Omit unproven entries,
+   retain the repository links and explain the gap in the first two primer lines.
 6. Only after publication, finish a confirmed replacement with `engmem_mark_superseded`
    or `engmem supersede`, passing the version from step 4. Review any intervening changes
    before retrying with a newer version. Never patch the old document by hand.

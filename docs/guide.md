@@ -754,15 +754,25 @@ search never inherits the previous one's scope. The MCP search tools take the sa
 `repo`, `repos` (a list), `unscoped` and `all_repos`. It narrows a search; it does not restrict
 access.
 
-Each hit also shows which code the record was checked against. The save templates record
-`verified_at: {platform-core: <sha>}` per repository, and a search compares that with the
-`HEAD` of the checkout you run it in:
+A save can record `verified_at: {platform-core: <sha>}` when the agent has evidence that
+all decisions for that repository were checked against that commit. Search compares the
+recorded commit with the `HEAD` of the checkout you run it in.
 
 ```
 snapshot: platform-core 9c1d2e4: HEAD is now 41aa07b, re-check | widget-cache-client: unknown, no anchor recorded
 ```
 
-`same commit as HEAD` means the code has not moved since; it does not mean the text is right.
+`same commit as HEAD (local changes not checked)` means the recorded commit matches
+`HEAD`. Search cannot tell whether an earlier test relied on local edits or whether your
+working files match that commit.
+
+For example, a test may pass only with a local edit to `timer.py`. Even if you later
+undo the edit, that test provides no evidence for the clean commit. Keep the decision,
+`repos` and `covers_files`, omit that repository from `verified_at` and explain the local
+dependency in the first two lines of the primer. Search shows `unknown, no anchor recorded`.
+If the test did pass on a known clean commit, an unrelated edit later leaves that evidence
+intact. Record the commit that passed.
+
 A repository you are not in reads `unknown`, with the reason. Neighbouring repositories
 unknown for the same reason share it: `platform-core, widget-cache-client: unknown, no anchor
 recorded`. An older single `verified_at_commit` counts only when the record names exactly one
@@ -772,7 +782,7 @@ When `HEAD` has moved and the record lists `covers_files`, the search compares j
 files between the two commits, so a change somewhere else is not a reason to re-check:
 
 ```
-snapshot: platform-core 9c1d2e4: HEAD is now 41aa07b, covered files unchanged
+snapshot: platform-core 9c1d2e4: HEAD is now 41aa07b, covered files unchanged (local changes not checked)
 snapshot: platform-core 9c1d2e4: HEAD is now 41aa07b, covered file changed: src/cache/WidgetCache.java, re-check
 ```
 
