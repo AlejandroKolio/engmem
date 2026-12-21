@@ -14,6 +14,7 @@ import yaml
 from engmem import confined
 from engmem.cache import KeptByPath, content_key, identity_for
 from engmem.settings import Mode
+from engmem.tokens import valid_exact_query
 
 # Fields whose absence degrades retrieval: the scored fields plus the ones that order and filter
 # results.
@@ -125,6 +126,7 @@ class Doc:
     # US-11: repository name -> the commit it was checked at, as written; a value is None when it
     # was not text, and the whole field None when it was not a mapping (contracts/provenance.md)
     verified_at: dict[str, str | None] | None = field(default_factory=dict)
+    aliases: list[str] = field(default_factory=list)
 
 
 def linked_repos(doc: Doc) -> list[str]:
@@ -271,6 +273,16 @@ def _coerce_list_field(field_name: str, value) -> tuple[list[str], str | None]:
             f"one-element list: [{value!r}]"
         )
     raise ValueError(f"{field_name} is not a list: {value!r}")
+
+
+def _aliases(value: object, warnings: list[str]) -> list[str]:
+    if not isinstance(value, list):
+        warnings.append("aliases must be a list of strings, ignored")
+        return []
+    valid = [item for item in value if isinstance(item, str) and valid_exact_query(item)]
+    if len(valid) != len(value):
+        warnings.append("aliases: skipped entries without text containing a letter or number")
+    return valid
 
 
 def _coerce_repos(value) -> tuple[list[str] | None, str | None]:
@@ -565,6 +577,7 @@ def _parse_text(path: Path, text: str, identity: tuple[int, int] | None) -> Doc:
         backfilled=backfilled,
         tags=tags,
         entities=entities,
+        aliases=_aliases(raw.get("aliases", []), field_warnings),
         related=related,
         covers_files=covers_files,
         navigation_miss=navigation_miss,

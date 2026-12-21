@@ -542,6 +542,23 @@ def matching_drafts(
     return [hit.doc for hit in outcome.hits if hit.doc.id in wanted]
 
 
+def _alias_match(
+    aliases: list[str], phrase: str, words: list[_QueryWord]
+) -> tuple[list[str], bool]:
+    best = []
+    for alias in aliases:
+        name = " ".join(normalize_token(alias).split())
+        if name == phrase:
+            return [w.original for w in words], True
+        if not contains_literal(phrase, name, exact=True):
+            continue
+        tokens = set(tokenize_raw(name))
+        covered = [w.original for w in words if w.original in tokens]
+        if (len(covered), covered) > (len(best), best):
+            best = covered
+    return best, False
+
+
 def _exact_hits(corpus: list[Doc], query: str, entries: list[SectionEntry]) -> list[Hit]:
     phrase = " ".join(normalize_token(query).split())
 
@@ -587,10 +604,20 @@ def _search_core(
         entries, query_tokens, query, {word.original for word in query_words}
     )
 
+    phrase = " ".join(normalize_token(query).split())
+    full_aliases = set()
     scored: list[Hit] = []
     for doc in corpus:
         spine_value, matched_fields = _spine_score(query_tokens, doc)
         body_value, section_hits = body_scores.get(doc.id, (0.0, []))
+        if doc.aliases and query_words:
+            covered, full = _alias_match(doc.aliases, phrase, query_words)
+            if covered:
+                matched_fields["aliases"] = covered
+                alias_value = FIELD_WEIGHTS["title"] * len(covered) / len(query_words)
+                spine_value = max(spine_value, alias_value)
+                if full:
+                    full_aliases.add(doc.id)
 
         if not matched_fields and body_value <= 0:
             continue
@@ -604,13 +631,16 @@ def _search_core(
             matched_fields = dict(matched_fields)
             matched_fields[winner.section.locator] = list(winner.matched_tokens)
 
+        strength = _strength(query_words, doc, matched)
+        if doc.id in full_aliases:
+            strength = Strength(False, strength.covered, strength.n_words, strength.covered)
         scored.append(
             Hit(
                 doc=doc,
                 score=spine_value + body_value,
                 matched_fields=matched_fields,
                 section_hits=section_hits,
-                strength=_strength(query_words, doc, matched),
+                strength=strength,
             )
         )
 
@@ -650,10 +680,18 @@ def _search_core(
             # collapse each cluster to its representative; any hit that
             # matched some other way stays in the ranking
             scored = [
-                h for h in scored if h.doc.id not in clustered_ids or h.doc.id in rep_ids
+                h for h in scored
+                if h.doc.id not in clustered_ids or h.doc.id in rep_ids or h.doc.id in full_aliases
             ]
             for h in scored:
                 h.ambiguous = h.doc.id in rep_ids
+
+    if len(full_aliases) > 1 and len(tokenize_raw(phrase)) == 1:
+        collisions = [h for h in scored if h.doc.id in full_aliases and h.doc.status == "active"]
+        if len(collisions) > 1:
+            ambiguous = True
+            for hit in collisions:
+                hit.ambiguous = True
 
     return _partition_hits(scored, store_docs, ambiguous)
 

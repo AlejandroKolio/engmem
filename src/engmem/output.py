@@ -613,6 +613,7 @@ class RoleHit:
     score: float
     section: Section
     strength: Strength = field(default_factory=lambda: Strength(False, (), 0))
+    ambiguous: bool = False
 
     @property
     def weak(self) -> bool:
@@ -633,7 +634,10 @@ def select_role_hits(
         n_with_role += 1
         if len(kept) < ROLE_TOP_N:
             kept.append(
-                RoleHit(doc=hit.doc, score=hit.score, section=section, strength=hit.strength)
+                RoleHit(
+                    doc=hit.doc, score=hit.score, section=section, strength=hit.strength,
+                    ambiguous=hit.ambiguous,
+                )
             )
     return kept, n_with_role
 
@@ -648,7 +652,9 @@ def _role_hit_block(
     # can't be mistaken for an ordinary best-word-match result
     header = (
         f"### {_escape_controls(role_hit.doc.id)} (score: {role_hit.score:.1f})"
-        f"  [role: {role}]" + (WEAK_TAG if role_hit.weak else "")
+        f"  [role: {role}]"
+        + ("  [ambiguous]" if role_hit.ambiguous else "")
+        + (WEAK_TAG if role_hit.weak else "")
     )
     section_hit = SectionHit(section=role_hit.section, score=0.0, matched_tokens=[])
     lines = [header, f"path: {_escape_controls(role_hit.doc.path)}"]
