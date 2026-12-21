@@ -463,6 +463,8 @@ def _older_line(older: tuple[Doc, ...]) -> str:
 
 def _weak_line(strength: Strength) -> str:
     """Why a hit is only a weak candidate, from the words it matched; never a likelihood."""
+    if strength.word_forms:
+        return f"weak candidate: word forms ({strength.word_forms}) — verify the meaning"
     covered = ", ".join(_escape_controls(word) for word in strength.covered)
     short = (
         f"; words of {SHORT_WORD_MAX_CHARS} characters or fewer count only as identifiers"

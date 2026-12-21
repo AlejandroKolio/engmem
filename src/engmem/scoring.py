@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from engmem import cache, section_index
+from engmem.inflections import WordForms
 from engmem.section_index import SectionEntry
 from engmem.sections import (
     CANONICAL_ROLES,
@@ -139,6 +140,7 @@ class Strength:
     n_words: int  # distinct words in the query
     # the covered words that count toward MIN_COVERED_WORDS; a short word only as an identifier
     counted: tuple[str, ...] = ()
+    word_forms: str | None = None
 
 
 @dataclass
@@ -495,9 +497,55 @@ def search(
 ) -> SearchOutcome:
     corpus = ranking_corpus(docs, scope)
     entries = _build_section_index(corpus, docs)
+    outcome = _published_search(corpus, docs, query, entries, exact=exact)
+    return outcome
+
+
+def _published_search(
+    corpus: list[Doc], docs: list[Doc], query: str, entries: list[SectionEntry], *, exact: bool
+) -> SearchOutcome:
     outcome = _search_core(corpus, docs, query, entries, exact=exact)
     outcome.entries = entries
+    if exact or outcome.hits or outcome.superseded_notes:
+        return outcome
+    forms = WordForms.for_query(query)
+    if forms:
+        outcome.hits = _word_form_hits(corpus, entries, forms)
     return outcome
+
+
+def _word_form_hits(
+    corpus: list[Doc], entries: list[SectionEntry], forms: WordForms
+) -> list[Hit]:
+    by_doc: dict[str, list[SectionEntry]] = {}
+    for entry in entries:
+        if all(not group.isdisjoint(entry.literal_tf) for group in forms.alternatives):
+            by_doc.setdefault(entry.doc_id, []).append(entry)
+
+    hits = []
+    for doc in corpus:
+        if doc.status != "active":
+            continue
+        source = "title"
+        filename_title = "title" in doc.degraded_fields and doc.title == doc.path.stem
+        evidence = None if filename_title else forms.match(doc.title)
+        sections = []
+        if not evidence:
+            source = "aliases"
+            evidence = next(filter(None, map(forms.match, doc.aliases)), None)
+        if not evidence:
+            for entry in by_doc.get(doc.id, ()):
+                section = entry.section
+                evidence = forms.match(section.heading) or forms.match(section.body)
+                if evidence:
+                    source = section.locator
+                    sections.append(SectionHit(section, 1.0, evidence.split()))
+                    break
+        if evidence:
+            strength = Strength(True, (), len(set(forms.original)), word_forms=evidence)
+            hits.append(Hit(doc, 1.0, {source: evidence.split()}, section_hits=sections, strength=strength))
+    hits.sort(key=lambda hit: (-_date_ordinal(hit.doc), hit.doc.id))
+    return hits
 
 
 def _draft_candidate(doc: Doc, scope: Scope | None, exclude: str | None) -> bool:
@@ -757,8 +805,7 @@ def search_with_role_sections(
     """`search()` plus a `doc_id -> {role: Section}` map built from the same parse."""
     corpus = ranking_corpus(docs, scope)
     entries = _build_section_index(corpus, docs)
-    outcome = _search_core(corpus, docs, query, entries, exact=exact)
-    outcome.entries = entries
+    outcome = _published_search(corpus, docs, query, entries, exact=exact)
     role_map = _role_index_from_entries(entries)
     return outcome, role_map
 

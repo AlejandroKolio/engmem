@@ -1119,7 +1119,7 @@ additionally split into fragments + an abbreviation, keeping the original:
 `ResponseCacheController` → `responsecachecontroller, response, cache, controller,
 rcc`; the split reads Unicode case, so `CacheMémoire` → `cachemémoire, cache, mémoire, cm`.
 The same applies to both the query and the doc's fields. Diacritics stay significant
-(`cafe` ≠ `café`); no morphology, no segmentation of text written without spaces.
+(`cafe` ≠ `café`); no inflection changes in ordinary ranking, no segmentation of text written without spaces.
 Rationale and limits: `contracts/scoring.md`, "Tokenisation".
 
 **Match rules:**
@@ -1257,7 +1257,14 @@ through one wrapper. The cost, accepted for a module of about 640 lines instead 
 names that were private are now imported across modules (`entries_for_doc`,
 `build_section_index`, `SectionEntry`, `camel_expansion`, `is_restricted`).
 
-Transliteration and stemming stay cut, and were re-tested rather than assumed: a
+**Limited word forms after a miss.** This narrow exception permits a second
+pass for common Russian noun and adjective endings and regular English plurals
+when ordinary search has no hits or redirects, before role selection. Only
+active documents can supply weak candidates. Exact mode and draft suggestions
+skip the pass. See `docs/design/contracts/scoring.md` for limits. The token
+index retains the original forms.
+
+Transliteration and general stemming stay cut. A
 measured comparison against `python-slugify` showed stdlib NFKD reproduces its output
 on every accented-Latin heading, so the dependency bought nothing these documents need.
 

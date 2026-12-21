@@ -1264,3 +1264,12 @@ def test_search_alias_example_keeps_yaml_strings():
     for alias in ("защита от повторной обработки", "DDP"):
         assert alias in aliases
         assert f'engmem search "{alias}"' in guide
+
+
+def test_word_form_examples_explain_the_fallback_and_its_limits():
+    guide = _flat((ROOT / "docs" / "guide.md").read_text(encoding="utf-8"))
+    for query, source in (("повторная обработка", "повторной обработки"), ("retry", "retries")):
+        assert f'engmem search "{query}"' in guide
+        assert f"`{source}`" in guide
+    assert "weak candidate: word forms" in guide
+    assert "`--exact` disables this fallback" in guide
