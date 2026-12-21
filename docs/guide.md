@@ -120,10 +120,16 @@ writes its telemetry row.
 the trigger rule or touches existing store content. A template or skill you edited is never
 overwritten: install leaves it, puts its new version beside it as `<file>.engmem-new`, prints a
 `conflict:` line with both paths and exits 2. Carry any edit you want to keep into the new file,
-move it over the old one, and re-run. After an upgrade,
-`engmem doctor --agent <agent>` says whether the installed workflow is one this engmem runs (an
-`error` when it is not) and, for an MCP client, whether the server it is running already logged
-a call from the new version. A client keeps its old server until you restart it.
+move it over the old one, and re-run.
+
+After an upgrade, run `engmem doctor --agent <agent>` from the installation you intend
+to use. If it reports different builds with the same version, check which executable
+comes first on PATH and which Python your MCP client starts. An older executable
+that only reports its version leaves the build comparison `unverified`.
+Run `engmem install --agent <agent>` with your original options from the intended
+installation to refresh the instructions and managed MCP entry. Restart the client
+and start a new session. The last logged MCP version alone cannot confirm which
+build the client has loaded.
 
 The full save now needs workflow level 2 to publish replacements in the right order.
 If doctor reports an older copy of `engmem.save`, run `engmem install --agent <agent>`

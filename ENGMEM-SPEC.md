@@ -417,13 +417,17 @@ this shell's override would use); `sessions/` listed, its documents counted, and
 writability probed with one file that is created and removed; this engmem's version and Python;
 the shell `engmem` the templates call (run as `engmem --version`); the client's templates or
 skills, judged by the workflow level in their stamp: one this runtime refuses is an `error`
-naming both versions, the client and the commands to run, an older one of the same level is
-`ok`, and an edited one is a `warning` *(US-26)*; the trigger rule; the MCP entry (Claude
+naming both versions, the client and the commands to run. At the same level, edited or
+outdated wording is a `warning` even within a release. Unchanged wording is `ok` across
+versions *(US-26)*; the trigger rule; the MCP entry (Claude
 Desktop, Codex) compared with the CLI store, and its command (stat-checked, then run as
 `<command> -m engmem.cli --version` when it has the shape install writes); and, for the MCP
 clients, `mcp runtime`: the engmem the newest MCP row in `telemetry.jsonl` or `cost.jsonl`
 says it ran, `ok` only when that is this version and `unverified` with the restart to do
-otherwise, since a client keeps the server it started before an upgrade *(US-26)*. Each probe is
+otherwise, since a client keeps the server it started before an upgrade *(US-26)*.
+For equal versions, fresh shell and MCP command probes compare the packaged Python
+and template contents. A difference is a `warning` and an unavailable comparison is
+`unverified`. This check cannot identify an already running server. Each probe is
 time-bounded. Different CLI and MCP stores are a warning that names both paths and sources,
 never an error. An error line names the path, the error type and the fix. Access from inside a
 client's own sandbox is never `ok`: Codex's `sandbox_mode` and `writable_roots` are read, and
