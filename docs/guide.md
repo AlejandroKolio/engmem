@@ -586,6 +586,25 @@ them as text. Invalid entries produce a warning and are skipped. The rest of
 the note stays searchable. Exact search ignores aliases and `engmem export`
 omits the field from the exported document.
 
+**When a search comes up empty.** Try a short phrase in the language of the
+note. For example, suppose a note says `повторной обработки` or `retries`.
+
+```bash
+engmem search "повторная обработка"
+engmem search "retry"
+```
+
+If ordinary search finds neither a hit nor a replacement notice, CLI and MCP
+can suggest these forms. Look for `weak candidate: word forms` and check the
+source. Even a weak ordinary hit prevents this second pass. This check comes
+before role selection, so a missing role alone never triggers it.
+`--exact` disables this fallback.
+
+Use one to six words separated by whitespace, in lowercase or with initial
+capitals. The whole phrase must occur in order within one title, alias, section
+heading or section body. Only some Russian noun and adjective endings and
+regular English plurals are supported. For translation, add an alias yourself.
+
 To require the whole phrase or identifier, add `--exact`. Shell quotes alone
 keep the words in one argument and still allow partial matches.
 

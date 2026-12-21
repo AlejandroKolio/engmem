@@ -8,6 +8,27 @@ bodies (`ENGMEM-SPEC.md` §9, "Built after all") and the shape of the ambiguity 
 `search`, `search_with_role_sections` and `role_coverage` deliberately share one built section
 index, so they stay together in `scoring.py` (ENGMEM-SPEC "Large modules").
 
+## Word forms after a miss
+
+Run this pass only when ordinary ranking in the selected scope produces no
+hits and no superseded notes. Check before role projection. Exact searches
+and draft suggestions skip the pass. Only active documents in scope can
+supply candidates. A match never competes with an ordinary hit.
+
+Accept one to six whitespace-separated words of up to 64 characters each,
+made of ASCII Latin or Russian
+letters. Use lowercase or initial capitals. Exclude digits, punctuation,
+uppercase abbreviations and CamelCase. Require all words consecutively in
+one title, one alias, one parsed heading or one section body. Skip titles
+derived from filenames. Leave IDs,
+entities and tags out. A limited set of Russian noun and adjective endings
+and English plural rules can recover a match across inflections. No language
+model, translations or general-purpose stems enter the index.
+
+Each result scores 1.0, ordered by newer date then ID. Mark it as a weak
+candidate and show the matched forms so a reader can reject a false positive.
+The section cache format and ordinary scoring stay unchanged.
+
 ## Document aliases
 
 An optional YAML `aliases` list supplies alternate names for one record. Skip
@@ -119,7 +140,7 @@ word.
 Limits, all deliberate and each its own slice if demand appears:
 
 - Diacritics are significant: `cafe` does not find `café`.
-- No morphology: `заказ` does not find `заказа`.
+- Ordinary scoring preserves inflections. See “Word forms after a miss” above.
 - Case folding is `str.casefold`, with no locale: Turkish `İ` folds to `i̇`, not `i`.
 - No segmentation for text written without spaces (Chinese, Japanese, Thai): such a run is
   one token.

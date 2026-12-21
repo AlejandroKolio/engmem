@@ -66,6 +66,10 @@ Give an English note a Russian search phrase or a team abbreviation by adding
 `aliases: ["защита от повторной обработки", "DDP"]` to its YAML front matter.
 Ordinary CLI and MCP searches use these names only for that note.
 
+If ordinary search finds nothing, it can suggest a nearby word form such as
+`retries` for `retry` or `повторной обработки` for `повторная обработка`.
+Check these weak candidates against the source.
+
 To require a whole phrase or identifier, run `engmem search "cache_key" --exact`.
 See the [search examples](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) for role and repository filters.
 
