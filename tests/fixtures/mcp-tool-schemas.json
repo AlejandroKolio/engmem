@@ -11,6 +11,9 @@
           "session_id": {
             "type": "string"
           },
+          "exact": {
+            "type": "boolean"
+          },
           "repo": {
             "type": "string"
           },
@@ -67,6 +70,9 @@
           },
           "session_id": {
             "type": "string"
+          },
+          "exact": {
+            "type": "boolean"
           },
           "repo": {
             "type": "string"

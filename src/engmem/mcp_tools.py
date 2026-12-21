@@ -122,6 +122,11 @@ _ALL_REPOS_SCHEMA = {
         "true: the whole store, with each result's `repos:`. Use no other scope argument."
     ),
 }
+_EXACT_SCHEMA = {
+    "type": "boolean",
+    "description": "Match the whole phrase or identifier, ignoring case and whitespace differences.",
+}
+
 _SCOPE_PROPERTIES = {
     "repo": _REPO_SCHEMA,
     "repos": _REPOS_SCHEMA,
@@ -145,6 +150,7 @@ def tools_list() -> dict:
                             "description": "Key terms of the current task.",
                         },
                         "session_id": _SESSION_ID_SCHEMA,
+                        "exact": _EXACT_SCHEMA,
                         **_SCOPE_PROPERTIES,
                     },
                     "required": ["query"],
@@ -169,6 +175,7 @@ def tools_list() -> dict:
                             ),
                         },
                         "session_id": _SESSION_ID_SCHEMA,
+                        "exact": _EXACT_SCHEMA,
                         **_SCOPE_PROPERTIES,
                     },
                     "required": ["query", "role"],

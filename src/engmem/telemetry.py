@@ -91,6 +91,7 @@ def log_search(
     channel: str = DEFAULT_CHANNEL,
     context_bytes: int = 0,
     scope: dict | None = None,
+    exact: bool = False,
 ) -> OSError | None:
     """Appends one JSON line, returning the failure rather than raising."""
     context_tokens_estimate = estimate_tokens(context_bytes)
@@ -100,6 +101,7 @@ def log_search(
         # running the server it started before an upgrade (contracts/doctor.md)
         "engmem_version": __version__,
         **_query_fields(query),
+        **({"exact": True} if exact else {}),
         # explicit null, not omitted: distinguishes "no --session passed" from
         # "row predates this field" and from "no search happened"
         "session_id": session_id,
@@ -135,6 +137,7 @@ def log_role_search(
     channel: str = DEFAULT_CHANNEL,
     context_bytes: int = 0,
     scope: dict | None = None,
+    exact: bool = False,
 ) -> OSError | None:
     """`log_search` for a role search, reporting role-filtered hits rather than the word ranking."""
     context_tokens_estimate = estimate_tokens(context_bytes)
@@ -144,6 +147,7 @@ def log_role_search(
         # running the server it started before an upgrade (contracts/doctor.md)
         "engmem_version": __version__,
         **_query_fields(query),
+        **({"exact": True} if exact else {}),
         "role": role,
         "session_id": session_id,
         "channel": channel,

@@ -1242,3 +1242,12 @@ def test_conflict_review_guide_explains_scope_and_confirmation():
     assert "engmem conflicts --repo beacon-service" in guide
     assert "engmem conflicts --doc beacon-plan --limit 5" in guide
     assert "ask for confirmation before changing" in guide
+
+
+def test_exact_search_guide_and_protocol_describe_the_same_opt_in():
+    guide = _flat((ROOT / "docs" / "guide.md").read_text(encoding="utf-8"))
+    assert 'engmem search "cache_key" --exact' in guide
+    assert 'engmem search "cache eviction" --exact --role decisions' in guide
+    assert '"exact": true' in guide
+    contract = _flat((ROOT / "docs/design/contracts/mcp-server.md").read_text(encoding="utf-8"))
+    assert "optional boolean `exact`" in contract

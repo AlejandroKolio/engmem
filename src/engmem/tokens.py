@@ -61,10 +61,18 @@ def tokenize_raw(text: str) -> list[str]:
     return _token_run_re().findall(normalized)
 
 
-def contains_literal(text: str, phrase: str) -> bool:
+def valid_exact_query(query: str) -> bool:
+    return any(char.isalnum() for char in normalize_token(query))
+
+
+def contains_literal(text: str, phrase: str, *, exact: bool = False) -> bool:
     if not phrase:
         return False
-    is_word = _token_run_re().fullmatch
+    token = _token_run_re().fullmatch
+
+    def is_word(char: str) -> bool:
+        return (exact and char == "_") or bool(token(char))
+
     start = text.find(phrase)
     while start >= 0:
         end = start + len(phrase)
@@ -73,7 +81,7 @@ def contains_literal(text: str, phrase: str) -> bool:
         marker = left == "[" and right == "]" and phrase in {"verified", "assumed", "open"}
         inside_left = is_word(left) and is_word(phrase[0])
         inside_right = is_word(right) and is_word(phrase[-1])
-        if not (marker or inside_left or inside_right):
+        if not ((marker and not exact) or inside_left or inside_right):
             return True
         start = text.find(phrase, start + 1)
     return False

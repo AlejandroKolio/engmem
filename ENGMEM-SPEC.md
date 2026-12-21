@@ -533,7 +533,7 @@ instead of a human pasting `engmem search` output across the paste-bridge.
    without ever starting the protocol loop.
 3. The stdio loop's own protocol behavior (tool schema, request/response shapes,
    error handling within the protocol) is out of scope for this section — it lives with
-   `engmem.mcp_server`. Eight tools are exposed: `engmem_search` (word search, unchanged),
+   `engmem.mcp_server`. Eight tools are exposed: `engmem_search` (word or exact search),
    `engmem_search_by_role` (role-addressed retrieval — English addition, see the
    `--role` subsection under `engmem search` below), three that write documents —
    `engmem_create_draft`, `engmem_complete_draft` and `engmem_mark_superseded` —,
@@ -550,7 +550,16 @@ instead of a human pasting `engmem search` output across the paste-bridge.
    carries protocol frames only, so the note travels inside the tool result text — the
    same reader, that reader's own channel — and never through `print()`.
 
-### `engmem search "<query>" [--session ID] [--repo NAME ... | --unscoped | --all-repos] [--store PATH]`
+### `engmem search "<query>" [--exact] [--session ID] [--repo NAME ... | --unscoped | --all-repos] [--store PATH]`
+
+With `--exact`, require a literal phrase or identifier within one ID, title,
+entity, tag, section heading or section body. Use Unicode NFKC, case folding,
+collapsed whitespace and whole-word boundaries that keep underscores inside
+identifiers. The normalized query must contain a letter or number. Keep
+repository scope, draft isolation, replacement notes and role projection.
+Both MCP search tools accept the equivalent optional boolean `exact`.
+See `docs/design/contracts/scoring.md` for exact ranking. The ordinary scoring
+rules below apply when the option is absent.
 
 1. Walks `sessions/*.md` (flat — subdirectories are not scanned) and parses front matter.
    Corrupt files, wrongly-typed field values, and files that cannot even be read (a

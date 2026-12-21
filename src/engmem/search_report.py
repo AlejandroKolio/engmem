@@ -75,18 +75,19 @@ def render_result(
     role: str | None,
     scope: Scope | None = None,
     checkout: SessionCheckout | None = None,
+    *, exact: bool = False,
 ) -> RenderedResult:
     """The ranked result for one query, before any store note. Its one I/O is `checkout`'s git
     lookup, made only when a shown record has an anchor to compare (contracts/provenance.md)."""
     n_searched = len(ranking_corpus(docs, scope))
     lead = scope_line(scope, n_searched) if scope is not None else None
     if role is not None:
-        outcome, role_map = search_with_role_sections(docs, query, scope)
+        outcome, role_map = search_with_role_sections(docs, query, scope, exact=exact)
         role_hits, _matched_role_total = select_role_hits(outcome, role_map, role)
         text = render_role_search_results(outcome, role_map, role, lead, checkout)
         return RenderedResult(text, bool(role_hits), outcome, role_hits, n_searched)
 
-    outcome = search(docs, query, scope)
+    outcome = search(docs, query, scope, exact=exact)
     surfaced = bool(outcome.hits or outcome.superseded_notes)
     text = (
         render_search_results(outcome, docs, lead, checkout) if surfaced else render_no_match(lead)
@@ -247,6 +248,7 @@ def compose(
     retain_versions: bool = True,
     record_cost: bool = True,
     name_drafts: bool = True,
+    *, exact: bool = False,
 ) -> str:
     """The whole stdout of one search, its one telemetry row and, with `record_cost`, its one
     `cost.jsonl` row; the caller only transports it."""
@@ -257,7 +259,7 @@ def compose(
     before += [f"warning: {scan_error}" for scan_error in stray_scan_errors]
 
     # a new lookup per search: an MCP server outlives a checkout's HEAD moving
-    rendered = render_result(loaded.docs, query, role, scope, SessionCheckout())
+    rendered = render_result(loaded.docs, query, role, scope, SessionCheckout(), exact=exact)
     before.append(rendered.text)
     # store housekeeping, deliberately outside `rendered.text` and so outside `context_bytes`
     if not rendered.surfaced_anything and strays:
@@ -268,7 +270,7 @@ def compose(
         before += _cite_line(references)
     after: list[str] = []
     drafts = (
-        matching_drafts(loaded.docs, query, scope, exclude=session_id, published=rendered.outcome)
+        matching_drafts(loaded.docs, query, scope, exclude=session_id, published=rendered.outcome, exact=exact)
         if name_drafts
         else []
     )
@@ -283,13 +285,13 @@ def compose(
         telemetry_error = log_role_search(
             telemetry_path, query=query, role=role, n_docs=len(loaded.docs),
             role_hits=rendered.role_hits, session_id=session_id, channel=channel,
-            context_bytes=context_bytes, scope=scope_record,
+            context_bytes=context_bytes, scope=scope_record, exact=exact,
         )
     else:
         telemetry_error = log_search(
             telemetry_path, query=query, n_docs=len(loaded.docs), outcome=rendered.outcome,
             session_id=session_id, channel=channel, context_bytes=context_bytes,
-            scope=scope_record,
+            scope=scope_record, exact=exact,
         )
     # the search itself succeeded: report the gap in the result rather than lose the result
     if telemetry_error is not None:

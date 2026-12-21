@@ -31,6 +31,7 @@ from engmem.mcp_tools import (
 from engmem.read_report import ReadError, compose_read
 from engmem.settings import Mode, ModeSettingError, mode_setting_file, saved_mode
 from engmem.scoring import Scope
+from engmem.tokens import valid_exact_query
 from engmem.search_report import compose
 from engmem.sections import CANONICAL_ROLES
 from engmem.spine import (
@@ -166,6 +167,7 @@ def _run_search_for_tool(
     role: str | None = None,
     scope: Scope | None = None,
     read_only: bool = False,
+    exact: bool = False,
 ) -> tuple[str, bool]:
     """`(text, is_error)`: the composed result the CLI prints, carried in the tool result."""
     try:
@@ -180,6 +182,7 @@ def _run_search_for_tool(
     text = compose(
         store, result, strays, stray_scan_errors, query, role, session_id, "mcp", scope,
         retain_versions=not read_only, record_cost=not read_only, name_drafts=not read_only,
+        exact=exact,
     )
     return text, False
 
@@ -411,6 +414,11 @@ def _handle_tools_call(params: dict, store: Path, read_only: bool = False) -> di
     if session_id is not None:
         # blank == absent; mirrors commands.py's _session_id so both paths log the same key
         session_id = session_id.strip() or None
+    exact = arguments.get("exact", False)
+    if not isinstance(exact, bool):
+        raise _ProtocolError(INVALID_PARAMS, "invalid params: 'exact' must be a boolean")
+    if exact and not valid_exact_query(query):
+        raise _ProtocolError(INVALID_PARAMS, "exact search requires a letter or number")
     scope = _search_scope(arguments)
 
     if name == ROLE_TOOL_NAME:
@@ -423,11 +431,11 @@ def _handle_tools_call(params: dict, store: Path, read_only: bool = False) -> di
                 + (f" (got {role!r})" if role is not None else " (missing)"),
             )
         text, is_error = _run_search_for_tool(
-            store, query, session_id, role, scope, read_only
+            store, query, session_id, role, scope, read_only, exact=exact
         )
     else:
         text, is_error = _run_search_for_tool(
-            store, query, session_id, scope=scope, read_only=read_only
+            store, query, session_id, scope=scope, read_only=read_only, exact=exact
         )
 
     result: dict = {"content": [{"type": "text", "text": text}]}

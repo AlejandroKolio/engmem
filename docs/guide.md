@@ -560,6 +560,24 @@ vary. Other matches can still appear. A word repeated across sections of just on
 remains searchable, even if `--repo` narrows the search to that note. Words that are
 common across several documents can still be filtered out on their own.
 
+To require the whole phrase or identifier, add `--exact`. Shell quotes alone
+keep the words in one argument and still allow partial matches.
+
+```bash
+engmem search "cache_key" --exact
+engmem search "cache eviction" --exact --role decisions
+```
+
+The first command matches `CACHE_KEY` but skips `cache key`, `cacheKey` and
+`old_cache_key`. The second finds documents containing the phrase and shows
+their decision sections. The phrase may appear elsewhere in the document.
+Both MCP search tools accept `"exact": true` for the same behavior.
+
+Use at least one letter or number. Case and whitespace may vary. Keep punctuation,
+including underscores. The whole match must fit inside one ID, title, entity,
+tag, section heading or section body. A heading and the text below it are
+searched separately. Common words are eligible even in a small store.
+
 Ask for one section rather than whole documents:
 
 ```bash
