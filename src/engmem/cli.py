@@ -128,6 +128,9 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
             handoff.add_argument(
                 "task_id", nargs="?", help="task id (lowercase letters, digits, underscores, hyphens)"
             )
+        if name == "checkpoint":
+            handoff.set_defaults(expected_revision=None)
+            handoff.add_argument("--complete", metavar="REVISION", help="mark this task revision complete")
         _add_store_option(handoff)
         handoff.set_defaults(func=cmd_checkpoint)
 
@@ -143,6 +146,7 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     event.add_argument("event", choices=capture.EVENTS)
     event.add_argument("task_id", nargs="?", help="task ID from checkpoint or resume")
     event.add_argument("--expected-store", help="store-key from capture show at task start")
+    event.add_argument("--revision", help="checkpoint revision to update or close")
     event.add_argument("--note-stdin", action="store_true", help="supply unfinished work on stdin")
     _add_store_option(event)
 

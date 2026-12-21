@@ -19,9 +19,18 @@ from engmem.runtime import fail, resolve_store
 from engmem.worktree import Snapshot, snapshot, worktree_root, worktree_scope
 
 TASK = r"[a-z0-9][a-z0-9_-]{0,63}"
-VERSION = re.compile(rf"([0-9]{{8}}T[0-9]{{12}}Z)-[0-9a-f]{{12}}-({TASK})\.md")
+VERSION = re.compile(rf"([0-9]{{8}}T[0-9]{{12}}Z-[0-9a-f]{{12}})-({TASK})\.md")
 NOTE_LIMIT = 32 * 1024
 RECORD_LIMIT = 512 * 1024
+
+
+def _sections(text: str):
+    parts = re.split(r"^## (.+)$", text, flags=re.MULTILINE)
+    return zip(parts[1::2], parts[2::2])
+
+
+def _has_findings(text: str) -> bool:
+    return any(key.strip() == "Findings" and value.strip() for key, value in _sections(text))
 
 
 def _note(data: bytes) -> tuple[str, str]:
@@ -30,8 +39,7 @@ def _note(data: bytes) -> tuple[str, str]:
     text = data.decode("utf-8-sig").replace("\r\n", "\n").strip()
     if any(_escape_controls(line) != line for line in text.split("\n")):
         raise ValueError("remove control characters from the checkpoint")
-    sections = re.split(r"^## (.+)$", text, flags=re.MULTILINE)
-    bodies = dict(zip(sections[1::2], sections[2::2]))
+    bodies = dict(_sections(text))
     for heading in ("Task", "Next step"):
         if not bodies.get(heading, "").strip():
             raise ValueError(f"provide a nonempty ## {heading} section on stdin")
@@ -66,19 +74,34 @@ def _publish(target: Path, data: bytes) -> None:
         os.close(fd)
 
 
-def _save(root: Path, folder: Path, scope: str, task: str) -> None:
+def _save(root: Path, folder: Path, scope: str, task: str, expected: str | None) -> None:
     if sys.stdin.isatty():
         raise ValueError("pipe Markdown with ## Task and ## Next step on stdin")
     body, _ = _note(sys.stdin.buffer.read(NOTE_LIMIT + 1))
     state = snapshot(root)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    name = f"{scope}-{stamp}-{uuid4().hex[:12]}-{task}.md"
-    header = json.dumps({"format": 1, "name": name, "git": asdict(state)}, ensure_ascii=False)
-    data = f"---\n{header}\n---\n\n{body}".encode()
-    if len(data) > RECORD_LIMIT:
-        raise ValueError("checkpoint metadata exceeds the record limit")
-    _publish(folder / name, data)
+    folder.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with staging.document_lock(folder.parent / f"checkpoint-{scope}-{task}"):
+        current = next(((rev, path) for t, rev, path in _latest(folder, scope) if t == task), None)
+        actual = current[0] if current else ""
+        if expected is not None and actual != expected:
+            raise ValueError("missing or stale --revision on update — review the task before continuing")
+        if current:
+            previous = current[1]
+            if _completed(previous):
+                if expected is not None:
+                    raise ValueError("automatic capture cannot reopen a completed task")
+            elif not _has_findings(body) and _has_findings(_load(previous)[1]):
+                raise ValueError("review the last checkpoint and include an updated ## Findings section")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        revision = f"{stamp}-{uuid4().hex[:12]}"
+        name = f"{scope}-{revision}-{task}.md"
+        header = json.dumps({"format": 1, "name": name, "git": asdict(state)}, ensure_ascii=False)
+        data = f"---\n{header}\n---\n\n{body}".encode()
+        if len(data) > RECORD_LIMIT:
+            raise ValueError("checkpoint metadata exceeds the record limit")
+        _publish(folder / name, data)
     print(f"saved {task} {stamp}")
+    print(f"revision: {revision}")
     store = str(folder.parent)
     if os.name == "nt":
         quoted = "'" + store.replace("'", "''") + "'"
@@ -98,10 +121,10 @@ def _latest(folder: Path, scope: str):
         match = VERSION.fullmatch(name[len(scope) + 1:])
         if not match:
             raise ValueError("invalid checkpoint filename in this worktree")
-        stamp, task = match.groups()
+        revision, task = match.groups()
         if task not in seen:
             seen.add(task)
-            yield task, stamp, folder / name
+            yield task, revision, folder / name
 
 
 def _load(path: Path) -> tuple[Snapshot, str, str]:
@@ -128,6 +151,33 @@ def _load(path: Path) -> tuple[Snapshot, str, str]:
         return state, body, title
     except (ValueError, KeyError, TypeError, RecursionError):
         raise ValueError(f"invalid checkpoint {path.name}") from None
+
+
+def _completed(path: Path) -> bool:
+    try:
+        data = confined.read_bytes(path.with_suffix(".done"), 2, limit=256)
+    except FileNotFoundError:
+        return False
+    if data != path.name.encode():
+        raise ValueError(f"invalid completion marker for {path.name}")
+    return True
+
+
+def _complete(folder: Path, scope: str, task: str | None, revision: str) -> None:
+    for found, current, path in _latest(folder, scope):
+        if found != task:
+            continue
+        if current != revision:
+            raise ValueError("checkpoint revision changed — review the task before completing it")
+        _load(path)
+        try:
+            _publish(path.with_suffix(".done"), path.name.encode())
+        except FileExistsError:
+            if not _completed(path):
+                raise
+        print(f"completed {task} {revision}")
+        return
+    raise ValueError("no checkpoint for this task in this worktree")
 
 
 def _show(label: str, state: Snapshot) -> None:
@@ -169,24 +219,39 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
             raise ValueError("choose a store outside the Git worktree")
         scope = worktree_scope(root)
         if args.command == "checkpoint":
-            _save(root, folder, scope, task or uuid4().hex[:12])
+            if args.complete is not None:
+                if not task:
+                    raise ValueError("completion requires a task id")
+                with staging.document_lock(store / f"checkpoint-{scope}-{task}"):
+                    _complete(folder, scope, task, args.complete)
+            else:
+                _save(root, folder, scope, task or uuid4().hex[:12], args.expected_revision)
             return 0
         failed = False
         count = 0
-        for found, stamp, path in _latest(folder, scope):
+        for found, revision, path in _latest(folder, scope):
             if task and task != found:
                 continue
             try:
+                done = _completed(path)
+                if done and args.command == "resume" and not task:
+                    continue
                 saved, body, title = _load(path)
             except (OSError, ValueError) as exc:
                 if args.command == "resume":
                     raise
                 failed = True
-                fail(f"engmem checkpoints: {found} {stamp}: {_escape_controls(exc)}")
+                fail(f"engmem checkpoints: {found} {revision}: {_escape_controls(exc)}")
                 continue
-            print(f"{found} {stamp} {title}")
+            stamp = revision.split("-", 1)[0]
+            if done:
+                print(f"[completed] {found} {stamp}")
+            else:
+                print(f"{found} {stamp} {title}")
             if args.command == "resume":
-                _resume(root, saved, body)
+                if not done:
+                    print(f"revision: {revision}")
+                    _resume(root, saved, body)
                 return 0
             count += 1
         if failed:

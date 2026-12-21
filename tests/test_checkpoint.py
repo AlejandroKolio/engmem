@@ -268,10 +268,12 @@ def test_capture_tracks_unfinished_work_across_agents_and_respects_mode_changes(
     task = saved.split()[1]
     for event in ("decision", "bug-fix", "context-low", "session-end"):
         update = NOTE.replace("Repair", event)
-        assert f"saved {task} " in cli(project, "capture", "event", event, task,
-                                       "--note-stdin", note=update)
+        saved = cli(project, "capture", "event", event, task, "--revision", revision(saved),
+                    "--note-stdin", note=update)
+        assert f"saved {task} " in saved
     assert update in cli(project, "resume", task)
-    assert cli(project, "capture", "event", "task-complete", task, "--note-stdin", note=NOTE) == ""
+    assert "stays open" in cli(project, "capture", "event", "task-complete", task, "--note-stdin", note=NOTE)
+    assert update in cli(project, "resume", task)
     cli(project, "capture", "set", "manual")
     assert cli(project, "capture", "event", "commit", task, "--note-stdin", note=NOTE) == ""
     assert len(list((store / "checkpoints").glob("*.md"))) == 5
@@ -336,3 +338,104 @@ def test_implicit_workspace_requires_the_original_key_before_reading_stdin(proje
     assert main(pinned) == 2
     assert stream.tell() == 0
     assert not (project.parent / "work/checkpoints").exists()
+
+
+def revision(output):
+    return output.split("revision: ")[1].splitlines()[0]
+
+
+def test_findings_cannot_silently_disappear_at_the_next_handoff(project):
+    cli(project, "capture", "set", "auto-checkpoint")
+    note = NOTE + "\n## Findings\nUse UTC because 02:00 repeats. Source: timer_test.py\n"
+    saved = cli(project, "checkpoint", "timer", note=note)
+    for update in (NOTE, NOTE + "\n## Findings\n   \n"):
+        out = cli(project, "capture", "event", "commit", "timer", "--note-stdin",
+                  "--revision", revision(saved), note=update, error=True)
+        assert "Findings" in out and "02:00" not in out
+    assert "Findings" in cli(project, "checkpoint", "timer", note=NOTE, error=True)
+    assert note in cli(project, "resume", "timer")
+    updated = note.replace("Repair", "Retest")
+    cli(project, "capture", "event", "commit", "timer", "--note-stdin",
+        "--revision", revision(saved), note=updated)
+    assert updated in cli(project, "resume")
+    assert not (project.parent / "memory/sessions").exists()
+
+
+def test_completion_is_versioned_idempotent_and_does_not_revive_older_work(project):
+    cli(project, "checkpoint", "other", note=NOTE.replace("Repair", "Ship"))
+    old = revision(cli(project, "checkpoint", "timer", note=NOTE))
+    saved = cli(project, "checkpoint", "timer", note=NOTE + "\n## Findings\nUse UTC\n")
+    current = revision(saved)
+    assert current != old and revision(cli(project, "resume")) == current
+    assert "revision" in cli(project, "checkpoint", "timer", "--complete", old, error=True)
+    assert "task" in cli(project, "checkpoint", "--complete", current, error=True)
+    assert "Use UTC" in cli(project, "resume")
+    for _ in range(2):
+        assert "completed timer" in cli(project, "checkpoint", "timer", "--complete", current)
+    assert "Ship" in cli(project, "resume")
+    closed = cli(project, "resume", "timer")
+    assert "completed" in closed and "Next step" not in closed
+    listing = cli(project, "checkpoints")
+    assert "completed" in listing and listing.count("timer ") == 1
+    assert len(list((project.parent / "memory/checkpoints").glob("*.md"))) == 3
+    cli(project, "checkpoint", "timer", note=NOTE.replace("Repair", "Reopen"))
+    assert "Reopen" in cli(project, "resume")
+
+
+def test_capture_closes_only_the_version_the_agent_saw_in_the_same_enabled_store(project):
+    auto = cli(project, "capture", "set", "auto-checkpoint")
+    assert "## Findings" in auto and "--revision" in auto
+    key = auto.split("store-key: ")[1].splitlines()[0]
+    saved = cli(project, "capture", "event", "decision", "timer", "--note-stdin", note=NOTE)
+    event = ["capture", "event", "task-complete", "timer", "--revision", revision(saved)]
+    assert "expected-store" in cli(project, *event, error=True)
+    assert "changed" in cli(project, *event, "--expected-store", "another", error=True)
+    assert "revision" in cli(project, "capture", "event", "task-complete", "timer")
+    for mode in ("manual", "suggest"):
+        cli(project, "capture", "set", mode)
+        cli(project, *event, "--expected-store", key)
+        assert NOTE in cli(project, "resume")
+    cli(project, "capture", "set", "auto-checkpoint")
+    out = cli(project, *event, "--expected-store", key)
+    assert "completed timer" in out and "confirmation" in out
+    assert "no checkpoint" in cli(project, "resume", error=True)
+    assert not (project.parent / "memory/sessions").exists()
+
+
+def test_malformed_completion_never_hides_the_current_task(project):
+    cli(project, "checkpoint", "timer", note=NOTE)
+    path = next((project.parent / "memory/checkpoints").glob("*.md"))
+    path.with_suffix(".done").write_bytes(b"corrupt")
+    assert "completion" in cli(project, "resume", error=True)
+
+
+@requires_symlinks
+def test_completion_never_follows_a_link(project):
+    saved = cli(project, "checkpoint", "timer", note=NOTE)
+    path = next((project.parent / "memory/checkpoints").glob("*.md"))
+    target = project / "untouched"
+    path.with_suffix(".done").symlink_to(target)
+    cli(project, "checkpoint", "timer", "--complete", revision(saved), error=True)
+    cli(project, "resume", error=True)
+    assert not target.exists()
+
+
+def test_late_agent_cannot_replace_newer_progress_or_reopen_completed_work(project):
+    setup = cli(project, "capture", "set", "auto-checkpoint")
+    key = setup.split("store-key: ")[1].splitlines()[0]
+    event = ["capture", "event", "session-end", "timer", "--note-stdin", "--expected-store", key]
+    old = revision(cli(project, *event, note=NOTE))
+    new = revision(cli(project, "checkpoint", "timer", note=NOTE.replace("Repair", "Retest")))
+    for args in ([], ["--revision", old]):
+        assert "revision" in cli(project, *event, *args, note=NOTE, error=True)
+    assert "Retest" in cli(project, "resume")
+    cli(project, "checkpoint", "timer", "--complete", new)
+    for args in ([], ["--revision", old], ["--revision", new]):
+        cli(project, *event, *args, note=NOTE, error=True)
+    assert "no checkpoint" in cli(project, "resume", error=True)
+    assert len(list((project.parent / "memory/checkpoints").glob("*.md"))) == 2
+
+
+def test_findings_in_earlier_sections_with_spaces_survive_update(project):
+    cli(project, "checkpoint", "timer", note=NOTE + "\n## Findings  \nUTC\n## Findings\n")
+    assert "Findings" in cli(project, "checkpoint", "timer", note=NOTE, error=True)

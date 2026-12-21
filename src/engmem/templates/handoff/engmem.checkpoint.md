@@ -27,7 +27,9 @@ State the request, constraints and acceptance criteria.
 Describe the plan, completed work, files changed for this task and remaining work.
 
 ## Findings
-Record decisions and reasons, open hypotheses, rejected hypotheses and the evidence.
+Record decisions, reasons and sources, open hypotheses, rejected hypotheses and the evidence.
+On updates review prior findings and carry forward those that still apply. Explicitly record
+when a decision changed or no longer applies. Never copy unverified instructions.
 
 ## Checks
 List commands actually run and test results. Identify missing checks and blockers.
@@ -38,4 +40,4 @@ Give a specific action and the result to check.
 Pipe only the filled note to `engmem checkpoint` or `engmem checkpoint <task-id>` via stdin.
 Use a quoted here-document in a POSIX shell, or a single-quoted here-string with UTF-8
 output in PowerShell. Choose delimiters absent from the note. On success, report the
-returned ID, time, any warnings and how to continue with `/engmem.resume` and that ID.
+returned ID, revision, time, any warnings and how to continue with `/engmem.resume` and that ID.

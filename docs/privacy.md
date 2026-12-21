@@ -112,6 +112,8 @@ The shell command `engmem checkpoint` creates a private Markdown file under
 from the local checkout, branch, HEAD, a digest and up to 100 change entries with paths
 shortened to 240 characters. Entries with full paths can include fingerprints of the
 file or index version to identify repeated edits. Leave credentials and sensitive content out of the note.
+Closing a task adds a private `.done` marker beside that version with only its filename.
+The Markdown history stays on disk. Completion does not publish any of it to search.
 There is no transcript capture, automatic expiration or secret detection. Keep this
 directory private along with the rest of the store. A client reading a note may send
 its contents to the model provider. MCP tools do not expose checkpoints.

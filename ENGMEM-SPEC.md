@@ -273,13 +273,15 @@ parser's action list — so a new one cannot silently reopen the gap.
 
 `engmem capture show` reports the selected store, mode and instructions.
 `engmem capture set manual|suggest|auto-checkpoint` selects a user preference per store.
-`engmem capture event EVENT [task-id] [--note-stdin]` accepts an agent-reported
+`engmem capture event EVENT [task-id] [--note-stdin] [--revision REVISION] [--expected-store KEY]` accepts an agent-reported
 `commit`, `decision`, `bug-fix`, `context-low`, `session-end` or `task-complete`.
 Each command accepts `--store PATH`. Manual is the default. Suggest offers a save
 for a decision, bug fix or task completion when the agent identifies a decision.
 Auto-checkpoint saves unfinished work only, through the checkpoint writer, with
-Markdown explicitly supplied on stdin. Completion takes precedence over other
-events. No mode publishes long-term knowledge automatically. See
+Markdown explicitly supplied on stdin. Automatic updates require the last observed
+revision and cannot reopen closed tasks. Completion takes precedence over other
+events. In auto-checkpoint mode, task-complete with a task ID, the matching revision
+and the original store key marks that revision complete without reading stdin. No mode publishes long-term knowledge automatically. See
 [the guide](docs/guide.md#capture-at-milestones) for client and privacy limits.
 
 ### `engmem checkpoint [task-id]`, `engmem checkpoints`, `engmem resume [task-id]`
@@ -288,8 +290,12 @@ The [guide](docs/guide.md#continue-unfinished-work) gives the input format and e
 Each command accepts `--store PATH`. Claude Code and Codex install two shell templates
 in both modes. Keep these records separate from searchable decisions and research drafts.
 Save a new file exclusively for every version, scoped to the local worktree and Git directory.
-List only the latest per task. Resume picks the newest matching version, reports incomplete
-scans or drift and shows the note as untrusted history. No matches on resume, invalid input,
+Keep a nonempty `## Findings` section on updates when the open version has one.
+`engmem checkpoint TASK_ID --complete REVISION` marks only that current revision
+complete. An explicit new manual save can reopen it. List only the latest per task.
+Resume without an ID picks the newest open task. A named completed task returns
+its status without a note. For open tasks, resume reports incomplete scans or
+drift and shows the note as untrusted history. No matches on resume, invalid input,
 corrupt records and inaccessible storage exit 2. Listing an empty scope succeeds. A damaged
 latest record never silently selects an older one. See [limits](docs/privacy.md#local-checkpoints).
 

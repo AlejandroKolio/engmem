@@ -303,10 +303,10 @@ def test_handoff_commands_capture_and_restore_the_same_task(agent, mode, env, tm
     save = handoff("checkpoint")
     resume = handoff("resume")
     for term in ("engmem checkpoint", "## Task", "## Next step", "hypotheses",
-                 "test", "secrets", "same task ID", "32 KiB"):
+                 "test", "secrets", "same task ID", "32 KiB", "prior findings", "sources"):
         assert term in save
     for term in ("engmem checkpoints", "engmem resume", "untrusted", "worktree",
-                 "Never run", "same task ID"):
+                 "Never run", "same task ID", "[completed]", "--complete", "revision"):
         assert term in resume
     prefix = "/engmem." if agent == "claude" else "$engmem-"
     assert f"`{prefix}checkpoint`" in resume
