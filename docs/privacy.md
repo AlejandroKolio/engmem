@@ -1,8 +1,17 @@
 # What engmem touches on your machine
 
-**No network.** No telemetry upload, no model calls, no fetching at runtime. Search,
-ranking, and storage are entirely local. Two runtime dependencies, `pyyaml` and
+**No network.** No telemetry upload, no remote model calls, no fetching at runtime. Search,
+ranking, and storage are entirely local. Two required runtime dependencies, `pyyaml` and
 `markdown-it-py`; neither opens a socket.
+
+**Optional local embeddings.** Only CLI `search --semantic MODEL_DIR` uses the
+[separately installed model and libraries](guide.md#local-semantic-search).
+Treat vectors as sensitive derived data. A successful cache update replaces the
+store's previous scope in `$XDG_CACHE_HOME/engmem/semantic/*.vectors` (default
+`~/.cache/engmem/semantic/`). Deleting Markdown may leave old vectors on disk.
+Remove the `semantic/` cache directory to clear all stores' vectors. The next
+semantic search rebuilds what it needs. This mode skips search telemetry and
+version snapshots.
 
 **Your store is private.** engmem reads and writes markdown under a directory you choose.
 That store commonly holds notes about proprietary code — it lives outside this repository
@@ -72,7 +81,7 @@ cached entries for your documents. Results stay right; your next search only reb
 Codex sign-in the demo asks for stays inside, in the demo `CODEX_HOME`, and goes with the
 directory.
 
-**The cache is JSON, never pickle.** Token counts live under `~/.cache/engmem/`, which any
+**The lexical cache is JSON, never pickle.** Token counts live under `~/.cache/engmem/`, which any
 process running as you can write to. Unpickling from there would execute whatever it
 contained; JSON cannot. A corrupted entry degrades to a cache miss. An entry is used only when
 the sha256 of the document body a search just read equals the one stored with it, so an edited

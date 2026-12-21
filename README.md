@@ -71,6 +71,8 @@ If ordinary search finds nothing, it can suggest a nearby word form such as
 Check these weak candidates against the source.
 
 To require a whole phrase or identifier, run `engmem search "cache_key" --exact`.
+For cross-language discovery, try the [optional local E5 model](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#local-semantic-search)
+with `engmem search "как избежать повторного списания денег" --semantic MODEL_DIR`.
 See the [search examples](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) for role and repository filters.
 
 ## Quick start
@@ -248,7 +250,7 @@ engmem itself makes no network calls. Your documents stay in the store you choos
 (`engmem store set PATH`, default `~/Developer/engmem`), and engmem reads nothing through a link
 inside it. Its git commands only read, except `git init` in a new store, and `git init` plus one
 commit in each of the walkthrough's demo repositories. Outside the store it writes only the agent files and config entries that
-`install` sets up, its two one-line settings, an optional workspace registry, a parse cache, the one file an `export` names, and
+`install` sets up, its two one-line settings, an optional workspace registry, disposable caches, the one file an `export` names, and
 the demo directory you give `walkthrough`.
 
 The coding agent is a separate matter: whatever it reads from the store goes to its model provider
@@ -257,8 +259,8 @@ repositories. Exposing it to ChatGPT means running a tunnel, so read
 [remote access](https://github.com/AlejandroKolio/engmem/blob/main/docs/remote-access.md) first.
 Details: [docs/privacy.md](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md).
 
-Limitations: saving is a step the agent or you take, not automatic capture; search is lexical
-ranking over Markdown, not semantic retrieval; there is no sync or sharing between people beyond
+Limitations: saving is a step the agent or you take, not automatic capture; MCP and default CLI searches use
+lexical ranking over Markdown; there is no sync or sharing between people beyond
 the files themselves and `engmem export`.
 
 ## Learn more

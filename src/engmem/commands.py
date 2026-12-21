@@ -131,6 +131,13 @@ def cmd_search(args: argparse.Namespace) -> int:
             f"the store actually has documents for)"
         )
         return 2
+    if args.semantic is not None:
+        if args.exact or args.role is not None or args.session is not None:
+            fail("engmem search: --semantic cannot be combined with --exact, --role or --session")
+            return 2
+        if not args.semantic.strip() or not valid_exact_query(args.query):
+            fail("engmem search: --semantic needs MODEL_DIR and a query with a letter or number")
+            return 2
     if args.exact and not valid_exact_query(args.query):
         fail("engmem search: --exact requires a query containing a letter or number")
         return 2
@@ -142,6 +149,19 @@ def cmd_search(args: argparse.Namespace) -> int:
     result, failure = _read_sessions(store)
     if failure:
         return failure
+
+    if args.semantic is not None:
+        from engmem import semantic
+
+        if result.errors or result.scan_error:
+            fail("engmem search: --semantic requires a complete store scan")
+            return 2
+        try:
+            print(semantic.search(store, result.docs, scope, args.query, Path(args.semantic)))
+        except semantic.SemanticError as exc:
+            fail(f"engmem search: --semantic: {exc}")
+            return 2
+        return 0
 
     strays, stray_scan_errors = _report_strays(store)
     print(compose(
