@@ -154,6 +154,8 @@ whole is not bounded. The caps are far above real use and the marks are additive
 - `query` keeps its first `QUERY_RECORD_MAX` (1000) characters. A real query is a few words
   to a sentence; at 1000 an analysis still sees what was asked. A cut query adds
   `"query_truncated": true` right after it.
+- Exact searches add `"exact": true` to the search telemetry row, including role
+  searches. Ordinary searches omit this field, as do earlier records.
 - `scope.repos` keeps its first `SCOPE_NAMES_RECORD_MAX` (50) names, each to
   `SCOPE_NAME_RECORD_MAX` characters, the display cap `SCOPE_NAME_DISPLAY_MAX` (120). A real
   union is a handful of repositories, and 120 is past a GitHub repository name's 100-character

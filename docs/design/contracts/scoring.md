@@ -8,6 +8,23 @@ bodies (`ENGMEM-SPEC.md` §9, "Built after all") and the shape of the ambiguity 
 `search`, `search_with_role_sections` and `role_coverage` deliberately share one built section
 index, so they stay together in `scoring.py` (ENGMEM-SPEC "Large modules").
 
+## Exact phrase and identifier search
+
+The opt-in exact mode compares the complete query with each value separately.
+Normalize both sides with NFKC, case folding and whitespace collapse. Require
+a letter or number in the normalized query. Treat underscores as part of words
+at the boundaries, and preserve punctuation within the query. A match can
+occur inside surrounding prose. For example, `Verified` matches `[Verified]`.
+Never join separate entities, tags, headings or section bodies to make a match.
+
+Count each matching field once at its field weight (ID 5, entities 3, title 2,
+tags 1). A matching section adds one point, even when several sections match.
+Search the parser's heading and body independently. Use literal text without
+CamelCase expansion, generated abbreviations, BM25 frequency filtering, weak
+candidate demotion or abbreviation clustering. Break score ties by newer date
+then ID. Role selection projects the ranked documents onto the requested role.
+It does not constrain the location of the match.
+
 ## Invariants
 
 - The rank order is `(weak, -score, -date, id)`, a full deterministic order: every reliable

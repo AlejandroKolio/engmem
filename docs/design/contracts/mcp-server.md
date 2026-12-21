@@ -210,6 +210,14 @@ protected `context_bytes`, which measures exactly the rendered text; the note is
 `context_bytes` is computed, and `tests/mcp/test_mcp_server.py` / `tests/test_cli.py` pin that a
 search with and without an id logs the same value.
 
+## Exact search
+
+Both `engmem_search` and `engmem_search_by_role` accept an optional boolean `exact`.
+Omission or `false` keeps ordinary ranking. With `true`, use the same literal
+matching as `engmem search --exact`. A normalized exact query needs at least one
+letter or number. Reject invalid parameters before running a search. Repository
+scope and role projection work as in the CLI.
+
 ## `repo` / `unscoped`: the CLI's scope, refused rather than widened (US-09)
 
 Both search tools take the same optional scope as `engmem search --repo` / `--unscoped` /

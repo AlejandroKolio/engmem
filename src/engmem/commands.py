@@ -42,6 +42,7 @@ from engmem.runtime import (
     store_setting_file,
 )
 from engmem.scoring import Scope, role_coverage
+from engmem.tokens import valid_exact_query
 from engmem.search_report import compose
 from engmem.sections import CANONICAL_ROLES
 from engmem.settings import Mode, mode_setting_file, save_mode, saved_mode
@@ -130,6 +131,9 @@ def cmd_search(args: argparse.Namespace) -> int:
             f"the store actually has documents for)"
         )
         return 2
+    if args.exact and not valid_exact_query(args.query):
+        fail("engmem search: --exact requires a query containing a letter or number")
+        return 2
     scope, failure = _search_scope(args)
     if failure:
         return failure
@@ -142,7 +146,7 @@ def cmd_search(args: argparse.Namespace) -> int:
     strays, stray_scan_errors = _report_strays(store)
     print(compose(
         store, result, strays, stray_scan_errors, args.query, args.role,
-        _session_id(args.session), "cli", scope,
+        _session_id(args.session), "cli", scope, exact=args.exact,
     ))
     return 0
 

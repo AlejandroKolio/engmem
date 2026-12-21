@@ -490,10 +490,12 @@ def ranking_corpus(docs: list[Doc], scope: Scope | None = None) -> list[Doc]:
     ]
 
 
-def search(docs: list[Doc], query: str, scope: Scope | None = None) -> SearchOutcome:
+def search(
+    docs: list[Doc], query: str, scope: Scope | None = None, *, exact: bool = False
+) -> SearchOutcome:
     corpus = ranking_corpus(docs, scope)
     entries = _build_section_index(corpus, docs)
-    outcome = _search_core(corpus, docs, query, entries)
+    outcome = _search_core(corpus, docs, query, entries, exact=exact)
     outcome.entries = entries
     return outcome
 
@@ -514,6 +516,7 @@ def matching_drafts(
     scope: Scope | None = None,
     exclude: str | None = None,
     published: SearchOutcome | None = None,
+    *, exact: bool = False,
 ) -> list[Doc]:
     """Drafts a search would find, if published, among the published corpus; a pass of its own,
     so the published ranking and its statistics never see a draft (contracts/scoring.md)."""
@@ -534,9 +537,38 @@ def matching_drafts(
     entries = published_entries + [
         entry for doc in candidates for entry in section_index.entries_for_doc(doc)
     ]
-    outcome = _search_core(corpus, docs, query, entries)
+    outcome = _search_core(corpus, docs, query, entries, exact=exact)
     wanted = {doc.id for doc in candidates}
     return [hit.doc for hit in outcome.hits if hit.doc.id in wanted]
+
+
+def _exact_hits(corpus: list[Doc], query: str, entries: list[SectionEntry]) -> list[Hit]:
+    phrase = " ".join(normalize_token(query).split())
+
+    def matches(value: str) -> bool:
+        return contains_literal(" ".join(normalize_token(value).split()), phrase, exact=True)
+
+    words = list(dict.fromkeys(tokenize_raw(phrase)))
+    strength = Strength(False, tuple(words), len(words), tuple(words))
+    sections: dict[str, list[SectionHit]] = {}
+    for entry in entries:
+        section = entry.section
+        if matches(section.heading) or matches(section.body):
+            sections.setdefault(entry.doc_id, []).append(SectionHit(section, 1.0, words))
+
+    hits = []
+    for doc in corpus:
+        values = {"id": [doc.id], "title": [doc.title], "entities": doc.entities, "tags": doc.tags}
+        fields = {name: words for name, items in values.items() if any(map(matches, items))}
+        found = sections.get(doc.id, [])
+        if not fields and not found:
+            continue
+        score = sum(FIELD_WEIGHTS[name] for name in fields) + float(bool(found))
+        if found:
+            fields[found[0].section.locator] = words
+        hits.append(Hit(doc, score, fields, section_hits=found, strength=strength))
+    hits.sort(key=lambda hit: (-hit.score, -_date_ordinal(hit.doc), hit.doc.id))
+    return hits
 
 
 def _search_core(
@@ -544,8 +576,11 @@ def _search_core(
     store_docs: list[Doc],
     query: str,
     entries: list[SectionEntry],
+    *, exact: bool = False,
 ) -> SearchOutcome:
     """Ranks `corpus`; `store_docs` only resolves a superseded document's successor."""
+    if exact:
+        return _partition_hits(_exact_hits(corpus, query, entries), store_docs, False)
     query_tokens = _build_query_tokens(query)
     query_words = _build_query_words(query)
     body_scores = _body_scores_from_entries(
@@ -620,6 +655,10 @@ def _search_core(
             for h in scored:
                 h.ambiguous = h.doc.id in rep_ids
 
+    return _partition_hits(scored, store_docs, ambiguous)
+
+
+def _partition_hits(scored: list[Hit], store_docs: list[Doc], ambiguous: bool) -> SearchOutcome:
     docs_by_id = {d.id: d for d in store_docs}
     hits: list[Hit] = []
     superseded_notes: list[SupersededNote] = []
@@ -675,12 +714,12 @@ def _role_index_from_entries(entries: list[SectionEntry]) -> dict[str, dict[str,
 
 
 def search_with_role_sections(
-    docs: list[Doc], query: str, scope: Scope | None = None
+    docs: list[Doc], query: str, scope: Scope | None = None, *, exact: bool = False
 ) -> tuple[SearchOutcome, dict[str, dict[str, Section]]]:
     """`search()` plus a `doc_id -> {role: Section}` map built from the same parse."""
     corpus = ranking_corpus(docs, scope)
     entries = _build_section_index(corpus, docs)
-    outcome = _search_core(corpus, docs, query, entries)
+    outcome = _search_core(corpus, docs, query, entries, exact=exact)
     outcome.entries = entries
     role_map = _role_index_from_entries(entries)
     return outcome, role_map

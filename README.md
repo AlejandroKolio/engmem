@@ -62,6 +62,9 @@ is saved, its Reuse Log quotes the line it took, cited as `1000001-widget-cache@
 --session <draft-id>` prints for it, path shortened.* For one task end to end with the call path through the code, see the
 [Anatomy of engmem](https://alejandrokolio.github.io/engmem/engmem-anatomy.html).
 
+To require a whole phrase or identifier, run `engmem search "cache_key" --exact`.
+See the [search examples](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) for role and repository filters.
+
 ## Quick start
 
 In your terminal:
