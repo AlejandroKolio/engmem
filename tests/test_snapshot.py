@@ -32,6 +32,7 @@ pytestmark = [requires_git, pytest.mark.usefixtures("hermetic_git")]
 ALPHA = "svc-alpha"
 BETA = "svc-beta"
 QUERY = "Settings"
+MATCH = "same commit as HEAD (local changes not checked)"
 
 
 def _elsewhere(checkout: Path) -> str:
@@ -108,7 +109,7 @@ def test_ac_11_1_a_matching_anchor_shows_the_anchor_and_says_only_that_the_commi
 
     line = _snapshot_line(_cli(store, capsys), "2101-alpha")
 
-    assert line == f"snapshot: {ALPHA} {head[:7]}: same commit as HEAD"
+    assert line == f"snapshot: {ALPHA} {head[:7]}: {MATCH}"
     for claim in ("verified", "valid", "true", "correct", "up to date"):
         assert claim not in line
 
@@ -119,7 +120,7 @@ def test_ac_11_1_repository_names_compare_like_a_repo_scope(tmp_path, store, mon
     monkeypatch.chdir(checkout)
 
     assert _snapshot_line(_cli(store, capsys), "2102-alpha") == (
-        f"snapshot: SVC-Alpha {head[:7]}: same commit as HEAD"
+        f"snapshot: SVC-Alpha {head[:7]}: {MATCH}"
     )
 
 
@@ -131,7 +132,7 @@ def test_ac_11_1_an_abbreviated_anchor_matches_its_full_commit(
     monkeypatch.chdir(checkout)
 
     assert _snapshot_line(_cli(store, capsys), "2103-alpha") == (
-        f"snapshot: {ALPHA} {head[:7]}: same commit as HEAD"
+        f"snapshot: {ALPHA} {head[:7]}: {MATCH}"
     )
 
 
@@ -398,7 +399,7 @@ def test_ac_11_4_only_the_anchored_repository_is_compared(tmp_path, store, monke
     monkeypatch.chdir(alpha)
 
     assert _snapshot_line(_cli(store, capsys), "2401-shared") == (
-        f"snapshot: {ALPHA} {head[:7]}: same commit as HEAD | {BETA}: unknown, no anchor recorded"
+        f"snapshot: {ALPHA} {head[:7]}: {MATCH} | {BETA}: unknown, no anchor recorded"
     )
 
 
@@ -412,7 +413,7 @@ def test_ac_11_4_a_match_in_one_checkout_does_not_cover_the_other(
     monkeypatch.chdir(alpha)
 
     assert _snapshot_line(_cli(store, capsys), "2402-shared") == (
-        f"snapshot: {ALPHA} {head_a[:7]}: same commit as HEAD | {BETA} {head_b[:7]}: unknown, "
+        f"snapshot: {ALPHA} {head_a[:7]}: {MATCH} | {BETA} {head_b[:7]}: unknown, "
         f"{_elsewhere(alpha)}"
     )
 
@@ -462,8 +463,8 @@ def test_ac_11_4_only_neighbours_share_a_part_so_the_repository_order_holds(
     monkeypatch.chdir(alpha)
 
     assert _snapshot_line(_cli(store, capsys), "2408-three") == (
-        f"snapshot: {BETA}: unknown, no anchor recorded | {ALPHA} {head[:7]}: same commit as "
-        f"HEAD | {gamma}: unknown, no anchor recorded"
+        f"snapshot: {BETA}: unknown, no anchor recorded | {ALPHA} {head[:7]}: {MATCH} "
+        f"| {gamma}: unknown, no anchor recorded"
     )
 
 
@@ -480,7 +481,7 @@ def test_a_successor_block_shows_its_own_snapshot(tmp_path, store, monkeypatch, 
     out = _cli(store, capsys)
 
     assert "### 2405-new (successor)" in out
-    assert _snapshot_line(out, "2405-new") == f"snapshot: {ALPHA} {head[:7]}: same commit as HEAD"
+    assert _snapshot_line(out, "2405-new") == f"snapshot: {ALPHA} {head[:7]}: {MATCH}"
 
 
 # the legacy single field -----------------------------------------------------------------------
@@ -494,7 +495,7 @@ def test_legacy_anchor_with_exactly_one_repository_becomes_its_anchor(
     monkeypatch.chdir(checkout)
 
     assert _snapshot_line(_cli(store, capsys), "2501-legacy") == (
-        f"snapshot: {ALPHA} {head[:7]}: same commit as HEAD"
+        f"snapshot: {ALPHA} {head[:7]}: {MATCH}"
     )
 
 
@@ -546,7 +547,7 @@ def test_the_per_repository_field_wins_over_the_legacy_one(tmp_path, store, monk
     monkeypatch.chdir(checkout)
 
     assert _snapshot_line(_cli(store, capsys), "2503-both") == (
-        f"snapshot: {ALPHA} {head[:7]}: same commit as HEAD"
+        f"snapshot: {ALPHA} {head[:7]}: {MATCH}"
     )
 
 
@@ -590,6 +591,7 @@ def test_cli_and_mcp_show_the_same_snapshot_lines(anchored_store, capsys, role):
         l for l in mcp_out.splitlines() if l != UNATTRIBUTED_MCP_NOTE
     ]
     assert sum(line.startswith("snapshot: ") for line in cli_out.splitlines()) == 3
+    assert _snapshot_line(cli_out, "2601-alpha").endswith(MATCH)
 
 
 def test_git_runs_once_per_search_and_never_when_nothing_needs_it(
@@ -617,7 +619,7 @@ def test_each_mcp_call_reads_the_checkout_again(anchored_store):
     head = _commit(alpha)
     second = _mcp(store)
 
-    assert "2601-alpha" in first and "same commit as HEAD" in _snapshot_line(first, "2601-alpha")
+    assert "2601-alpha" in first and MATCH in _snapshot_line(first, "2601-alpha")
     assert f"HEAD is now {head[:7]}, re-check" in _snapshot_line(second, "2601-alpha")
 
 
@@ -676,7 +678,7 @@ def test_a_repository_pointed_to_by_git_dir_does_not_answer_for_the_checkout(
     monkeypatch.setenv("GIT_WORK_TREE", str(beta))
 
     assert _snapshot_line(_cli(store, capsys), "2901-alpha") == (
-        f"snapshot: {ALPHA} {head[:7]}: same commit as HEAD"
+        f"snapshot: {ALPHA} {head[:7]}: {MATCH}"
     )
 
 

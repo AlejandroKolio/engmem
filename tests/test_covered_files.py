@@ -25,6 +25,8 @@ pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not 
 ALPHA = "svc-alpha"
 BETA = "svc-beta"
 QUERY = "Settings"
+MATCH = "same commit as HEAD (local changes not checked)"
+UNCHANGED = "covered files unchanged (local changes not checked)"
 
 
 @pytest.fixture(autouse=True)
@@ -159,7 +161,7 @@ def test_ac_12_1_a_change_elsewhere_is_no_signal(store, moved, capsys, covers):
 
     line = _line(_cli(store, capsys), "1201-alpha")
 
-    assert line == f"{_moved(anchor, head)}, covered files unchanged"
+    assert line == f"{_moved(anchor, head)}, {UNCHANGED}"
     for claim in ("re-check", "verified", "valid", "true", "correct", "up to date"):
         assert claim not in line
 
@@ -180,7 +182,7 @@ def test_ac_12_1_an_abbreviated_anchor_is_checked_like_a_full_one(store, moved, 
     _add(store, "1203-alpha", anchor[:10], "[src/a.py]")
 
     assert _line(_cli(store, capsys), "1203-alpha") == (
-        f"{_moved(anchor, head)}, covered files unchanged"
+        f"{_moved(anchor, head)}, {UNCHANGED}"
     )
 
 
@@ -260,9 +262,9 @@ def test_ac_12_1_a_zero_padded_directory_mode_is_the_same_directory(store, moved
     _add(store, "1211-back", padded, "[src/deep/c.py, src/deep]")
     backward = _line(_cli(store, capsys), "1211-back")
 
-    assert forward == f"{_moved(anchor, padded)}, covered files unchanged"
+    assert forward == f"{_moved(anchor, padded)}, {UNCHANGED}"
     assert backward == (
-        f"snapshot: {ALPHA} {padded[:7]}: HEAD is now {back[:7]}, covered files unchanged"
+        f"snapshot: {ALPHA} {padded[:7]}: HEAD is now {back[:7]}, {UNCHANGED}"
     )
 
 
@@ -530,7 +532,7 @@ def test_only_a_moved_checkout_of_this_repository_with_covered_files_is_diffed(
 
     assert len(git_calls) == 1
     assert _line(out, "1401-moved").endswith("covered file changed: src/a.py, re-check")
-    assert _line(out, "1402-same").endswith("same commit as HEAD")
+    assert _line(out, "1402-same").endswith(MATCH)
     assert _line(out, "1403-none") == f"{_moved(anchor, head)}, re-check"
 
     other = tmp_path / "other"
@@ -734,7 +736,7 @@ def test_ac_12_4_finding_the_record_again_does_not_clear_the_review(store, moved
 
     _add(store, "1501-alpha", head, "[src/a.py]")
     assert _line(_cli(store, capsys), "1501-alpha") == (
-        f"snapshot: {ALPHA} {head[:7]}: same commit as HEAD"
+        f"snapshot: {ALPHA} {head[:7]}: {MATCH}"
     )
 
 
@@ -746,11 +748,24 @@ def test_ac_12_4_reverting_the_file_reads_as_unchanged_only_against_the_anchor(
     _add(store, "1502-alpha", anchor, "[src/a.py]")
 
     assert _line(_cli(store, capsys), "1502-alpha") == (
-        f"{_moved(anchor, head)}, covered files unchanged"
+        f"{_moved(anchor, head)}, {UNCHANGED}"
     )
 
 
 # both channels ---------------------------------------------------------------------------------
+
+
+def test_local_edits_to_a_covered_file_are_outside_both_commit_checks(store, moved, capsys):
+    checkout, anchor, head = moved({"README.md": "readme 2\n"})
+    _add(store, "1604-same", head, "[src/a.py]")
+    _add(store, "1605-unchanged", anchor, "[src/a.py]")
+    _write(checkout, {"src/a.py": "a = 2\n"})
+
+    for out in (_cli(store, capsys), _mcp(store)):
+        assert _line(out, "1604-same") == (
+            f"snapshot: {ALPHA} {head[:7]}: {MATCH}"
+        )
+        assert _line(out, "1605-unchanged") == f"{_moved(anchor, head)}, {UNCHANGED}"
 
 
 def test_cli_and_mcp_show_the_same_covered_files_line(store, moved, capsys):
@@ -768,7 +783,7 @@ def test_cli_and_mcp_show_the_same_covered_files_line(store, moved, capsys):
     assert {_line(cli_out, d).split(", ", 1)[1] for d in ("1601-changed", "1602-unchanged",
                                                          "1603-unknown")} == {
         "covered file changed: src/a.py (deleted), re-check",
-        "covered files unchanged",
+        UNCHANGED,
         f"covered files not checked: nope.py is not in commit {anchor[:7]}, re-check",
     }
 
