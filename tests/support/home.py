@@ -35,10 +35,15 @@ PRE_CAPTURE_TRIGGER_RULE = (
     "`--session <draft-id>` only when `/engmem` created a draft for this task (research mode; "
     "without it that search is unattributed)"
 )
-TRIGGER_RULE = PRE_CAPTURE_TRIGGER_RULE + (
+PRE_EXPANSION_TRIGGER_RULE = PRE_CAPTURE_TRIGGER_RULE + (
     ". For the same engineering tasks with shell access, run `engmem capture show` at task "
     "start and milestones. Follow its mode instructions only for the same store. "
     "If the store changes or the check fails, skip capture. Never publish automatically."
+)
+TRIGGER_RULE = PRE_EXPANSION_TRIGGER_RULE + (
+    " Only if the first search succeeds with no relevant result, retry once (never for exact "
+    "searches or errors). Change only the query, using a project synonym or the notes' language. "
+    "Keep identifiers. Two searches total per lookup across CLI, MCP and `/engmem`."
 )
 ENGINEERING_TRIGGER_RULE = (
     "Before proposing a plan for engineering work in a repository (not study, writing or "

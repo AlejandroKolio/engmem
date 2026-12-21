@@ -118,3 +118,16 @@ def test_each_tool_description_keeps_the_instructions_a_client_needs(name, phras
 
 def test_every_tool_has_an_instruction_checklist():
     assert set(_INSTRUCTIONS) == {t["name"] for t in mcp_tools.tools_list()["tools"]}
+
+
+@pytest.mark.parametrize("name", [mcp_tools.TOOL_NAME, mcp_tools.ROLE_TOOL_NAME])
+def test_search_tools_share_the_two_search_budget(name):
+    tool = next(t for t in mcp_tools.tools_list()["tools"] if t["name"] == name)
+    description = tool["description"]
+    assert "If this task has a draft, pass its id as `session_id`" in description
+    assert "first search succeeds but finds nothing useful" in description
+    assert "unless exact" in description
+    assert "change only `query`" in description
+    assert "project language" in description
+    assert "keep identifiers" in description
+    assert "Two searches total" in description

@@ -7,21 +7,26 @@ from __future__ import annotations
 from engmem import cost, drafts, feedback
 from engmem.sections import CANONICAL_ROLES
 
+_SEARCH_POLICY = (
+    "If this task has a draft, pass its id as `session_id`. "
+    "Retry once unless exact, and only if the first search succeeds but finds nothing useful. "
+    "On retry, change only `query`. Use a synonym or expanded acronym in the project language and keep identifiers. "
+    "Two searches total."
+)
+
 TOOL_NAME = "engmem_search"
 TOOL_DESCRIPTION = (
-    "Search prior engmem session documents: decisions, pitfalls and context from past work. "
-    "Call it before you plan a change to a codebase or system, with its key terms as `query`. "
-    "Returns the best matches, or 'prior context: none found', and a one-line store count. "
-    "Once a draft exists, pass its id as `session_id`."
+    "Search prior work before you plan a change to a codebase or system, with key terms as `query`. "
+    "Returns matches or 'prior context: none found' and store counts. "
+    + _SEARCH_POLICY
 )
 
 ROLE_TOOL_NAME = "engmem_search_by_role"
 ROLE_TOOL_DESCRIPTION = (
-    "Return one kind of section (`role`) from each top-ranked prior session document. Use it "
-    "when the question names a kind of section, not a topic ('what did we reject and why'); "
-    "for a topic, use `engmem_search`. `query` ranks documents as in `engmem_search`; a "
-    "document without the `role` section is skipped, never replaced. Once a draft exists, pass "
-    "its id as `session_id`."
+    "Use when the question names a kind of section, not a topic (for a topic, use `engmem_search`). "
+    "Rank as in `engmem_search` and return each match's `role` section. "
+    "Missing sections are skipped, never replaced. "
+    + _SEARCH_POLICY
 )
 
 CREATE_DRAFT_TOOL_NAME = "engmem_create_draft"
@@ -95,31 +100,31 @@ RECORD_BASELINE_TOOL_DESCRIPTION = (
 
 _SESSION_ID_SCHEMA = {
     "type": "string",
-    "description": "Pass this task's draft id; without it the search is logged unattributed.",
+    "description": "Pass this task's draft id to avoid an unattributed search.",
 }
 
 _REPO_SCHEMA = {
     "type": "string",
-    "description": "Only records whose `repos` names this repository (case-insensitive).",
+    "description": "Filter by `repos` (case-insensitive).",
 }
 _REPOS_SCHEMA = {
     "type": "array",
     "items": {"type": "string"},
     "minItems": 1,
     "description": (
-        "As `repo`, for several repositories. Only when the user asks for them."
+        "As `repo` for several, only on user request."
     ),
 }
 _UNSCOPED_SCHEMA = {
     "type": "boolean",
     "description": (
-        "true: only records with no `repos`. Use no other scope argument."
+        "Only records with no `repos`. Use no other scope option."
     ),
 }
 _ALL_REPOS_SCHEMA = {
     "type": "boolean",
     "description": (
-        "true: the whole store, with each result's `repos:`. Use no other scope argument."
+        "Search the whole store and show `repos:`. Use no other scope option."
     ),
 }
 _EXACT_SCHEMA = {
@@ -147,7 +152,7 @@ def tools_list() -> dict:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Key terms of the current task.",
+                            "description": "Task keywords.",
                         },
                         "session_id": _SESSION_ID_SCHEMA,
                         "exact": _EXACT_SCHEMA,
@@ -164,7 +169,7 @@ def tools_list() -> dict:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Key terms of the current task.",
+                            "description": "Task keywords.",
                         },
                         "role": {
                             "type": "string",

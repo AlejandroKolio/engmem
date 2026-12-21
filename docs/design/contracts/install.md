@@ -141,6 +141,12 @@ A file engmem cannot decode as UTF-8 stops the command with a named cause. It is
 and not rewritten from a lossy reading: install's whole job on that file is to append to a
 copy of it, and a copy engmem could not read is not one.
 
+The trigger shares one lookup budget with `/engmem` and MCP. After a successful
+ordinary search with no relevant result, the agent retries once using a project
+synonym or the language of the notes. Only the query changes. Keep identifiers,
+scope, store, role and session attribution. Exact requests and errors never trigger
+expansion. Reinstalling updates the earlier capture rule in place.
+
 The engineering trigger also directs shell-capable clients to `engmem capture show`.
 The agent interprets milestones and asks at most once per decision. The CLI
 checks the current preference again when the agent reports an event. Installation

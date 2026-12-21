@@ -138,7 +138,9 @@ engmem. No database, no daemon, no open port, no hosted service. Two dependencie
    mode it opens a draft.
 2. **Search.** Before the agent proposes a plan, it searches the store. Output is capped at 4 KB, so
    one search never costs the agent more context than that; the agent then reads only the sections
-   it needs, with `engmem read <id> --role decisions`.
+   it needs, with `engmem read <id> --role decisions`. If an ordinary search succeeds
+   without useful results, the agent can [rephrase once](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#search)
+   in the language of the notes, keeping the same filters.
 3. **Work.** The agent does the task as usual, with the earlier decisions in view.
 4. **Save.** `/engmem.save` writes the session document: decisions, rejected alternatives, what the
    next session needs, and the prior documents it used. In research mode it completes the draft and

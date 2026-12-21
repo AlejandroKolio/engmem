@@ -21,6 +21,7 @@ from support.home import (
     ENGINEERING_TRIGGER_RULE,
     LEGACY_TRIGGER_RULE,
     PRE_CAPTURE_TRIGGER_RULE,
+    PRE_EXPANSION_TRIGGER_RULE,
     SESSION_TRIGGER_RULE,
     claude_desktop_config_path,
 )
@@ -501,6 +502,7 @@ def test_a_missing_or_unreadable_mcp_entry_is_an_error(home, tmp_path, capsys, c
     ("rule", "status"),
     [
         pytest.param(PRE_CAPTURE_TRIGGER_RULE, "warning", id="before-capture"),
+        pytest.param(PRE_EXPANSION_TRIGGER_RULE, "warning", id="before-expansion"),
         pytest.param(LEGACY_TRIGGER_RULE, "warning", id="earlier-wording"),
         pytest.param(SESSION_TRIGGER_RULE, "warning", id="any-task-wording"),
         pytest.param(ENGINEERING_TRIGGER_RULE, "warning", id="draft-in-every-mode-wording"),

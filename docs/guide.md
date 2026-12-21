@@ -528,6 +528,30 @@ files remain readable in the original store.
 
 ## Search
 
+**How an agent retries.** Suppose a task asks how to avoid sending a notification
+twice. The team writes its notes in English. A search in the language of the
+request may miss the decision even when it exists. Here are the two calls an
+agent might make in daily mode, in order:
+
+```bash
+engmem search "как не отправить оповещение дважды" --repo north --role decisions
+engmem search "duplicate notification prevention" --repo north --role decisions
+```
+
+The agent makes the second call only after a successful ordinary search with
+no useful result. It can translate the concept, use a project synonym or expand
+an abbreviation. It keeps identifiers intact and changes only the query.
+Both attempts share the same store, filters, role and draft ID if present.
+The trigger, start prompt and MCP tools share a limit of two searches per lookup
+and five distinct documents to read, including related documents.
+
+A useful result, an error, an exact request or manual copy and paste ends this
+lookup. Running one CLI command yourself still makes one search. Each call
+records its own query in local telemetry. Engmem calls no translation service.
+After upgrading, rerun `engmem install` with the original options and start a
+new agent session to refresh the instructions. Restart MCP clients that cache
+tool descriptions.
+
 Direct search from the shell:
 
 ```bash
