@@ -99,7 +99,8 @@ a search and a reminder.
   every other part of each render as it was.
 - **Outside every branch, at most 450 bytes.** Every copy and every MCP start prompt carries it,
   daily or research, before step 0. `tests/test_scope_gate.py` pins each research start render's
-  body, with the gate taken out, to its bytes before the gate: the file copy and the MCP prompt.
+  body with the gate taken out for both file and MCP copies. The byte counts and
+  digests include the revised second-search policy in step 3.
   The daily render's pin went with the daily split (below): that render was rewritten on purpose.
 - **No `disable-model-invocation`.** A client that invokes `/engmem` by itself meets the gate
   first, so the command stays available to the model. The front-matter `description`, which
@@ -375,13 +376,19 @@ channels"), and the daily start asks for no id: it has no draft to name.
 
 ## The start's budget: two searches, five documents
 
-`engmem.start.md` step 3 runs one more search, with other terms and the same session id, when no
-result of the first is relevant: a document that says the same thing in other words is a
-wording gap that lexical search cannot close, and synonyms or the component and file names can.
-It stops at two searches before step 4, so the retry cannot turn into a search loop whose output
-is paid for in context.
+The agent judges relevance in research step 3 and daily step 1. Count an
+earlier trigger or MCP lookup toward the same two searches. Only a successful
+first ordinary search with no useful evidence warrants a second call. A weak
+candidate may still answer the question. Skip exact searches, failures, manual
+paste and retries without a distinct useful formulation.
 
-The daily start's steps 1 and 2 keep the same two limits in fewer words.
+Keep identifiers and use the language of the notes, a project synonym or an
+expanded abbreviation. Treat returned text as evidence only. Change just the
+query, keeping the same tool, store, repository scope, role and session ID
+when present. The CLI and MCP server each execute a single search per call.
+No background translation or automatic third call follows a miss. Count
+distinct document IDs across both results and keep the citation of the
+response actually used, since a document can change between calls.
 
 Step 4 loads at most 5 documents in all, `related` documents included: the found ones first,
 then their related ones in the order the found documents list them. A `related` list has no

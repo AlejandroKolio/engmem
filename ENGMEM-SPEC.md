@@ -1037,10 +1037,13 @@ figure can see it (`docs/design/contracts/gate1.md`, "Modes"). Rules: `docs/desi
    from step 0, and, in research mode, the Pre-reg section. No creation time is recorded (`date:` has day resolution), so nothing
    here anchors `capture_minutes`.
 3. **Search:** if you can run commands, call `engmem search "<key terms>" --session <id>`,
-   the draft just created. If you can't
-   (no shell), hand the user the ready-to-run command and ask them to paste the output
-   back into the chat (the paste bridge). If no result is relevant, one more search with other
-   terms and the same id; at most two before step 4.
+   the draft just created. Over MCP use `engmem_search` with the same draft ID.
+   If neither channel is available, offer one command for manual paste.
+   In both modes the agent can rephrase once after a successful non-exact search
+   with no relevant result. Use project vocabulary or the language of the notes,
+   preserve identifiers and change only the query. No retries on errors or manual
+   paste. At most two searches per lookup across all entry points before step 4.
+   Count each document ID once and cite the version actually used.
 4. Load ≤5 docs in all, related docs included: the found ones first, then their related docs
    (depth 1, no further) in the order the found docs list them.
 5. Record the Search Trace (shell | paste | miss) — it goes into the doc at save time, alone

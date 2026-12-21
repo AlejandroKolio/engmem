@@ -100,6 +100,14 @@ and the longer reasons stay in this contract. The schema part (names, types, `re
 `minItems`) is compared with `tests/fixtures/mcp-tool-schemas.json`, because clients and saved
 prompts call these names.
 
+Both search descriptions share the same two-search budget as the installed
+trigger and start templates. The agent may rephrase once in the project's
+language when the first ordinary search succeeds without a useful result.
+Keep identifiers, the tool, store, scope, role and session attribution fixed.
+Only the query changes. Skip expansion on errors and exact searches. The
+agent judges relevance and makes the extra call. The server runs one search
+per call and does not send terms to a translation service.
+
 The write tools keep their refusal rules and the Reuse Log shape, although the save templates
 state them too. A prompt is optional for a client, so a model can call a tool with no template
 in its context. Without the rules in the description, that model learns them only from a

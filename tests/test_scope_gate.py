@@ -17,9 +17,9 @@ START = "engmem.start.md"
 SKIP_LINE = "`engmem: skipped — not an engineering task`"
 GATE_HEADING = "## Scope\n"
 GATE_MAX_BYTES = 450
-RENDERS_BEFORE_THE_GATE = {
-    "files-research": ({"mcp": False, "mode": Mode.RESEARCH}, 12333, "df2712fc405dd281"),
-    "mcp-research": ({"mcp": True, "mode": Mode.RESEARCH}, 12127, "31560930080ce0f2"),
+RESEARCH_WITHOUT_GATE = {
+    "files-research": ({"mcp": False, "mode": Mode.RESEARCH}, 12891, "b4a77e3a3c0dc52d"),
+    "mcp-research": ({"mcp": True, "mode": Mode.RESEARCH}, 12685, "76e9941d76149445"),
 }
 
 
@@ -66,9 +66,9 @@ def test_the_gate_stays_short():
     assert len(_gate(_source()).replace("\r\n", "\n").encode("utf-8")) <= GATE_MAX_BYTES
 
 
-@pytest.mark.parametrize("target", sorted(RENDERS_BEFORE_THE_GATE))
-def test_every_start_render_is_its_render_before_the_gate_plus_the_gate(target):
-    kwargs, size, digest = RENDERS_BEFORE_THE_GATE[target]
+@pytest.mark.parametrize("target", sorted(RESEARCH_WITHOUT_GATE))
+def test_research_start_without_the_gate_matches_the_pinned_body(target):
+    kwargs, size, digest = RESEARCH_WITHOUT_GATE[target]
     body = _body(render(_source(), **kwargs))
 
     without = body.replace(_gate(body), "", 1).replace("\r\n", "\n").encode("utf-8")
