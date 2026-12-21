@@ -110,6 +110,16 @@ templates run `engmem` in a shell, `executables.on_path("engmem")` finds the com
 `engmem --version` runs it. A missing command is an error. A different version is a warning:
 two installs, and the shell runs the other one.
 
+Doctor sets `_ENGMEM_DOCTOR_PROBE=1` only in its bounded version subprocesses.
+The response adds a short SHA-256 fingerprint of the top-level Python modules
+and Markdown templates, including handoff templates. Relative names and
+CRLF-normalized bytes make the comparison independent of installation path
+and checkout line endings. This identifies differences in package contents
+for diagnostics. It does not authenticate a build or compare dependencies.
+At the same version, a difference is a warning. A missing or malformed
+fingerprint, including a version-only reply from an older release, leaves
+the build unverified. Ordinary `--version` output stays unchanged.
+
 For an MCP entry, the recorded command is checked step by step. A bare name is looked up on this
 shell's PATH. It is `unverified` when found, because the client launches it with its own PATH,
 and an error when not found. A relative path with a directory in it depends on the directory the
@@ -171,7 +181,11 @@ the file, this version, the client, the install command, and the new session the
 to load the result. Level 0 is incompatible for a recorded reason: its save step supersedes
 without the version US-25 requires, and before 0.1.3 its drafts lacked `mode`. A higher level is
 an `error` too, because this runtime cannot vouch for steps from a newer engmem. A stamp of the
-current level from an older version is `ok` with a note, since nothing in it fails.
+current level from an older version is `ok` with a note if its wording still matches.
+After checking edits, pending files and mode, compare each managed body to the
+current rendering for the installed path and agent. Different wording is a
+warning even for the same version. Project copies must include both modes.
+A home copy without a mode token can still carry both modes.
 
 A home copy whose stamp names a mode other than the saved one is a `warning` that names both
 modes and the install command (`contracts/install.md`, "A home copy carries the saved mode"). The
@@ -224,8 +238,8 @@ it is assuming so. The rules for the newest row:
 
 It is never an error. An old row proves only that an old server ran at that time, not that one
 runs now: a client restarted since has made no call yet. The rows do not say which client made
-them, so with several MCP clients on one store an `ok` says a current server is running, not
-whose; the line says so. Doctor reads only these two logs' rows, never a document. A line it
+them. An `ok` confirms only the logged version at that time. The client and build remain
+unknown. Doctor reads only these two logs' rows, never a document. A line it
 cannot parse, a log it cannot read, and a row whose `ts` is not a timestamp with a zone, as the
 writers format it, are skipped: a string that merely sorts last must not become the newest row
 forever. Anyone who can write the store can write these rows, so the time and version doctor

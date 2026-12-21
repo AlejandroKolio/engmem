@@ -705,3 +705,52 @@ def test_an_edited_new_file_outlives_a_template_that_is_engmems_again(
 
     assert _install("claude", store, capsys) == 0
     assert "MY CARRIED EDIT" in pending.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("agent,relative,subject", [
+    ("claude", ".claude/commands/engmem.md", "template"),
+    ("codex", ".agents/skills/engmem/SKILL.md", "skill"),
+    ("copilot-cli", ".copilot/skills/engmem/SKILL.md", "skill"),
+])
+def test_same_version_stale_managed_instructions_warn_until_reinstalled(
+    home, tmp_path, shell_path, capsys, agent, relative, subject
+):
+    store = tmp_path / "notes"
+    assert _install(agent, store, capsys) == 0
+    start = home / relative
+    original = start.read_bytes()
+    stamp, body = read_stamp(original.decode("utf-8").replace("\r\n", "\n"))
+    previous = body + "\nEarlier search policy.\n"
+    assert previous != body
+    line = stamp_line("engmem.start.md", stamp.version, previous, stamp.mode)
+    stale = _insert_stamp(previous, line).encode("utf-8")
+    start.write_bytes(stale)
+
+    code, lines = _doctor(capsys, "--agent", agent)
+
+    [warning] = _with(lines, "warning", subject)
+    assert code == 0 and str(start) in warning
+    assert "wording" in warning and f"install --agent {agent}" in warning
+    assert "edited" not in warning and "new " in warning
+    assert start.read_bytes() == stale
+    assert _install(agent, store, capsys) == 0
+    assert start.read_bytes() == original
+    assert not _with(_doctor(capsys, "--agent", agent)[1], "warning", subject)
+
+
+def test_project_copy_needs_both_modes_even_if_the_home_copy_is_valid(
+    home, tmp_path, shell_path, capsys
+):
+    store = tmp_path / "notes"
+    assert _install("claude", store, capsys) == 0
+    assert main(["install", "--local"]) == 0
+    local = _claude_start(Path.cwd())
+    shutil.copyfile(_claude_start(home), local)
+
+    code, lines = _doctor(capsys, "--local")
+
+    [warning] = _with(lines, "warning", "template")
+    assert code == 0 and str(local) in warning
+    assert "install --agent claude --local" in warning
+    assert main(["install", "--local"]) == 0
+    assert not _with(_doctor(capsys, "--local")[1], "warning", "template")

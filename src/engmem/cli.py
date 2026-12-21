@@ -7,7 +7,7 @@ import sys
 from collections.abc import Container
 from typing import NoReturn
 
-from engmem import __version__, capture, feedback
+from engmem import capture, feedback
 from engmem.checkpoints import cmd_checkpoint
 from engmem.commands import (
     cmd_backfill,
@@ -31,7 +31,7 @@ from engmem.commands import (
     cmd_supersede,
     cmd_telemetry,
 )
-from engmem.doctor import cmd_doctor
+from engmem.doctor import cmd_doctor, version_text
 from engmem.integrity import cmd_history
 from engmem.install import cmd_install, cmd_uninstall, VALID_AGENTS
 from engmem.runtime import StoreSettingError, fail, force_utf8_streams
@@ -114,7 +114,7 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     # argparse's own action, unusually, is the right one here: it prints to stdout and
     # exits 0, so asking the version is an answer rather than a usage error.
     parser.add_argument(
-        "--version", action="version", version=f"engmem {__version__}"
+        "--version", action="version", version=version_text()
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 

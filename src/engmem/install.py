@@ -354,11 +354,19 @@ _SKILL_BODY_REWRITES = {
 }
 
 
+def _template_body(agent: str, source_name: str, mode: Mode | None) -> str:
+    content = _file_copy(source_name, mode)
+    if agent not in _SKILL_AGENTS:
+        return content
+    return _to_skill_front_matter(
+        _SKILL_BODY_REWRITES[agent](content), _SKILL_AGENTS[agent][source_name]
+    )
+
+
 def _install_skill_templates(skills_root: Path, agent: str, mode: Mode | None) -> list[Conflict]:
     conflicts = []
     for source_name, skill_name in _SKILL_AGENTS[agent].items():
-        content = _SKILL_BODY_REWRITES[agent](_file_copy(source_name, mode))
-        content = _to_skill_front_matter(content, skill_name)
+        content = _template_body(agent, source_name, mode)
         skill_dir = skills_root / skill_name
         ensure_directory(skill_dir, "skill directory")
         pending = _place_template(skill_dir / "SKILL.md", content, source_name, mode)
@@ -594,15 +602,14 @@ def _agent_targets(args: argparse.Namespace) -> tuple[list[Path], Path | None]:
     return [dest_dir / name for name in install_map.values()], instructions
 
 
-def _template_paths_for_agent(agent: str, local: bool) -> list[Path]:
-    """`_agent_targets` keyed on an explicit agent name, for checking another agent's files."""
-    dest_dir = _agent_command_dir(agent, local)
-    if dest_dir is None:
-        return []
+def _template_paths_for_agent(agent: str, local: bool) -> dict[Path, str]:
+    """Installed path to bundled source, independent of the installed file's stamp."""
+    dest = _agent_command_dir(agent, local)
+    if dest is None:
+        return {}
     if agent in _SKILL_AGENTS:
-        return [dest_dir / name / "SKILL.md" for name in _SKILL_AGENTS[agent].values()]
-    install_map = _AGENT_TEMPLATE_MAPS.get(agent, {})
-    return [dest_dir / name for name in install_map.values()]
+        return {dest / name / "SKILL.md": src for src, name in _SKILL_AGENTS[agent].items()}
+    return {dest / name: src for src, name in _AGENT_TEMPLATE_MAPS[agent].items()}
 
 
 def agents_installed_for_another_mode(mode: Mode) -> list[str]:

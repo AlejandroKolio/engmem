@@ -1068,3 +1068,78 @@ def test_explicit_store_diagnostic_respects_the_workspace_fallback(home, tmp_pat
     capsys.readouterr()
     _, lines = _doctor(capsys, "--agent", "chatgpt", "--store", str(work))
     assert not _with(lines, "warning", "store")
+
+
+@pytest.mark.parametrize("suffix,status", [
+    ("", "unverified"),
+    (" build=broken", "unverified"),
+    (" build=0000000000000000", "warning"),
+])
+def test_same_version_alone_does_not_confirm_the_mcp_build(home, tmp_path, capsys, suffix, status):
+    store = tmp_path / "notes"
+    _install("claude-desktop", store, capsys)
+    answer = f"engmem {__version__}{suffix}"
+    command = _fake_executable(tmp_path / "py" / "python", f"echo '{answer}'", f"echo {answer}")
+    _desktop_entry(home, str(command), store)
+
+    code, lines = _doctor(capsys, "--agent", "claude-desktop")
+
+    [line] = _with(lines, status, "mcp command")
+    assert code == 0 and "build" in line and "install --agent claude-desktop" in line
+    if status == "warning":
+        assert "different build" in line
+
+
+def test_same_version_different_shell_build(home, tmp_path, capsys, monkeypatch):
+    _install("claude", tmp_path / "notes", capsys)
+    answer = f"engmem {__version__} build=0000000000000000"
+    command = _fake_executable(tmp_path / "bin" / "engmem", f"echo '{answer}'", f"echo {answer}")
+    monkeypatch.setenv("PATH", str(command.parent))
+
+    code, lines = _doctor(capsys)
+
+    [line] = _with(lines, "warning", "engmem command")
+    assert "different build" in line and "PATH" in line and code == 0
+
+
+def test_build_id_tracks_source_and_templates_only(tmp_path):
+    from engmem.doctor import _build_id
+
+    root = tmp_path / "engmem"
+    templates = root / "templates"
+    (templates / "handoff").mkdir(parents=True)
+    source = root / "cli.py"
+    source.write_bytes(b"pass\n")
+    first = _build_id(root)
+    assert first
+    source.write_bytes(b"pass\r\n")
+    (root / "cli.pyc").write_bytes(b"cached")
+    assert _build_id(root) == first
+    source.write_bytes(b"pass\npass\n")
+    second = _build_id(root)
+    assert second != first
+    (templates / "handoff" / "resume.md").write_bytes(b"Updated")
+    assert _build_id(root) != second
+    assert _build_id(tmp_path / "missing") is None
+
+
+def test_unreadable_local_build_leaves_command_unverified(
+    home, tmp_path, shell_path, monkeypatch, capsys
+):
+    _install("claude", tmp_path / "notes", capsys)
+    monkeypatch.setattr("engmem.doctor._build_id", lambda: None)
+    code, lines = _doctor(capsys)
+    [line] = _with(lines, "unverified", "engmem command")
+    assert code == 0 and "build identity is unavailable" in line
+
+
+@requires_symlinks
+def test_build_comparison_stops_at_linked_module(tmp_path):
+    from engmem.doctor import _build_id
+
+    root = tmp_path / "engmem"
+    (root / "templates" / "handoff").mkdir(parents=True)
+    target = tmp_path / "elsewhere"
+    target.write_bytes(b"pass")
+    (root / "linked.py").symlink_to(target)
+    assert _build_id(root) is None
