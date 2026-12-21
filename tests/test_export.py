@@ -491,6 +491,7 @@ def test_what_verifies_the_decision_stays(store, out_dir, capsys):
             "navigation_miss", "names other documents", id="navigation_miss",
         ),
         pytest.param(f"supersedes: {NEIGHBOUR}\n", "supersedes", "names other documents", id="supersedes"),
+        pytest.param("aliases: [DDP]\n", "aliases", "not on the export list", id="aliases"),
         pytest.param("capture_minutes: 12\n", "capture_minutes", "not on the export list", id="capture"),
         pytest.param("mode: research\n", "mode", "not on the export list", id="mode"),
         pytest.param("context_bytes: 900\n", "context_bytes", "not on the export list", id="unknown"),

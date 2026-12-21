@@ -204,6 +204,10 @@ not zero". `render_result` is the pure half — the text `context_bytes` measure
 `compose` writes telemetry. `tools/baseline_cost.py` measures through it, so a calibration run
 reports exactly what telemetry records and adds no row to the store it measures.
 
+Role selection preserves the document ranking's ambiguity flag. A role hit
+shows `[ambiguous]` after its role label even if another matching document
+lacks that role. The abbreviation can still mean more than one thing in scope.
+
 ## Weak candidates are marked, never dropped (US-14)
 
 `scoring` decides which hits are weak candidates (`contracts/scoring.md`, "Weak candidates")

@@ -1134,6 +1134,15 @@ Field weights: id = 5, entities = 3, title = 2, tags = 1. Ties broken by recency
 first. Active hits sharing a title, entities and linked repositories show as one block, the
 newest (`contracts/output.md`, "The newest of near-duplicates").
 
+**Document aliases.** Ordinary CLI and MCP searches also accept an optional
+`aliases` list of strings in a document's front matter. Match a whole alias in
+the query using exact identifier boundaries. Take the greater of the spine score
+above and the best alias score (title weight times the fraction of distinct
+original query words covered), then add the usual body score. A full query
+matching an alias is reliable. A single-token alias shared by multiple active
+records in scope is ambiguous. See `docs/design/contracts/scoring.md` for details.
+Exact search ignores aliases. Export omits the field.
+
 **Weak candidates** *(US-14)*: a hit that matched fewer than two distinct query words (all of
 a one-word query; a word of three characters or fewer counts only as an identifier) and no
 identifier is a weak candidate and ranks after every reliable find

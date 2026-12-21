@@ -560,6 +560,32 @@ vary. Other matches can still appear. A word repeated across sections of just on
 remains searchable, even if `--repo` narrows the search to that note. Words that are
 common across several documents can still be filtered out on their own.
 
+If your team calls duplicate delivery protection “DDP”, you can find an English
+note on that subject by its abbreviation or a Russian phrase. Add this optional
+list to the note's YAML front matter alongside `title` and `entities`.
+
+```yaml
+aliases:
+  - "защита от повторной обработки"
+  - "DDP"
+```
+
+```bash
+engmem search "защита от повторной обработки"
+engmem search "DDP"
+```
+
+Both MCP search tools also use aliases. The full alias must occur in the query.
+For example, `DDP retries` contains the alias but `DDP_retries` does not. Case
+and whitespace can vary. Aliases apply only to the note that declares them.
+If several active notes in scope share an abbreviation, check the ambiguous
+matches before choosing a source.
+
+Use strings. Quote names such as `"on"`, `"no"` and `"007"` so YAML preserves
+them as text. Invalid entries produce a warning and are skipped. The rest of
+the note stays searchable. Exact search ignores aliases and `engmem export`
+omits the field from the exported document.
+
 To require the whole phrase or identifier, add `--exact`. Shell quotes alone
 keep the words in one argument and still allow partial matches.
 

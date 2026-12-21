@@ -8,6 +8,27 @@ bodies (`ENGMEM-SPEC.md` §9, "Built after all") and the shape of the ambiguity 
 `search`, `search_with_role_sections` and `role_coverage` deliberately share one built section
 index, so they stay together in `scoring.py` (ENGMEM-SPEC "Large modules").
 
+## Document aliases
+
+An optional YAML `aliases` list supplies alternate names for one record. Skip
+malformed entries with a warning and keep the record searchable. No alias
+changes the query used to score another document. Exact mode bypasses aliases.
+
+In ordinary search, normalize the query and each alias with NFKC, case folding
+and whitespace collapse. Require the complete alias within the query, keeping
+punctuation and treating underscores as part of identifiers. Never match a
+fragment of a multiword alias. Count distinct original query words covered by
+the best matching alias, before CamelCase expansion. Divide by the total number
+of distinct original query words and multiply by the title weight (2). Take
+the larger of this value and the ordinary spine score before adding the usual
+body score. Repeated aliases cannot accumulate points.
+
+The matching words contribute to coverage. A query matching an entire alias is
+reliable even for a short abbreviation. Mark a shared single-token alias as
+ambiguous when the query equals that alias on two or more active documents
+in scope. Keep the matching documents. Ordinary entity abbreviation clustering
+still applies to entity matches.
+
 ## Exact phrase and identifier search
 
 The opt-in exact mode compares the complete query with each value separately.

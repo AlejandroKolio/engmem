@@ -55,6 +55,7 @@ missing fields.
 | `tags`, `entities` | kept | the record's own vocabulary |
 | `repos`, `verified_at`, `verified_at_commit`, `covers_files`, `branch`, `pr` | kept | where to check the decision: repository names, commits and repository paths |
 | `author`, `backfilled` | kept | who wrote it, and whether it was written after the fact |
+| `aliases` | cut | alternate search terms can contain private team vocabulary |
 | `related`, `superseded_by`, `supersedes`, `navigation_miss` | cut | they name other documents in the store; `navigation_miss` also holds private search words |
 | `mode`, `baseline_unavailable`, `capture_minutes`, cost fields and any other | cut | the owner's own measurement and anything engmem does not know; an unknown field fails closed |
 

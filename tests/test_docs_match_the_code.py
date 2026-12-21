@@ -1251,3 +1251,16 @@ def test_exact_search_guide_and_protocol_describe_the_same_opt_in():
     assert '"exact": true' in guide
     contract = _flat((ROOT / "docs/design/contracts/mcp-server.md").read_text(encoding="utf-8"))
     assert "optional boolean `exact`" in contract
+
+
+def test_search_alias_example_keeps_yaml_strings():
+    import yaml
+
+    guide = (ROOT / "docs" / "guide.md").read_text(encoding="utf-8")
+    block = re.search(r"```yaml\n(aliases:\n.*?)\n```", guide, re.DOTALL)
+    assert block
+    aliases = yaml.safe_load(block.group(1))["aliases"]
+    assert all(isinstance(alias, str) for alias in aliases)
+    for alias in ("защита от повторной обработки", "DDP"):
+        assert alias in aliases
+        assert f'engmem search "{alias}"' in guide
