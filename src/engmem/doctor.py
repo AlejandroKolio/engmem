@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 import enum
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,7 +24,9 @@ from engmem.install import (
     LEGACY_TRIGGER_RULES,
     pending_path,
     _reject_local_home_scoped,
+    _repo_scoped,
     _SKILL_AGENTS,
+    _template_body,
     _template_paths_for_agent,
     TRIGGER_MARKER,
     TRIGGER_RULE,
@@ -56,7 +60,7 @@ from engmem.runtime import (
 )
 from engmem.settings import Mode
 from engmem.staging import discard, read_document, stage
-from engmem.template_stamps import read_stamp, workflow_for, written_by_engmem
+from engmem.template_stamps import digest, read_stamp, workflow_for, written_by_engmem
 
 _PROBE_SECONDS = 15.0
 _PROBE_OUTPUT_BYTES = 64 * 1024
@@ -256,6 +260,31 @@ def _write_probe(sessions: Path) -> Finding:
     return Finding(Status.OK, "sessions write", f"{sessions} — a probe file was created and removed")
 
 
+def _build_id(root: Path = Path(__file__).parent) -> str | None:
+    result = hashlib.sha256()
+    try:
+        for folder, suffix in ((".", ".py"), ("templates", ".md"), ("templates/handoff", ".md")):
+            directory = root / folder
+            depth = len(directory.relative_to(root).parts) + 1
+            for name in sorted(confined.list_names(directory, depth)):
+                if not name.endswith(suffix):
+                    continue
+                data = confined.read_bytes(directory / name, depth + 1)
+                result.update(os.fsencode(f"{folder}/{name}\0"))
+                result.update(hashlib.sha256(data.replace(b"\r\n", b"\n")).digest())
+    except OSError:
+        return None
+    return result.hexdigest()[:16]
+
+
+def version_text() -> str:
+    text = f"engmem {__version__}"
+    if os.environ.get("_ENGMEM_DOCTOR_PROBE") == "1":
+        if build := _build_id():
+            return f"{text} build={build}"
+    return text
+
+
 def _version_probe(subject: str, argv: list[str], fix: str) -> Finding:
     """Runs `argv`, which must print `engmem <version>`, bounded by `_PROBE_SECONDS`."""
     shown = " ".join(argv)
@@ -272,14 +301,27 @@ def _version_probe(subject: str, argv: list[str], fix: str) -> Finding:
     if returncode != 0 or not printed.startswith("engmem "):
         said = (stderr.strip().splitlines() or [printed or "no output"])[-1]
         return Finding(Status.ERROR, subject, f"`{shown}` exited {returncode}: {said} — {fix}")
-    version = printed.removeprefix("engmem ")
+    version, _, build = printed.removeprefix("engmem ").partition(" ")
     if version != __version__:
         return Finding(
             Status.WARNING, subject,
             f"{argv[0]} runs engmem {version}, this command runs {__version__} — two installs; "
             f"{fix}",
         )
-    return Finding(Status.OK, subject, f"{argv[0]} runs engmem {version}")
+    local = _build_id()
+    if not local or not re.fullmatch(r"build=[0-9a-f]{16}", build):
+        return Finding(
+            Status.UNVERIFIED, subject,
+            f"{argv[0]} runs engmem {version}, but build identity is unavailable — "
+            f"check both installations, then {fix}",
+        )
+    if build != f"build={local}":
+        return Finding(
+            Status.WARNING, subject,
+            f"{argv[0]} runs a different build of engmem {version} "
+            f"({build}, this command build={local}) — {fix}",
+        )
+    return Finding(Status.OK, subject, f"{argv[0]} runs engmem {version} ({build})")
 
 
 def _run_bounded(argv: list[str]) -> tuple[int, str, str]:
@@ -291,7 +333,10 @@ def _run_bounded(argv: list[str]) -> tuple[int, str, str]:
         completed = subprocess.run(
             argv, stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=_PROBE_SECONDS,
             cwd=os.path.abspath(os.sep),
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONSAFEPATH": "1"},
+            env={
+                **os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONSAFEPATH": "1",
+                "_ENGMEM_DOCTOR_PROBE": "1", "COLUMNS": "120",
+            },
         )
         out.seek(0)
         err.seek(0)
@@ -319,17 +364,18 @@ def _shell_engmem_finding(agent: str, local: bool) -> Finding:
 
 def _template_findings(agent: str, local: bool) -> list[Finding]:
     subject = "skill" if agent in _SKILL_AGENTS else "template"
-    install = _install_command(agent, local)
     mode = copy_mode(agent, local)
     return [
-        _template_finding(subject, path, install, _CLIENT_NAMES.get(agent, agent), mode)
-        for path in _template_paths_for_agent(agent, local)
+        _template_finding(subject, path, local, agent, source, mode)
+        for path, source in _template_paths_for_agent(agent, local).items()
     ]
 
 
 def _template_finding(
-    subject: str, path: Path, install: str, client: str, mode: Mode | None
+    subject: str, path: Path, local: bool, agent: str, source: str, mode: Mode | None
 ) -> Finding:
+    client = _CLIENT_NAMES[agent]
+    install = _install_command(agent, local)
     try:
         text, _bom = read_document(path)
     except FileNotFoundError as exc:
@@ -390,11 +436,23 @@ def _template_finding(
             f"{path} was installed for {stamp.mode} mode, and the saved mode is {mode}, so "
             f"{client} runs the {stamp.mode} steps — run `{install}`, {restart}",
         )
+    try:
+        if mode is None and stamp.mode and not _repo_scoped(agent, local):
+            mode = Mode(stamp.mode)
+        current = digest(body) == digest(_template_body(agent, source, mode))
+        if not current and stamp.mode is None and mode is not None:
+            current = digest(body) == digest(_template_body(agent, source, None))
+    except (OSError, ValueError) as exc:
+        return Finding(Status.UNVERIFIED, subject, f"{path} cannot compare wording ({_escape_controls(exc)})")
+    if not current or stamp.name != source.removesuffix(".md"):
+        return Finding(
+            Status.WARNING, subject,
+            f"{path} differs from the current wording for {client} — run `{install}`, {restart}",
+        )
     if stamp.version != __version__:
         return Finding(
             Status.OK, subject,
-            f"{path} (installed by engmem {stamp.version}, compatible with {__version__}; "
-            f"`{install}` brings its newer wording)",
+            f"{path} (installed by engmem {stamp.version}, compatible with {__version__})",
         )
     return Finding(Status.OK, subject, f"{path} (v{__version__})")
 
@@ -479,7 +537,7 @@ def _mcp_runtime_finding(agent: str, store: Path, where: str) -> Finding:
     return Finding(
         Status.OK, "mcp runtime",
         f"the newest MCP call in {where}, at {ts}, came from engmem {version} (the log does not "
-        f"say which client made it)",
+        f"say which client made it or identify the build). Restart {client} after updates",
     )
 
 

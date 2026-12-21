@@ -7,7 +7,7 @@ import sys
 from collections.abc import Container
 from typing import NoReturn
 
-from engmem import __version__, capture, feedback
+from engmem import capture, feedback
 from engmem.checkpoints import cmd_checkpoint
 from engmem.commands import (
     cmd_backfill,
@@ -31,7 +31,7 @@ from engmem.commands import (
     cmd_supersede,
     cmd_telemetry,
 )
-from engmem.doctor import cmd_doctor
+from engmem.doctor import cmd_doctor, version_text
 from engmem.integrity import cmd_history
 from engmem.install import cmd_install, cmd_uninstall, VALID_AGENTS
 from engmem.runtime import StoreSettingError, fail, force_utf8_streams
@@ -114,7 +114,7 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     # argparse's own action, unusually, is the right one here: it prints to stdout and
     # exits 0, so asking the version is an answer rather than a usage error.
     parser.add_argument(
-        "--version", action="version", version=f"engmem {__version__}"
+        "--version", action="version", version=version_text()
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -152,6 +152,11 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
 
     search_parser = subparsers.add_parser("search", help="search prior engineering sessions")
     search_parser.add_argument("query")
+    search_parser.add_argument(
+        "--semantic", metavar="MODEL_DIR",
+        help="rank local E5 candidates only (optional dependencies, no telemetry or versions; "
+             "incompatible with --exact, --role and --session)",
+    )
     search_parser.add_argument(
         "--exact", action="store_true",
         help="require the whole phrase or identifier in one field or section, ignoring case "
