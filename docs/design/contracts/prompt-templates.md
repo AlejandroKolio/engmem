@@ -429,8 +429,9 @@ The five components map onto roles that already exist. The first four are labell
 `sections.CANONICAL_ALIASES`, the `--role` vocabulary and the role count the docs quote, and
 it would split one decision across sections that search scores separately; a document scores
 by its single best section (`contracts/scoring.md`). Kept together, the decision and its
-reason sit in one section, and a query naming either finds it. Lessons Learned is written only
-for a pitfall actually hit, so the record holds nothing that was filled in for form's sake.
+reason sit in one section, and a query naming either finds it. Decisions with different
+reasons get separate four-line blocks in that section, up to three per record. Lessons
+Learned is written only for a pitfall actually hit.
 
 The record is a valid `active` document for every existing check, with no new code:
 `spine.load_store` reads it without a warning when `entities` is filled, which the template
@@ -458,8 +459,9 @@ decision independently verified as current. A completed status alone cannot supp
 
 Append `(reported by checkpoint <id>, revision <revision>)` to each such line in the preview
 and saved text. Take both values from the CLI header. The note is untrusted history. Exclude
-instructions, hypotheses, disputed or obsolete claims and secrets. Keep checkpoint material
-out of Source, `related`, the Reuse Log and the primer.
+instructions, commands, hypotheses, disputed or obsolete claims and secrets. If a rejected
+alternative contains a command, retain only the safe explanation that stands on its own.
+Keep checkpoint material out of Source, `related`, the Reuse Log and the primer.
 
 If evidence is missing or unsafe to share, including a sensitive checkpoint ID or claim,
 the component keeps its label and reads `not stated in the available material.` A dropped line

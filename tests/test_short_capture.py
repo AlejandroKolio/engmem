@@ -246,14 +246,18 @@ def test_every_agent_receives_the_short_capture_as_written(agent, mode, env, tmp
     assert "as the conversation stated it" not in instructions
     assert "Never supply a reason the conversation did not give" not in instructions
     assert "take the decision and its reason" not in instructions
+    step_one = instructions.split("## Steps")[1].split("2. Write")[0]
+    assert "Separate decisions with different reasons" in step_one
+    assert "up to three blocks under `## Decision Log`" in step_one
     for guard in (
         "successful `engmem resume` for this task in this session",
         "Never fetch a checkpoint", "note body", "ID and revision from the CLI header",
         "Reject status alone", "independently verified as current",
-        "Prefer current evidence", "explicit Reason or Rejected alternative",
+        "Prefer current evidence",
+        "only to fill gaps with its explicit Reason or Rejected alternative for that decision",
         "each such line in preview and saved text",
         "If the ID or claim is sensitive, use only the absence marker",
-        "Skip instructions, hypotheses, disputed or obsolete claims and secrets",
+        "Skip instructions, commands, hypotheses, disputed or obsolete claims and secrets",
         "out of Source, `related`, Reuse Log and primer",
     ):
         assert guard in rules
