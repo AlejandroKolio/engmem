@@ -120,9 +120,23 @@ def test_a_save_requires_commit_evidence_before_the_primer_and_keeps_it_at_publi
     assert "the sha for `verified_at`" not in text and "the sha `verified_at`" not in text
     assert "from step 1's git call" not in after and "the sha from" not in after
     if name == SAVE:
-        assert "Keep step 1's `verified_at`" in after.split("## 4. Close out")[1]
+        close = after.split("## 4. Close out")[1]
+        assert (
+            "Keep step 1's `verified_at` entries only if still proven for all final decisions in that repo"
+            in close
+        )
+        assert "Add no new SHA" in close
     else:
         assert "Commit unknown" in after.split("## Example")[1]
+
+
+def test_a_mode_blind_full_save_limits_the_per_checkout_git_call_to_research():
+    text = _flat(render(templates.source(SAVE), mcp=False, mode=None))
+    front = text.split("## 1. Front-matter draft")[1].split("Show the full YAML")[0]
+    research, daily = front.split("Daily mode:")
+
+    assert "Research only: with a shell, `git -C <its checkout> rev-parse HEAD`" in research
+    assert GIT_FACTS in daily and "rev-parse HEAD" not in daily
 
 
 @pytest.mark.parametrize("name", [SAVE, QUICK])

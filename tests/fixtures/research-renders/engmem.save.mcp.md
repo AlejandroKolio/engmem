@@ -14,7 +14,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 
 ## 1. Front-matter draft (one interactive round, not field-by-field)
 
-Draft **every** front-matter field from the diff and this conversation:
+Draft all fields from the diff and conversation:
 
 `id`, `title`, `date`, `task_date`, `status`, `superseded_by`, `backfilled`, `tags`,
 `entities`, `related`, `covers_files`, `verified_at`, `capture_minutes`, `author`,
@@ -32,7 +32,7 @@ Leave the map blank if no repo qualifies. Example for a proven commit:
 Copy `mode`, and `baseline_unavailable` when the draft has it, from the draft unchanged. Never
 add, edit or drop them, even if the user has switched mode since: they record how this session
 started. A draft without `mode` stays without one.
-With a shell, `git -C <its checkout> rev-parse HEAD` gives a candidate for each checkout.
+Research only: with a shell, `git -C <its checkout> rev-parse HEAD` gives each repo's candidate.
 
 Derive these fields; never guess them:
 
@@ -214,7 +214,8 @@ document still replaces it.
 
 ## 4. Close out
 
-Keep step 1's `verified_at` even if HEAD moved. Include step 3’s `supersedes` if confirmed.
+Keep step 1's `verified_at` entries only if still proven for all final decisions in that repo.
+Add no new SHA. For publication, include step 3’s `supersedes` if confirmed.
 
 - Set `status: active` (from `draft`).
 - Set `capture_minutes`. Just before you publish, read the UTC time again with the same command.
