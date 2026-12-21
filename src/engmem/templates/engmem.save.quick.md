@@ -4,15 +4,11 @@ description: Save a decision, reason, rejected alternative, source and context
 
 # /engmem.save.quick — save the useful core
 
-Close `/engmem` with one record, one preview and one confirmation.
+Close `/engmem` with one record.
 
 ## The five components
 
-1. **Decision** — one sentence.
-2. **Reason** — the stated rationale.
-3. **Rejected alternative** — which option lost and why.
-4. **Source** — a PR, commit, ticket, path or link to check.
-5. **Context for the next task** — 2–4 lines a cold-starting agent can act on.
+Decision, reason, rejected alternative, source and an actionable primer for the next task.
 
 <!-- engmem-branch: research -->
 The first four go in `## Decision Log`, one labelled line each. The fifth is
@@ -23,7 +19,7 @@ Pre-reg (step 5) when it has one, no other section needs filling.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
-Daily mode needs only the Decision Log and primer, plus Lessons Learned for a pitfall.
+Daily mode needs only steps 1–2 for the body.
 
 <!-- engmem-branch: end -->
 ## Rules
@@ -52,10 +48,16 @@ Daily mode needs only the Decision Log and primer, plus Lessons Learned for a pi
   nothing, and leave the draft as it is.
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
-- **No decision, no short record.** In daily mode, say so and save nothing.
+- Daily mode: if no decision, say so and save nothing.
 <!-- engmem-branch: end -->
-- **One confirmation, no questions.** No field-by-field prompting, no YAML review round, no
-  supersede question.
+- One confirmation. No field, YAML or supersede questions.
+- Clear inherited `verified_at` and omit `verified_at_commit`. For each repo, add a SHA to
+  `verified_at` only if evidence shows every recorded decision there was checked at that
+  exact commit. HEAD alone or a later clean tree is insufficient.
+  Keep verified commit A if HEAD moves to B or unrelated files change.
+  For local-only or uncertain checks, or without a shell or checkout, omit that SHA.
+  Keep `repos` and `covers_files`. For each omitted SHA, explain why in the first two primer lines.
+  Leave the map blank if no repo qualifies.
 <!-- engmem-branch: research -->
 - The record may be less *complete*, never less *valid*: it must parse cleanly, with valid
   YAML front matter and every required field present.
@@ -78,7 +80,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 
 <!-- engmem-branch: end -->
 1. From the current evidence, write up to three blocks under `## Decision Log`.
-   Separate decisions with different reasons. Apply the rules to each:
+   Separate decisions with different reasons. For each:
 
    ```
    - Decision: <one sentence>
@@ -87,8 +89,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    - Source: <PR, commit, ticket, path or link>
    ```
 
-   If a pitfall was actually hit, add it as one lesson in this shape under
-   `## Lessons Learned`; otherwise leave that section out.
+   Record a pitfall actually hit under `## Lessons Learned`; otherwise leave that section out.
 
    ```
    - Tried: <what was done, one sentence ending with a full stop>
@@ -99,19 +100,18 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 
    Nothing precedes the first bullet in the section: search shows its first sentence. `Tried:`
    is always filled.
-2. Write `## Future LLM Context (cold-start primer)`: 2–4 lines. The first two are the
-   search preview: short, about 240 characters together, and readable on their own.
+2. Write `## Future LLM Context (cold-start primer)` in 2–4 lines. The first two form a
+   standalone search preview of about 240 characters.
 <!-- engmem-branch: daily -->
-3. *Daily mode only (research: the next step 3).* Generate the front matter:
-   the example's fields, `status: active`, `mode: daily`, `id` as `<YYYYMMDD>-<slug>`
+3. *Daily only (research: next step 3).* Use the example's fields, `status: active`,
+   `mode: daily`, `id` as `<YYYYMMDD>-<slug>`
    (lowercase letters, digits, hyphens), `date` and `task_date` today. With a shell, run
    `git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name` once: the
-   checkout's directory name is `repos`, the sha `verified_at` (`{platform-core: <sha>}`), the
-   branch `branch` (blank for `HEAD`), the name `author`; without a shell they stay blank, never
-   guessed. `covers_files` as `git ls-files` prints them. Name the decision in `title` and the
-   classes, services or components it is about in `entities`: search weighs both above the
-   body. `related` lists the ids (before `@`) of prior documents this work used. Headings carry
-   no numbers.
+   directory name gives `repos`, then candidate SHA, `branch` (blank for `HEAD`) and `author`.
+   Without a shell leave unknowns blank. If proven: `verified_at: {platform-core: <sha>}`.
+   Use `git ls-files` paths in `covers_files`. Search favours `title` (decision) and `entities`
+   (classes, services or components). `related` lists ids (before `@`) of prior documents this work
+   used. No heading numbers.
 4. **The preview.** Show the finished document in one message and ask one thing: save it?
    Confirmed: publish it as shown. Edits: apply them and publish without showing it again.
    Declined, or a reply you cannot read as either: publish nothing.
@@ -157,13 +157,12 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 
    Headings here carry the same names as `/engmem.save`'s but **no numbers**: numbered
    sections would read as a full record with gaps.
-6. Generate the complete front matter automatically (same fields as `/engmem.save`, with
-   `verified_at` holding, for each repository in `repos`, the sha from
-   `git -C <its checkout> rev-parse HEAD` (`verified_at: {platform-core: <sha>}`; a repository
-   with no checkout or no shell at hand is left out, never guessed), `covers_files` as paths
-   from the repository's top-level directory the way `git ls-files` prints them, and `mode`,
-   and `baseline_unavailable` if the draft has it, copied from the draft unchanged), and set
-   `status: active`. Name the decision in `title`, and put the classes, services or components
+6. Generate the front matter automatically with the same fields as `/engmem.save`.
+   With a shell, `git -C <its checkout> rev-parse HEAD` gives a candidate for each checkout.
+   Apply the evidence rule above. Example for a proven commit: `verified_at: {platform-core: <sha>}`.
+   Write `covers_files` as paths from the repository's top-level directory the way `git ls-files`
+   prints them. Copy `mode` and, if present, `baseline_unavailable` unchanged from the draft.
+   Set `status: active`. Name the decision in `title`, and put the classes, services or components
    it is about in `entities`: search weighs both above the body. Fill `capture_minutes` last:
    read the UTC time again with the same command, and write the whole minutes between the two
    readings. Take this reading here, not at publishing: the document must not change after the
@@ -192,8 +191,8 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    what fixes it changes the document — a Reuse Log row, the mode, a field — show the changed
    document to the user again and publish only after a new confirmation: it is a different
    document from the one confirmed. A refusal because the draft changed since you read it
-   carries the current draft and its version: carry what changed into the document, show it
-   again, and call with that version. If the published result warns that the Reuse Log says
+   carries the current draft and its version. Apply changes under the evidence rule, show the
+   document again and call with that version. If the published result warns that the Reuse Log says
    none while this session read documents, tell the user, and do not edit the published file.
 
    If you can do neither, or the call fails for a reason no change to the document fixes,
@@ -242,7 +241,7 @@ mode: daily
 ## Future LLM Context (cold-start primer)
 
 ExportJob retries a failed batch three times, 30 seconds apart, because the store rejects bursts.
-Change the retry count only together with the nightly window it has to fit.
+Commit unknown. Check the nightly window before changing the retry count.
 
 ## Reuse Log
 
@@ -255,7 +254,7 @@ shell
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
 
-The daily shape, not content to copy: a rejected alternative and no source.
+Daily format only. Never copy the content.
 
 ````markdown
 ---
@@ -288,6 +287,6 @@ mode: daily
 ## Future LLM Context (cold-start primer)
 
 ExportJob retries a failed batch three times, 30 seconds apart, because the store rejects bursts.
-Change the retry count only together with the nightly window it has to fit.
+Commit unknown. Check the nightly window before changing the retry count.
 ````
 <!-- engmem-branch: end -->
