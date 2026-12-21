@@ -92,10 +92,10 @@ rest of the list is unchanged and still in force.
 └──────────────────────────────────────────────────────────────┘
 ```
 
-**Key decision: NO derived index.** `search` parses the front matter of every doc directly
-on each invocation (20–200 files ≈ milliseconds). No INDEX.md, no SQLite, no index file; the
-only derived data kept between runs is the disposable parse cache in the note below
-(`~/.cache/engmem`, or `$XDG_CACHE_HOME/engmem`).
+**Key decision: Markdown is the sole source of truth.** `search` parses the front matter of every doc directly
+on each invocation (20–200 files ≈ milliseconds). The only derived search data kept
+between runs are the disposable parse cache below and the opt-in semantic cache (§5)
+under `~/.cache/engmem` or `$XDG_CACHE_HOME/engmem`.
 
 **Note on `engmem.cache` (English, added when the store grew past ~800 documents — see
 `cache.py`'s module docstring for the implementation):** the on-disk cache under
@@ -103,7 +103,7 @@ only derived data kept between runs is the disposable parse cache in the note be
 derived index this section rules out, and the distinction is load-bearing, not a
 technicality. `INDEX.md`/SQLite/a persisted search index is a **second source of truth**:
 it is built once, then read instead of the documents, so it can silently drift from them —
-exactly the failure this "NO derived index" decision exists to prevent. The cache
+exactly the failure this decision exists to prevent. The cache
 is the opposite shape: an entry is served only when the sha256 of the document body this
 search just read equals the hash stored with it, so a hit is only ever possible for the very
 text the entry was built from — whatever the file's size or mtime say, and never from a
@@ -551,6 +551,20 @@ instead of a human pasting `engmem search` output across the paste-bridge.
    same reader, that reader's own channel — and never through `print()`.
 
 ### `engmem search "<query>" [--exact] [--session ID] [--repo NAME ... | --unscoped | --all-repos] [--store PATH]`
+
+**CLI exception — `engmem search "<query>" --semantic MODEL_DIR`.** For cross-language
+discovery, rank up to three candidate IDs by maximum passage cosine similarity
+using the pinned local multilingual-e5-small tokenizer and quantized ONNX model.
+Apply the selected store and repository scope before embedding. Only normalized
+active records qualify, including the usual active fallback for missing or
+unrecognized status. Reject load errors and invalid eligible IDs. Each window
+includes its E5 prefix and special tokens within 512 tokens. Reject oversized
+queries. Reuse vectors only for current inputs in a disposable per-store cache,
+replacing the last scope on successful write. See `docs/guide.md` for setup.
+
+This mode produces leads outside the research protocol. It skips version snapshots
+and telemetry, rejects `--session`, `--role` and `--exact`, and does not change MCP.
+The remaining rules in this subsection describe lexical search.
 
 With `--exact`, require a literal phrase or identifier within one ID, title,
 entity, tag, section heading or section body. Use Unicode NFKC, case folding,
@@ -1196,7 +1210,8 @@ Assertions (id → expected outcome):
 
 ## 9. Deliberately cut — DO NOT BUILD (parked for v0.2+)
 
-INDEX.md and any derived index · SQLite · vectors/embeddings · log/upgrade/index
+INDEX.md and any independent index · SQLite · vectors/embeddings except the explicit
+local CLI mode in §5 · log/upgrade/index
 commands (`log` = grep, upgrade lives inside install; `doctor` was parked here too, until the
 owner approved it for US-06, see §5) · FRESH/STALE checks via git diff
 (we write the anchor fields, not the check) · [Decisions]/[Landmines] annotation blocks ·

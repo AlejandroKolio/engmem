@@ -149,6 +149,11 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     search_parser = subparsers.add_parser("search", help="search prior engineering sessions")
     search_parser.add_argument("query")
     search_parser.add_argument(
+        "--semantic", metavar="MODEL_DIR",
+        help="rank local E5 candidates only (optional dependencies, no telemetry or versions; "
+             "incompatible with --exact, --role and --session)",
+    )
+    search_parser.add_argument(
         "--exact", action="store_true",
         help="require the whole phrase or identifier in one field or section, ignoring case "
              "and whitespace differences. --role displays the requested section of matching documents",

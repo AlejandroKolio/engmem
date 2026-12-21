@@ -50,7 +50,7 @@ Whether it genuinely changed a decision is a human column, filled in by hand.
 
 ### What this is not
 
-- **Not a vector database.** No embeddings, no index file, no second source of truth.
+- **Not a vector database.** Markdown is authoritative even when you enable [local semantic search](#local-semantic-search).
 - **Not another memory bank.** Those are per-repository and per-agent; a story here spans
   repositories and outlives the session that wrote it.
 - **Not a search engine competing with grep.** The engine is the sensor: bounded output so
@@ -142,7 +142,7 @@ counts, and **never touches the store** — those are your documents, and they s
 as plain markdown without the tool. It prints the store path so you can remove it yourself
 if you want to. Running it twice is safe. The two setting files ([The store](#the-store)) survive it too, and a
 later install reuses them; delete `~/.config/engmem/` (`%APPDATA%\engmem\` on Windows) and
-the parse cache `~/.cache/engmem/` (`$XDG_CACHE_HOME/engmem/` when set) for a full removal.
+the disposable caches under `~/.cache/engmem/` (`$XDG_CACHE_HOME/engmem/` when set) for a full removal.
 Everything else engmem recorded is inside the store, so deleting the store removes it too. A
 walkthrough's demo directory ([walkthroughs](#check-the-setup-doctor-and-walkthroughs)) holds a store of its own; delete the directory as a whole.
 
@@ -551,6 +551,39 @@ records its own query in local telemetry. Engmem calls no translation service.
 After upgrading, rerun `engmem install` with the original options and start a
 new agent session to refresh the instructions. Restart MCP clients that cache
 tool descriptions.
+
+### Local semantic search
+
+Use this CLI mode to discover an English note such as *Payment idempotency* from a
+Russian question. It requires a one-time manual setup. In a Python 3.11 virtual
+environment with engmem installed, add the tested optional packages. For a pipx
+installation, replace `python -m pip install` with `pipx inject engmem`.
+
+```bash
+python -m pip install numpy==2.4.6 tokenizers==0.22.2 onnxruntime==1.32.0
+```
+
+Download [tokenizer.json](https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/tokenizer.json)
+and [model_quantized.onnx](https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/onnx/model_quantized.onnx)
+into the **same directory**, for example `$HOME/models/e5`. engmem checks both
+files against the pinned multilingual-e5-small revision and runs inference locally.
+
+```bash
+engmem search "как избежать повторного списания денег" --semantic "$HOME/models/e5" --repo north
+```
+
+The first query embeds active documents within the requested scope. Allow extra
+time for large stores. Later queries can reuse the [local cache](privacy.md).
+Long documents are split into passages. Shorten queries that exceed the model's
+512-token limit including the prefix and special tokens.
+
+Each document scores by its best passage's cosine similarity to the query.
+Even unrelated documents can rank highly. Check the returned IDs (up to three)
+with `engmem read ID` in the same store before relying on them. Semantic searches
+save neither version snapshots nor telemetry. Repository and store options apply.
+Omit `--exact`, `--role` and `--session`, which require lexical search.
+
+### Lexical search
 
 Direct search from the shell:
 
