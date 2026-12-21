@@ -140,6 +140,10 @@ engmem. No database, no daemon, no open port, no hosted service. Two dependencie
 When only one decision changes, [track it separately](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#replace-one-decision)
 and use `engmem history beacon-retry` to see its replacements across documents.
 
+Run [`engmem conflicts`](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#review-possible-conflicts)
+to compare active documents that mention the same entity or file. The command
+suggests pairs for review and leaves both documents unchanged.
+
 Sessions run in `daily` mode by default. `engmem mode set research` adds a naive plan written
 without memory before the first search, for the comparison described below.
 

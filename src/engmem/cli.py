@@ -11,6 +11,7 @@ from engmem import __version__, capture, feedback
 from engmem.checkpoints import cmd_checkpoint
 from engmem.commands import (
     cmd_backfill,
+    cmd_conflicts,
     cmd_cost_record_baseline,
     cmd_cost_summary,
     cmd_draft_complete,
@@ -43,6 +44,12 @@ _STORE_HELP = (
     "explicit store path (overrides workspaces, then $ENGMEM_HOME, then the store saved by "
     "`engmem store set`, else ~/Developer/engmem)"
 )
+
+
+def _repo_name(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("expected a nonblank repository name")
+    return value.strip().casefold()
 
 
 class _Parser(argparse.ArgumentParser):
@@ -374,6 +381,14 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     )
     _add_store_option(telemetry_parser)
     telemetry_parser.set_defaults(func=cmd_telemetry)
+
+    review = subparsers.add_parser("conflicts", help="find potential conflicts for review")
+    review.add_argument("--doc", metavar="ID", help="compare one active document with others")
+    review.add_argument("--repo", type=_repo_name, metavar="NAME", help="require both repository links")
+    review.add_argument("--limit", type=int, choices=range(1, 101), default=20, metavar="N",
+                        help="show 1 to 100 pairs (default 20)")
+    _add_store_option(review)
+    review.set_defaults(func=cmd_conflicts)
 
     history = subparsers.add_parser("history", help="show the replacement history of a decision")
     history.add_argument("decision_id", metavar="ID")

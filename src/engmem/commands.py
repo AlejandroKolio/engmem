@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from engmem import cost, drafts, feedback, unsaved_drafts
+from engmem import conflicts, cost, drafts, feedback, unsaved_drafts
 from engmem.backfill import BackfillWriteError, apply_backfill, propose_backfill
 from engmem.export import ExportError, prepare_export, render_preview, write_export
 from engmem.install import agents_installed_for_another_mode
@@ -309,6 +309,13 @@ def cmd_supersede(args: argparse.Namespace) -> int:
         fail(f"engmem supersede: {exc}")
         return 2
     return 0
+
+
+def cmd_conflicts(args: argparse.Namespace) -> int:
+    lines, incomplete = conflicts.review(resolve_store(args.store), args.doc, args.repo, args.limit)
+    for line in lines or ["No candidates found by metadata overlap."]:
+        print(line)
+    return int(incomplete)
 
 
 def cmd_draft_complete(args: argparse.Namespace) -> int:

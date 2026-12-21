@@ -280,7 +280,7 @@ def test_the_commands_and_flags_a_markdown_doc_teaches_are_the_cli_s(doc):
     assert not unknown_flags, f"{doc.name} names flags the CLI lacks: {sorted(unknown_flags)}"
 
 
-_NUMBER_WORDS = {23: ("twenty-three", "двадцать три")}
+_NUMBER_WORDS = {24: ("twenty-four", "двадцать четыре")}
 
 
 def test_the_subcommand_count_the_docs_state_is_the_one_the_cli_has():
@@ -1235,3 +1235,10 @@ def test_decision_history_guide_shows_a_partial_replacement():
     assert "superseded_by: beacon-backoff" in guide
     assert "id: beacon-backoff status: active" in guide
     assert "engmem doctor --integrity" in guide
+
+
+def test_conflict_review_guide_explains_scope_and_confirmation():
+    guide = _flat((ROOT / "docs" / "guide.md").read_text(encoding="utf-8"))
+    assert "engmem conflicts --repo beacon-service" in guide
+    assert "engmem conflicts --doc beacon-plan --limit 5" in guide
+    assert "ask for confirmation before changing" in guide
