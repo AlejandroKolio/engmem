@@ -16,6 +16,7 @@ from engmem.template_stamps import WORKFLOW, read_stamp, stamp_line
 HOME_COPIES = {
     "claude": Path(".claude") / "commands" / "engmem.md",
     "copilot-cli": Path(".copilot") / "skills" / "engmem" / "SKILL.md",
+    "skills": Path(".agents") / "skills" / "engmem" / "SKILL.md",
     "codex": Path(".agents") / "skills" / "engmem" / "SKILL.md",
 }
 

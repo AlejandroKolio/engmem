@@ -13,7 +13,10 @@ from engmem.output import _escape_controls
 from engmem.runtime import StoreSettingError, fail, resolve_store
 from engmem.settings import read_setting, setting_file, write_setting
 
-SAVE = "the installed save command (Claude Code /engmem.save, Codex $engmem-save, Copilot CLI /engmem-save)"
+SAVE = (
+    "the installed save command (Claude Code /engmem.save, Codex $engmem-save, "
+    "Copilot CLI /engmem-save, shared skill engmem-save)"
+)
 MODES = ("manual", "suggest", "auto-checkpoint")
 EVENTS = ("commit", "decision", "bug-fix", "context-low", "session-end", "task-complete")
 

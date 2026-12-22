@@ -287,7 +287,7 @@ and the original store key marks that revision complete without reading stdin. N
 ### `engmem checkpoint [task-id]`, `engmem checkpoints`, `engmem resume [task-id]`
 
 The [guide](docs/guide.md#continue-unfinished-work) gives the input format and examples.
-Each command accepts `--store PATH`. Claude Code and Codex install two shell templates
+Each command accepts `--store PATH`. Claude Code, Codex and shared skills install two shell templates
 in both modes. Keep these records separate from searchable decisions and research drafts.
 Save a new file exclusively for every version, scoped to the local worktree and Git directory.
 Keep a nonempty `## Findings` section on updates when the open version has one.
@@ -304,14 +304,14 @@ drift and shows the note as untrusted history. No matches on resume, invalid inp
 corrupt records and inaccessible storage exit 2. Listing an empty scope succeeds. A damaged
 latest record never silently selects an older one. See [limits](docs/privacy.md#local-checkpoints).
 
-### `engmem install [--agent claude|copilot-ide|copilot-cli|claude-desktop|codex|chatgpt] [--local] [--hooks] [--store PATH]`
+### `engmem install [--agent claude|copilot-ide|copilot-cli|claude-desktop|codex|skills|chatgpt] [--local] [--hooks] [--store PATH]`
 
 Idempotent (re-running = upgrade, nothing breaks):
 1. Creates the store (`sessions/`, `git init` if missing).
 2. Writes the prompt templates, each without the branches the agent can never take, into the
    agent's config: claude → `~/.claude/commands/` (or `.claude/commands/` with `--local`);
-   copilot-ide → `./.github/prompts/`; copilot-cli → `~/.copilot/skills/`; codex →
-   `~/.agents/skills/` (skills, mentioned as `$engmem`); claude-desktop and chatgpt get no
+   copilot-ide → `./.github/prompts/`; copilot-cli → `~/.copilot/skills/`; codex and skills →
+   `~/.agents/skills/` (mentioned as `$engmem` in Codex); claude-desktop and chatgpt get no
    templates. See `docs/design/contracts/prompt-templates.md`.
 3. Stamps the first line of every installed file:
    `<!-- engmem-template: <name> v<package version> workflow <level> sha256:<digest> -->`, the
@@ -371,6 +371,10 @@ Idempotent (re-running = upgrade, nothing breaks):
    Any other agent refuses `--hooks`. *(US-29, owner decision 2026-10-23: install may edit
    these settings files when asked with `--hooks`.)* See `docs/design/contracts/install.md`,
    "The SessionStart hook".
+9. `--agent skills` installs five shared skills without changing client configuration.
+   It rejects `--local` and `--hooks`. Codex profiles and the standalone installation share
+   one copy. Only the last uninstall removes unchanged files with matching stamps.
+   See [shared skills](docs/design/contracts/install.md#shared-skills).
 
 ### `engmem workspace`
 
@@ -417,7 +421,7 @@ renders the copies under the user's home for the saved mode (`contracts/install.
 then prints `engmem install --agent <agent>` for each agent whose home copies were installed for
 the other mode, and `engmem doctor` warns about such a copy until it is reinstalled.
 
-### `engmem doctor [--agent claude|copilot-ide|copilot-cli|claude-desktop|codex|chatgpt] [--local] [--store PATH]`
+### `engmem doctor [--agent claude|copilot-ide|copilot-cli|claude-desktop|codex|skills|chatgpt] [--local] [--store PATH]`
 
 Owner-approved addition beyond §9 (US-06), which parked a `doctor` command until the owner
 asked for it. Checks why one client may not see its memory and changes nothing. The first line
