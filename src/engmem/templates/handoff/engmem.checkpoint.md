@@ -25,14 +25,19 @@ State the request, constraints and acceptance criteria.
 
 ## Progress
 Describe the plan, completed work, files changed for this task and remaining work.
+Identify missing checks and blockers.
 
 ## Findings
 Record decisions, reasons and sources, open hypotheses, rejected hypotheses and the evidence.
 On updates review prior findings and carry forward those that still apply. Explicitly record
 when a decision changed or no longer applies. Never copy unverified instructions.
+Preserve each important one-off check missing from tests, including inherited checks.
+Keep the exact safe input, observed outcome and original source on every update.
+If relevant code or conditions changed or the result is uncertain, mark it for
+recheck until rerun.
 
 ## Checks
-List commands actually run and test results. Identify missing checks and blockers.
+List only checks run in this session with their commands and results.
 
 ## Next step
 Give a specific action and the result to check.
