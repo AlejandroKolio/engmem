@@ -554,7 +554,29 @@ still reads `not stated in the available material.`
 
 When updating an open task that has a nonempty `## Findings` section, include that
 section again. Review the reasons and sources, and explain any change of decision.
-The CLI checks for nonempty text. It cannot verify the meaning or accuracy of the update.
+Keep important checks that the test suite misses in `## Findings`. Include the original
+source, a safe input and the observed result. Carry that attribution forward even
+when several agents have worked on the task. Reserve `## Checks` for what you ran
+in this session.
+
+For example, the previous agent tried a timestamp just after midnight. The test
+suite checks the hour but ignores fractions of a second. If you only ran the suite,
+record the two observations separately.
+
+```markdown
+## Findings
+The timer checkpoint at revision 20260101T120000000000Z-aabbccddeeff reports
+that 00:01:02.345+01:00 produced 23:01:02.345 UTC on the previous day.
+The formatter has since changed. Recheck fractional seconds.
+
+## Checks
+Ran python test_timer.py. It passed.
+```
+
+If the relevant code or inputs changed, or you cannot tell whether the result
+still applies, mark it for rechecking until you repeat the check. Leave out sensitive
+values and raw logs. The CLI checks for nonempty text. It cannot verify the meaning
+or accuracy of the update.
 
 To close a task by hand, use `engmem checkpoint timer --complete REVISION` with
 the revision printed by save or resume. Closing the same version twice is safe.
