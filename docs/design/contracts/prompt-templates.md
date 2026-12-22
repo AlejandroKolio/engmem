@@ -217,7 +217,9 @@ measurement protocol.
   the front matter and `engmem draft complete` with the whole document (MCP:
   `engmem_create_draft`, `engmem_complete_draft`). One shell call,
   `git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name`, gives the
-  repository, the sha for `verified_at`, the branch and the author. `store show` is only where
+  repository, a candidate SHA, the branch and the author. Only a commit supported by
+  verification evidence qualifies for `verified_at` (see `contracts/provenance.md`).
+  `store show` is only where
   the save needs it, naming the store for a file the user asks to write by hand.
   The full save declines a manual write without a shell or after a resolution error.
   A saved path or an environment variable alone cannot identify the current workspace. The quick save
@@ -439,16 +441,15 @@ asks for; `engmem_complete_draft` completes it under `expected_version`; `gate1.
 counts its `Prior docs used: none.` as a clean none report; and `gate1_audit` finds its
 Pre-reg, Reuse Log and Search Trace.
 
-**Two examples, one per mode (owner's permission, the daily split).** The research render keeps
-the example it always had, byte for byte. The daily render shows its own: the same record without
-`capture_minutes`, the Reuse Log and the Search Trace, which a daily document does not write. A
-mode-blind copy shows both, the daily one first and named as daily. `tests/test_short_capture.py`
-runs each example through the checks above (the daily one completes through create and complete,
-is found on its decision and is listed by `gate1_audit` as outside the experiment), checks that
-the daily example is the research one minus exactly those parts, and checks that every installed
-copy (claude, copilot-ide, copilot-cli, codex) and the `engmem-save-quick` MCP prompt carry their
-mode's example unchanged. The owner allowed the daily example to change this way when the daily
-split was decided; nothing else in the example did.
+**Two examples, one per mode.** Both examples leave `verified_at` blank and explain
+in the primer that the checked commit is unknown. A mode-blind copy includes the research
+example first, followed by the daily example. The daily record omits `capture_minutes`,
+the Reuse Log and the Search Trace.
+
+`tests/test_short_capture.py` checks that the examples differ only in those fields and
+sections. It checks the examples in the installed instructions for Claude, Copilot IDE,
+Copilot CLI and Codex and in the MCP prompt. The daily example goes through draft creation
+and completion, appears in search and stays outside the experiment in `gate1_audit`.
 
 ### Absence is written, in one fixed wording
 

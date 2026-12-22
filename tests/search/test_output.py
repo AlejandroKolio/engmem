@@ -1326,7 +1326,8 @@ def test_a_snapshot_part_without_a_repository_or_a_reason_is_never_folded(monkey
 
     assert line == (
         "snapshot: svc-a: unknown, same | verified_at_commit abc1234: unknown, same | "
-        "svc-x, svc-y: unknown, same | svc-b abc1234: same commit as HEAD | "
+        "svc-x, svc-y: unknown, same | "
+        "svc-b abc1234: same commit as HEAD (local changes not checked) | "
         "svc-c def5678: HEAD is now 1111111, re-check"
     )
 

@@ -215,7 +215,7 @@ def _snapshot_part(snapshot: RepoSnapshot, neighbours: tuple[RepoSnapshot, ...] 
     else:
         subject = ", ".join(_repo_subject(each) for each in (snapshot, *neighbours))
     if snapshot.state is SnapshotState.MATCH:
-        return f"{subject}: same commit as HEAD"
+        return f"{subject}: same commit as HEAD (local changes not checked)"
     if snapshot.state is SnapshotState.DIFFERS:
         current = (snapshot.current or "")[:COMMIT_DISPLAY_CHARS]
         return f"{subject}: HEAD is now {current}, {_covered_part(snapshot.covered)}"
@@ -235,7 +235,7 @@ def _covered_part(covered: CoveredCheck | None) -> str:
     if covered is None:
         return "re-check"
     if covered.state is CoveredState.UNCHANGED:
-        return "covered files unchanged"
+        return "covered files unchanged (local changes not checked)"
     if covered.state is CoveredState.UNKNOWN:
         return f"covered files not checked: {_escape_controls(covered.reason)}, re-check"
     named = [

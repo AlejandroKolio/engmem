@@ -95,6 +95,51 @@ def test_a_daily_save_writes_none_of_what_only_the_experiment_reads(name, channe
 
 
 @pytest.mark.parametrize("name", [SAVE, QUICK])
+@pytest.mark.parametrize("mode", list(Mode))
+@pytest.mark.parametrize("channel", sorted(CHANNELS))
+def test_a_save_requires_commit_evidence_before_the_primer_and_keeps_it_at_publication(
+    name, mode, channel,
+):
+    text = _flat(render(templates.source(name), mcp=CHANNELS[channel], mode=mode))
+    before, after = text.split("Show the full YAML" if name == SAVE else "2. Write", 1)
+
+    assert "Clear inherited `verified_at` and omit `verified_at_commit`" in before
+    assert "For each repo" in before
+    assert (
+        "only if evidence shows every recorded decision there was checked at that exact commit"
+        in before
+    )
+    assert "HEAD alone or a later clean tree is insufficient" in before
+    assert "Keep verified commit A if HEAD moves to B or unrelated files change" in before
+    assert "local-only or uncertain checks" in before and "omit that SHA" in before
+    assert "Keep `repos` and `covers_files`" in before
+    assert "For each omitted SHA, explain why in the first two primer lines" in before
+    assert "without a shell or checkout" in before
+    assert text.count(GIT_FACTS if mode == Mode.DAILY else "rev-parse HEAD") == 1
+    assert "verified_at: {platform-core: <sha>}" in text
+    assert "the sha for `verified_at`" not in text and "the sha `verified_at`" not in text
+    assert "from step 1's git call" not in after and "the sha from" not in after
+    if name == SAVE:
+        close = after.split("## 4. Close out")[1]
+        assert (
+            "Keep step 1's `verified_at` entries only if still proven for all final decisions in that repo"
+            in close
+        )
+        assert "Add no new SHA" in close
+    else:
+        assert "Commit unknown" in after.split("## Example")[1]
+
+
+def test_a_mode_blind_full_save_limits_the_per_checkout_git_call_to_research():
+    text = _flat(render(templates.source(SAVE), mcp=False, mode=None))
+    front = text.split("## 1. Front-matter draft")[1].split("Show the full YAML")[0]
+    research, daily = front.split("Daily mode:")
+
+    assert "Research only: with a shell, `git -C <its checkout> rev-parse HEAD`" in research
+    assert GIT_FACTS in daily and "rev-parse HEAD" not in daily
+
+
+@pytest.mark.parametrize("name", [SAVE, QUICK])
 def test_a_daily_save_creates_then_completes_after_one_git_call(name):
     text = _flat(_daily(name))
 

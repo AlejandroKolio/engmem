@@ -4,10 +4,9 @@ description: Finish an engmem task — save what was learned as a complete sessi
 
 # /engmem.save — finish a task
 
-Close out the session `/engmem` started. Its draft is `sessions/<id>.md`, `status: draft`,
-holding exactly the text you passed to `engmem draft create` or `engmem_create_draft`. Reuse
-that text and the `version` the call returned, and complete the draft in the passes below.
-This is the full shape; for a low-effort close-out, use `/engmem.save.quick`.
+Finish the draft `/engmem` started (`sessions/<id>.md`, `status: draft`). Reuse the text
+sent to `engmem draft create` or `engmem_create_draft` and the returned `version`. For a
+short record use `/engmem.save.quick`.
 
 **Read the clock first.** With a shell, read the current UTC time before anything else:
 `date -u +%Y-%m-%dT%H:%M:%SZ` in a POSIX shell, `(Get-Date).ToUniversalTime().ToString('o')`
@@ -15,15 +14,25 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 
 ## 1. Front-matter draft (one interactive round, not field-by-field)
 
-Draft **every** front-matter field from the diff and this conversation:
+Draft all fields from the diff and conversation:
 
 `id`, `title`, `date`, `task_date`, `status`, `superseded_by`, `backfilled`, `tags`,
 `entities`, `related`, `covers_files`, `verified_at`, `capture_minutes`, `author`,
 `repos`, `branch`, `pr`, `mode`
 
+Clear inherited `verified_at` and omit `verified_at_commit`. For each repo, add a SHA to
+`verified_at` only if evidence shows every recorded decision there was checked at that
+exact commit. HEAD alone or a later clean tree is insufficient.
+Keep verified commit A if HEAD moves to B or unrelated files change.
+For local-only or uncertain checks, or without a shell or checkout, omit that SHA.
+Keep `repos` and `covers_files`. For each omitted SHA, explain why in the first two primer lines.
+Leave the map blank if no repo qualifies. Example for a proven commit:
+`verified_at: {platform-core: <sha>}`.
+
 Copy `mode`, and `baseline_unavailable` when the draft has it, from the draft unchanged. Never
 add, edit or drop them, even if the user has switched mode since: they record how this session
 started. A draft without `mode` stays without one.
+Research only: with a shell, `git -C <its checkout> rev-parse HEAD` gives each repo's candidate.
 
 Derive these fields; never guess them:
 
@@ -46,11 +55,12 @@ interactive round only.
 
 ## 2. Body sections — the numbered seventeen, plus engmem's own two
 
-Write every section below, in this order, with the numbered heading exactly as shown
-(`## 8. Decision Log`, not `## Decision Log`). None of the 17 is optional. A section with
-nothing to report keeps its heading and says so in one line; never delete the heading or pad
-it with invented content. A **hub or census document** (one that surveys other documents, such
-as a glossary or a status board) often has nothing for Decision Log or Lessons Learned.
+Write every section below in this order, with the numbered heading exactly as shown
+(`## 8. Decision Log`, not `## Decision Log`).
+
+For an empty section, keep its heading and say why in one line. Never invent content.
+A **hub or census document** (a survey such as a glossary or status board) often has
+no decisions or lessons.
 
 **Gather ground truth before writing.** Read the actual diff, git history and ticket, and ask
 the user where something is unclear; never infer what "probably" happened. Name a source you
@@ -204,18 +214,14 @@ document still replaces it.
 
 ## 4. Close out
 
-For publication, include step 3’s `supersedes` if confirmed.
+Keep step 1's `verified_at` entries only if still proven for all final decisions in that repo.
+Add no new SHA. For publication, include step 3’s `supersedes` if confirmed.
 
 - Set `status: active` (from `draft`).
 - Set `capture_minutes`. Just before you publish, read the UTC time again with the same command.
   Write the whole minutes between the two readings. Without both readings, leave it blank: blank
   means "never measured", and a guess corrupts the cost data. The draft's `date:` has day
   resolution, so it is no start time.
-- Set `verified_at` to the commit each repository in `repos` was checked at, one entry per
-  repository: `verified_at: {platform-core: <sha>}`, the sha from
-  `git -C <that repository's checkout> rev-parse HEAD`. Leave a repository out when you have
-  no shell or no checkout of it, and leave the field blank when you have neither; never guess
-  a sha. Do not write the older single `verified_at_commit`.
 - Publish the finished document from steps 1–3 through
   engmem, never as a plain file write:
   - If your runtime exposes the `engmem_complete_draft` MCP tool: call it with `id` set to
@@ -232,10 +238,11 @@ For publication, include step 3’s `supersedes` if confirmed.
   - Either way, it performs the `draft -> active` transition. It refuses unless the document
     on disk is still `status: draft` and your content states `status: active`. If the draft
     changed since you read it, the refusal carries the current draft and its version: read
-    it, carry what changed into your document and call again with that version. Never retry
-    the same content with the new version without reading what changed. If you no longer have
-    the version, pass an empty `expected_version` (or `--expected-version ""`): nothing is
-    written, and the refusal carries the current draft and its version.
+    it, carry changes into your document subject to step 1's evidence rule, and call again
+    with that version. Never retry the same content with the new version without reading
+    what changed. If you no longer have the version, pass an empty `expected_version` (or
+    `--expected-version ""`): nothing is written, and the refusal carries the current draft
+    and its version.
   - If you can do neither, or it fails for a reason you cannot fix in the document: do not
     write `sessions/<id>.md` yourself. Tell the user the document was not saved and why, and
     keep the finished text in your reply; the draft stays a draft, out of search. Only if the

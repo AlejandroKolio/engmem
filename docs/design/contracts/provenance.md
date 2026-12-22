@@ -12,8 +12,8 @@ repos: [platform-core, widget-cache-client]
 verified_at: {platform-core: 9c1d2e4f..., widget-cache-client: 77ab01c3...}
 ```
 
-`verified_at` maps a repository name to the commit its checkout was at when the decision was
-checked. The names are spelled like `repos` (the checkout's directory name) and compared the
+`verified_at` maps a repository name to the commit checked for the recorded decisions.
+The names are spelled like `repos` (the checkout's directory name) and compared the
 same way, by `repo_key`: case and surrounding space do not count. A value is a git object name,
 7 to 64 hex characters (`COMMIT_ID_RE`): abbreviated or full, SHA-1 or SHA-256.
 
@@ -86,9 +86,10 @@ The lookup is one `git rev-parse --show-toplevel HEAD`:
 Each repository gets one `RepoSnapshot` with a `SnapshotState`:
 
 - `MATCH`: the anchor is a prefix of the checkout's `HEAD` (case-insensitive, so an
-  abbreviated anchor matches its full commit). Shown as `<repo> <anchor>: same commit as HEAD`.
-  This says that the code is the code the decision was checked against. It does not say the
-  text is true (AC-11.1), and no wording on the line claims that ("verified", "valid").
+  abbreviated anchor matches its full commit). Shown as
+  `<repo> <anchor>: same commit as HEAD (local changes not checked)`. This establishes
+  only the commit match. The working files and the original evidence remain unchecked
+  (AC-11.1).
 - `DIFFERS`: `<repo> <anchor>: HEAD is now <head>, re-check`. The record keeps its rank and its
   place. It is not marked false, stale or superseded (AC-11.2); only re-checking is asked for.
 - `UNKNOWN` always comes with a reason (AC-11.3): `no anchor recorded`, `its anchor is not a
@@ -129,9 +130,9 @@ result (`RepoSnapshot.covered`, a `CoveredCheck`) replaces the bare `re-check`:
 - `UNCHANGED`: every covered path was found at the anchor and has the same mode and object id
   at `HEAD`. A mode is compared as the octal number git reads, not as its text: older tools
   wrote a directory as `040000` instead of `40000`, and the same subtree under either spelling
-  is the same directory. A mode that is not octal makes the answer unreadable. Shown as `HEAD is now <head>, covered files unchanged`, with no `re-check`: a
-  change in another file is no signal (AC-12.1). It says the files are byte-identical, not
-  that the decision holds.
+  is the same directory. A mode that is not octal makes the answer unreadable. Shown as
+  `HEAD is now <head>, covered files unchanged (local changes not checked)`. A change in
+  another file alone gives no reason for a `re-check` (AC-12.1).
 - `CHANGED`: a covered path has another object id or mode at `HEAD`, or a tree that was read
   no longer has it. Shown as `covered file changed: src/a.py, re-check`, a deleted one as
   `src/b.py (deleted)`, in `covers_files` order, at most `COVERED_DISPLAY_MAX` (3) named and
@@ -213,7 +214,7 @@ output engmem cannot read` (a record that does not parse, or bytes after the las
 the anchor, `HEAD` and `covers_files` on every search, so finding or reading the record again
 shows the same `re-check`. It goes away when the file is back to its anchored content, or when
 someone re-checks the decision and writes the new commit into `verified_at`, which then reads
-`same commit as HEAD`.
+`same commit as HEAD (local changes not checked)`.
 
 ## Where it is shown
 
@@ -263,10 +264,16 @@ telemetry rows written before. Records with neither are byte-identical. Owner de
 
 ## Recorded at capture
 
-`/engmem.save` and `/engmem.save.quick` write `verified_at` with one entry per repository in
-`repos`, each from `git -C <that checkout> rev-parse HEAD`. A repository with no checkout or no
-shell at hand is left out, and a sha is never guessed. `/engmem` writes the draft with
-`verified_at:` empty.
+Both save templates evaluate each repository independently. Use a commit only if evidence
+ties every recorded decision for that repository to that commit. A test on a known clean
+checkout is one example. A later `git rev-parse HEAD` or a clean working tree at save time
+cannot establish what ran. If only commit A was verified and HEAD advanced to B, use A.
+
+When verification depended on local edits, the commit is uncertain, or the shell or checkout
+is unavailable, omit that entry. Keep `repos` and `covers_files` and explain the limitation
+in the first two primer lines. Leave `verified_at:` blank if no entries qualify. Rebuild the
+map from evidence and drop any inherited `verified_at_commit` to avoid legacy fallback.
+This is an agent instruction. Older records keep their original anchors.
 Both templates ask for `covers_files` as paths from the repository's top-level directory, the
 way `git ls-files` prints them. The full save template also says they are compared only when
 `repos` has one entry; the short capture does not repeat it.
@@ -300,7 +307,7 @@ templates prescribe without a shell, and the search shows it.
   `engmem's working directory / is not in a git checkout`, or, for a home directory that is a
   dotfiles checkout, names that checkout's path.
 - **Uncommitted changes are not seen**, for the `core.fsmonitor` reason above. A dirty tree at
-  the anchored commit reads `same commit as HEAD`, which the wording claims and no more.
+  the anchored commit reads `same commit as HEAD (local changes not checked)`.
 - **A short anchor is compared as a prefix.** Two commits sharing their first seven characters
   in one repository would read as a match.
 - **Covered files are compared between commits.** An uncommitted edit to a covered file is
