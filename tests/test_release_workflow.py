@@ -10,8 +10,11 @@ from __future__ import annotations
 import ast
 import re
 import shlex
+import subprocess
+import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
@@ -26,6 +29,51 @@ def _allowed(workflow: str) -> set[str]:
 
 def test_release_and_ci_allow_the_same_sdist_entries():
     assert _allowed("release.yml") == _allowed("ci.yml")
+
+
+def test_ci_runs_the_full_matrix_in_parallel():
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    job = jobs["test"]
+    strategy = job["strategy"]
+    matrix = strategy["matrix"]
+    assert job["runs-on"] == "${{ matrix.os }}"
+    assert strategy["fail-fast"] is False
+    assert "max-parallel" not in strategy
+    assert set(matrix) == {"os", "python-version"}
+    assert sorted(matrix["os"]) == ["macos-26-intel", "ubuntu-latest", "windows-latest"]
+    assert sorted(matrix["python-version"]) == ["3.11", "3.12", "3.13"]
+    assert not any(step.get("continue-on-error") for step in [job, *job["steps"]])
+
+    (suite,) = (step for step in job["steps"] if "pytest" in step.get("run", ""))
+    assert "if" not in suite
+    args = shlex.split(suite["run"].replace("${{ matrix.python-version }}", "VERSION"))
+    assert args[:2] == ["uv", "run"] and args[-2:] == ["pytest", "-q"]
+    assert {"--locked", "--managed-python"} <= set(args)
+    assert args[args.index("--python") + 1] == "VERSION"
+    assert args[args.index("--group") + 1] == "dev"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The CI gate runs in bash on Ubuntu")
+def test_ci_gate_accepts_only_success_from_all_required_jobs(tmp_path):
+    gate = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]["ci"]
+    assert gate["if"] == "always()"
+    assert not gate.get("continue-on-error")
+    assert set(gate["needs"]) == {"test", "runtime-dependencies", "packaging"}
+    (step,) = gate["steps"]
+    assert not step.get("continue-on-error") and "if" not in step
+
+    def accepts(**results):
+        script = step["run"]
+        for job in gate["needs"]:
+            script = script.replace("${{ needs." + job + ".result }}", results.get(job, "success"))
+        return subprocess.run(
+            ["/bin/bash", "-e", "-c", script], cwd=tmp_path, env={"PATH": ""}
+        ).returncode == 0
+
+    assert accepts()
+    for job in gate["needs"]:
+        for status in ("failure", "skipped", "cancelled", "abandoned"):
+            assert not accepts(**{job: status}), (job, status)
 
 
 def test_every_action_is_pinned_to_a_commit_with_its_release_named():

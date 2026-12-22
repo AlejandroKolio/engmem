@@ -7,29 +7,41 @@ The project uses [uv](https://docs.astral.sh/uv/). Python 3.11 or newer.
     uv sync --group dev
     uv run pytest -q
 
-The test suite is the whole check — it runs offline, needs no fixtures beyond the
-repository, and finishes in seconds.
+The default suite runs offline. Set `ENGMEM_E2E_LARGE=3000` to include the optional
+large-store test.
 
 ## Pull requests
 
 Branch, push, open a PR against `main`. One check gates the merge: **`ci`**, which
-passes only when the test matrix (Linux, macOS, Windows × Python 3.11–3.13), the
-runtime-dependency job and the packaging job all succeed.
+passes only when the test suites on Linux, macOS and Windows for Python
+3.11–3.13, the runtime dependency check and the packaging check all succeed. Each
+OS and Python pair runs in its own job so the suites can run in parallel.
+The macOS jobs use Intel runners.
 
 Squash merge is the only merge method; write the PR title as the commit message you
 want in the history.
 
 ## Releases
 
-The version lives in `pyproject.toml` only; `engmem.__version__` reads it from the
-installed package metadata. Until 1.0 every release bumps the patch number:
+Set the version in `pyproject.toml` and commit the corresponding `uv.lock` update.
+`engmem.__version__` reads the installed package metadata.
 
-    uv version --bump patch
-    git commit -am "release: v$(uv version --short)"
-    git tag "v$(uv version --short)" && git push --tags
+Before 1.0, use `uv version --bump minor` for a new user-facing capability or a
+change that requires users to adapt their workflow. Use `uv version --bump patch`
+for compatible fixes, performance improvements and maintenance. Document
+incompatible changes and migration steps in the release notes.
 
-The tag triggers `release.yml`, which refuses a tag that does not match `pyproject.toml`,
-re-runs the suite, builds, and publishes to PyPI.
+Open a release PR with the version change and `docs/releases/VERSION.md`. After
+the owner merges it, wait for `ci` on the merged commit. Check out that exact
+commit in a clean worktree and verify that the version is unused on GitHub and
+PyPI. Push only the release tag.
+
+    tag="v$(uv version --short)"
+    git tag "$tag" && git push origin "refs/tags/$tag"
+
+The tag triggers `release.yml`. It checks the version, runs the suite, builds
+both distributions and publishes to PyPI. Verify the wheel and source archive
+on PyPI before creating the GitHub release from the same tag and release notes.
 
 ### Build dependencies
 
