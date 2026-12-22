@@ -17,7 +17,7 @@ jobs:
       matrix:
         # POSIX-only tests (chmod-based permission and file-mode checks, dir_fd opens) skip
         # themselves on Windows; SECURITY.md says what that leaves.
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12", "3.13"]
 
     steps:
@@ -38,6 +38,26 @@ jobs:
 
       - name: Run the test suite
         run: uv run --python ${{ matrix.python-version }} pytest -q
+
+  macos:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          enable-cache: true
+      - name: Run the test suite on each Python version
+        shell: bash
+        run: |
+          status=0
+          for version in 3.11 3.12 3.13; do
+            echo "::group::Python $version"
+            UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/venv-$version" \
+              uv run --locked --managed-python --python "$version" --group dev pytest -q || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
 
   runtime-dependencies:
     # engmem's runtime is pyyaml and markdown-it-py, nothing else. A dev-only tool
@@ -136,14 +156,16 @@ jobs:
   # and nothing reports it.
   ci:
     if: always()
-    needs: [test, runtime-dependencies, packaging]
+    needs: [test, macos, runtime-dependencies, packaging]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded
         run: |
           echo "test: ${{ needs.test.result }}"
+          echo "macos: ${{ needs.macos.result }}"
           echo "runtime-dependencies: ${{ needs.runtime-dependencies.result }}"
           echo "packaging: ${{ needs.packaging.result }}"
           [ "${{ needs.test.result }}" = "success" ] \
+            && [ "${{ needs.macos.result }}" = "success" ] \
             && [ "${{ needs.runtime-dependencies.result }}" = "success" ] \
             && [ "${{ needs.packaging.result }}" = "success" ]

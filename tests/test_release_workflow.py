@@ -10,8 +10,11 @@ from __future__ import annotations
 import ast
 import re
 import shlex
+import subprocess
+import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
@@ -26,6 +29,43 @@ def _allowed(workflow: str) -> set[str]:
 
 def test_release_and_ci_allow_the_same_sdist_entries():
     assert _allowed("release.yml") == _allowed("ci.yml")
+
+
+def test_ci_requires_one_intel_mac_alongside_linux_and_windows():
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    matrix = jobs["test"]["strategy"]["matrix"]
+    assert set(matrix["os"]) == {"ubuntu-latest", "windows-latest"}
+    assert matrix["python-version"] == ["3.11", "3.12", "3.13"]
+    assert jobs["macos"]["runs-on"] == "macos-26-intel"
+    assert "strategy" not in jobs["macos"]
+    gate = jobs["ci"]
+    assert gate["if"] == "always()"
+    assert set(gate["needs"]) == {"test", "macos", "runtime-dependencies", "packaging"}
+    for job in gate["needs"]:
+        assert f'"${{{{ needs.{job}.result }}}}" = "success"' in gate["steps"][0]["run"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The macOS test step runs in bash")
+@pytest.mark.parametrize("failure", ["", "3.12"])
+def test_macos_runs_all_versions_in_isolation_and_keeps_failures(tmp_path, failure):
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    assert "macos" in jobs
+    (script,) = (step["run"] for step in jobs["macos"]["steps"] if "run" in step)
+    stub = """
+    uv() {
+        echo "$UV_PROJECT_ENVIRONMENT $*" >> calls
+        [[ -z "$FAILURE" || "$*" != *"$FAILURE"* ]]
+    }
+    """
+    result = subprocess.run(
+        ["/bin/bash", "-e", "-c", stub + script], cwd=tmp_path,
+        env={"RUNNER_TEMP": "/runner", "FAILURE": failure, "PATH": ""},
+    )
+    calls = [line.split() for line in (tmp_path / "calls").read_text().splitlines()]
+    assert [args[args.index("--python") + 1] for args in calls] == ["3.11", "3.12", "3.13"]
+    assert all(args[1] == "run" and args[-2:] == ["pytest", "-q"] for args in calls)
+    assert len({args[0] for args in calls}) == 3
+    assert result.returncode == (1 if failure else 0)
 
 
 def test_every_action_is_pinned_to_a_commit_with_its_release_named():
