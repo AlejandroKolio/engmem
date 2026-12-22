@@ -344,6 +344,36 @@ def revision(output):
     return output.split("revision: ")[1].splitlines()[0]
 
 
+def assert_check_instructions(text):
+    instructions = " ".join(text.split())
+    findings, _, checks = instructions.rpartition("## Findings")[2].partition("## Checks")
+    assert "one-off check missing from tests" in findings and "inherited" in findings
+    assert "exact safe input" in findings and "observed outcome" in findings
+    assert "original source on every update" in findings
+    assert "changed" in findings and "uncertain" in findings
+    assert "recheck until rerun" in findings
+    assert "only checks run in this session" in checks
+
+
+def test_auto_capture_preserves_inherited_checks_as_findings(project):
+    cli(project, "capture", "set", "auto-checkpoint")
+    assert_check_instructions(cli(project, "capture", "show"))
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("command", ["checkpoint", "resume"])
+def test_installed_handoff_preserves_inherited_checks_as_findings(env, store, agent, command):
+    from engmem.cli import main
+
+    home, _ = env
+    assert main(["install", "--agent", agent, "--store", str(store)]) == 0
+    if agent == "claude":
+        path = home / ".claude" / "commands" / f"engmem.{command}.md"
+    else:
+        path = home / ".agents" / "skills" / f"engmem-{command}" / "SKILL.md"
+    assert_check_instructions(path.read_text(encoding="utf-8"))
+
+
 def test_findings_cannot_silently_disappear_at_the_next_handoff(project):
     cli(project, "capture", "set", "auto-checkpoint")
     note = NOTE + "\n## Findings\nUse UTC because 02:00 repeats. Source: timer_test.py\n"

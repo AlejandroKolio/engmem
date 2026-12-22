@@ -26,7 +26,13 @@ files to the saved state. Check any material conflict with the user before actin
 
 Continue from the first verified unfinished step. For a later `/engmem.checkpoint`,
 reuse the same task ID unless the user starts a new task. Review the findings and preserve
-the reasons and sources of current decisions. In auto-checkpoint mode use the
+the reasons and sources of current decisions. In `## Findings`, preserve each important
+one-off check missing from tests, including inherited checks. Keep the exact safe input,
+observed outcome and original source on every update. If relevant code or conditions
+changed or the result is uncertain, mark it for recheck until rerun.
+In `## Checks`, list only checks run in this session and their results.
+
+In auto-checkpoint mode use the
 `capture event` instructions from `engmem capture show` for updates and task-complete.
 Never fall back to manual writes on failure or mode change. In manual or suggest mode,
 only on explicit user request, close the task with `engmem checkpoint TASK_ID --complete REVISION`

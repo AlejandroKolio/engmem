@@ -291,6 +291,11 @@ Each command accepts `--store PATH`. Claude Code and Codex install two shell tem
 in both modes. Keep these records separate from searchable decisions and research drafts.
 Save a new file exclusively for every version, scoped to the local worktree and Git directory.
 Keep a nonempty `## Findings` section on updates when the open version has one.
+Agent instructions keep important checks outside the test suite in `## Findings`
+with their original source, safe input and observed result. Flag a result for
+rechecking if relevant conditions change or its applicability is uncertain.
+`## Checks` reports only this session’s runs. The CLI checks section presence
+and leaves the assessment of individual results to the agent.
 `engmem checkpoint TASK_ID --complete REVISION` marks only that current revision
 complete. An explicit new manual save can reopen it. List only the latest per task.
 Resume without an ID picks the newest open task. A named completed task returns
