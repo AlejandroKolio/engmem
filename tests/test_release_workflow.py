@@ -31,41 +31,49 @@ def test_release_and_ci_allow_the_same_sdist_entries():
     assert _allowed("release.yml") == _allowed("ci.yml")
 
 
-def test_ci_requires_one_intel_mac_alongside_linux_and_windows():
+def test_ci_runs_the_full_matrix_in_parallel():
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]
-    matrix = jobs["test"]["strategy"]["matrix"]
-    assert set(matrix["os"]) == {"ubuntu-latest", "windows-latest"}
-    assert matrix["python-version"] == ["3.11", "3.12", "3.13"]
-    assert jobs["macos"]["runs-on"] == "macos-26-intel"
-    assert "strategy" not in jobs["macos"]
-    gate = jobs["ci"]
+    job = jobs["test"]
+    strategy = job["strategy"]
+    matrix = strategy["matrix"]
+    assert job["runs-on"] == "${{ matrix.os }}"
+    assert strategy["fail-fast"] is False
+    assert "max-parallel" not in strategy
+    assert set(matrix) == {"os", "python-version"}
+    assert sorted(matrix["os"]) == ["macos-26-intel", "ubuntu-latest", "windows-latest"]
+    assert sorted(matrix["python-version"]) == ["3.11", "3.12", "3.13"]
+    assert not any(step.get("continue-on-error") for step in [job, *job["steps"]])
+
+    (suite,) = (step for step in job["steps"] if "pytest" in step.get("run", ""))
+    assert "if" not in suite
+    args = shlex.split(suite["run"].replace("${{ matrix.python-version }}", "VERSION"))
+    assert args[:2] == ["uv", "run"] and args[-2:] == ["pytest", "-q"]
+    assert {"--locked", "--managed-python"} <= set(args)
+    assert args[args.index("--python") + 1] == "VERSION"
+    assert args[args.index("--group") + 1] == "dev"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The CI gate runs in bash on Ubuntu")
+def test_ci_gate_accepts_only_success_from_all_required_jobs(tmp_path):
+    gate = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]["ci"]
     assert gate["if"] == "always()"
-    assert set(gate["needs"]) == {"test", "macos", "runtime-dependencies", "packaging"}
+    assert not gate.get("continue-on-error")
+    assert set(gate["needs"]) == {"test", "runtime-dependencies", "packaging"}
+    (step,) = gate["steps"]
+    assert not step.get("continue-on-error") and "if" not in step
+
+    def accepts(**results):
+        script = step["run"]
+        for job in gate["needs"]:
+            script = script.replace("${{ needs." + job + ".result }}", results.get(job, "success"))
+        return subprocess.run(
+            ["/bin/bash", "-e", "-c", script], cwd=tmp_path, env={"PATH": ""}
+        ).returncode == 0
+
+    assert accepts()
     for job in gate["needs"]:
-        assert f'"${{{{ needs.{job}.result }}}}" = "success"' in gate["steps"][0]["run"]
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="The macOS test step runs in bash")
-@pytest.mark.parametrize("failure", ["", "3.12"])
-def test_macos_runs_all_versions_in_isolation_and_keeps_failures(tmp_path, failure):
-    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]
-    assert "macos" in jobs
-    (script,) = (step["run"] for step in jobs["macos"]["steps"] if "run" in step)
-    stub = """
-    uv() {
-        echo "$UV_PROJECT_ENVIRONMENT $*" >> calls
-        [[ -z "$FAILURE" || "$*" != *"$FAILURE"* ]]
-    }
-    """
-    result = subprocess.run(
-        ["/bin/bash", "-e", "-c", stub + script], cwd=tmp_path,
-        env={"RUNNER_TEMP": "/runner", "FAILURE": failure, "PATH": ""},
-    )
-    calls = [line.split() for line in (tmp_path / "calls").read_text().splitlines()]
-    assert [args[args.index("--python") + 1] for args in calls] == ["3.11", "3.12", "3.13"]
-    assert all(args[1] == "run" and args[-2:] == ["pytest", "-q"] for args in calls)
-    assert len({args[0] for args in calls}) == 3
-    assert result.returncode == (1 if failure else 0)
+        for status in ("failure", "skipped", "cancelled", "abandoned"):
+            assert not accepts(**{job: status}), (job, status)
 
 
 def test_every_action_is_pinned_to_a_commit_with_its_release_named():

@@ -14,8 +14,9 @@ large-store test.
 
 Branch, push, open a PR against `main`. One check gates the merge: **`ci`**, which
 passes only when the test suites on Linux, macOS and Windows for Python
-3.11–3.13, the runtime dependency check and the packaging check all succeed. The
-three macOS suites run in isolated environments on one Intel runner.
+3.11–3.13, the runtime dependency check and the packaging check all succeed. Each
+OS and Python pair runs in its own job so the suites can run in parallel.
+The macOS jobs use Intel runners.
 
 Squash merge is the only merge method; write the PR title as the commit message you
 want in the history.
