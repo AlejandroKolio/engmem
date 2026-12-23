@@ -16,7 +16,7 @@ before suggesting a change in the storefront repository.
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/AlejandroKolio/engmem/blob/main/LICENSE)
 
-[Try it](https://github.com/AlejandroKolio/engmem#quick-start) · [Connect an agent](https://github.com/AlejandroKolio/engmem#supported-agents) · [What’s new in 0.2.0](https://github.com/AlejandroKolio/engmem/blob/main/docs/releases/0.2.0.md) · [Guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) · [Privacy](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md)
+[Try it](https://github.com/AlejandroKolio/engmem#quick-start) · [Connect an agent](https://github.com/AlejandroKolio/engmem#supported-agents) · [What’s new in 0.3.0](https://github.com/AlejandroKolio/engmem/blob/main/docs/releases/0.3.0.md) · [Guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) · [Privacy](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md)
 
 ## One timeout, two agents, one order
 
@@ -137,14 +137,14 @@ citation even after the original note changes.
 | --- | --- | --- |
 | Claude Code | `engmem install --agent claude` | Slash commands and a trigger rule |
 | Codex | `engmem install --agent codex` | Skills, a trigger rule and MCP |
-| OpenCode and clients that load `~/.agents/skills` | `engmem install --agent skills` (source checkout) | Ask the agent to use the `engmem-resume` skill for task `retry` |
+| OpenCode and clients that load `~/.agents/skills` | `engmem install --agent skills` (0.3.0+) | Ask the agent to use the `engmem-resume` skill for task `retry` |
 | Any agent with a shell | Use the CLI in the same worktree | Ask the agent to run `engmem resume retry` and verify the note against the code |
 | Copilot CLI | `engmem install --agent copilot-cli` | Skills |
 | Copilot in the IDE | `engmem install --agent copilot-ide` | Prompt files and a trigger rule in the repository |
 | Claude Desktop | `engmem install --agent claude-desktop` | MCP tools and prompts |
 | ChatGPT | `engmem install --agent chatgpt` | Instructions for a [tunnel you configure](https://github.com/AlejandroKolio/engmem/blob/main/docs/remote-access.md) |
 
-The [shared skills setup](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#shared-skills) needs a shell and works without Codex. With engmem 0.2.0, use the CLI row above.
+The [shared skills setup](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#shared-skills) needs a shell and works without Codex. If you used Codex with 0.2.0 or earlier, [refresh each profile first](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#shared-skills).
 
 **Upgrading?** Refresh each client with your original install options and restart it. The [upgrade guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#install-and-connect-an-agent) explains how to preserve customized instructions.
 
