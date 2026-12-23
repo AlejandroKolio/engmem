@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 312" width="880" height="312" role="img" aria-labelledby="title description">
+  <title id="title">Finding the current order retry policy</title>
+  <desc id="description">A CLI excerpt. The old note points to order-retries. The decision log says to reuse one request_id per order and gives the source in the orders service.</desc>
+  <style>
+    text { font: 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #f7f8f6 }
+    .label { font-size: 15px; fill: #b6b9c1 }
+    .dim { fill: #b6b9c1 }
+    .lime { fill: #cafa63 }
+    .accent { fill: #cafa63; opacity: .09 }
+    .step { transform-origin: 0 0 }
+    @media (prefers-reduced-motion: no-preference) {
+      .step { animation: reveal .32s ease-out both }
+      .match { animation-delay: .6s }
+      .read { animation-delay: 1.65s }
+      .answer { animation-delay: 2.4s }
+      .source { animation-delay: 3.15s }
+      @keyframes reveal {
+        from { opacity: 0; transform: translateY(3px) }
+        to { opacity: 1; transform: translateY(0) }
+      }
+    }
+  </style>
+  <rect x=".5" y=".5" width="879" height="311" rx="14" fill="#18191d" stroke="#373a40"/>
+  <path d="M1 52H879" stroke="#34363d"/>
+  <g transform="translate(30 19)" stroke="#cafa63" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="m0 1 6 6-6 6m9 0h8"/>
+  </g>
+  <text class="label" x="61" y="31">engmem</text>
+  <text class="label" x="850" y="31" text-anchor="end">CLI excerpt</text>
+  <text x="30" y="91"><tspan class="lime">$</tspan> engmem search "order request_id"</text>
+  <g class="step match">
+    <text x="52" y="127"><tspan class="dim">order-attempts: superseded by </tspan><tspan class="lime">order-retries</tspan></text>
+  </g>
+  <g class="step read">
+    <text x="30" y="182"><tspan class="lime">$</tspan> engmem read order-retries --role decisions</text>
+  </g>
+  <g class="step answer">
+    <rect class="accent" x="30" y="201" width="820" height="42" rx="5"/>
+    <rect x="30" y="201" width="3" height="42" rx="1.5" fill="#cafa63"/>
+    <text class="lime" x="52" y="228">Reuse one request_id per order, including retries.</text>
+  </g>
+  <text class="step source dim" x="52" y="273">Source: demo_orders/orders.py, OrderBook.place_order</text>
+</svg>
