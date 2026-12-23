@@ -6,13 +6,14 @@ import errno
 import json
 import shutil
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from support.docs import FIXTURES
 from support.platform import requires_permission_enforcement
 
-from engmem import mcp_server, search_report
+from engmem import mcp_server, scoring, search_report
 from engmem.cli import main
 from engmem.search_report import _assemble, _Gap, _unwritable_note, compose, render_result
 from engmem.spine import load_store
@@ -200,3 +201,18 @@ def test_a_read_only_server_on_an_unwritable_store_names_telemetry_alone(store):
 
     (note,) = [n for n in text.splitlines() if n.startswith("note:") and "unattributed" not in n]
     assert note.startswith("note: telemetry not recorded (")
+
+
+@pytest.mark.parametrize("role", [None, "decisions"])
+def test_one_published_corpus_per_search(store, monkeypatch, role):
+    loaded = load_store(store / "sessions")
+    corpus = Mock(wraps=scoring.ranking_corpus)
+    monkeypatch.setattr(scoring, "ranking_corpus", corpus)
+    if hasattr(search_report, "ranking_corpus"):
+        monkeypatch.setattr(search_report, "ranking_corpus", corpus)
+    compose(store, loaded, [], [], "1000001", role, "s1", "cli",
+            scope=scoring.Scope(all_repos=True), name_drafts=False)
+    (row,) = _rows(store)
+    assert row["surfaced"] == ["1000001-response-cache", "ttl-etag-revalidation-v2"]
+    assert row["scope"]["n_searched"] == sum(d.status != "draft" for d in loaded.docs)
+    assert corpus.call_count == 1, corpus.call_count
