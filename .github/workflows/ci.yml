@@ -5,6 +5,10 @@ on:
     branches: [main, master]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # a fork's pull request runs with this token; nothing here needs to write
 permissions:
   contents: read
@@ -31,7 +35,11 @@ jobs:
           enable-cache: true
 
       - name: Run the test suite
-        run: uv run --locked --managed-python --python ${{ matrix.python-version }} --group dev pytest -q
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          uv run --locked --managed-python --python ${{ matrix.python-version }} --group dev
+          pytest -q -n 3 --dist=loadfile --durations=20 --basetemp="${{ runner.temp }}/pt"
 
   runtime-dependencies:
     # engmem's runtime is pyyaml and markdown-it-py, nothing else. A dev-only tool

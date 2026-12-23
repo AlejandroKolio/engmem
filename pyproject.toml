@@ -43,6 +43,7 @@ engmem = "engmem.cli:main"
 # splitter honest against a real CommonMark parser.
 dev = [
     "pytest",
+    "pytest-xdist",
 ]
 
 [build-system]

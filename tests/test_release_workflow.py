@@ -31,6 +31,14 @@ def test_release_and_ci_allow_the_same_sdist_entries():
     assert _allowed("release.yml") == _allowed("ci.yml")
 
 
+def test_ci_cancels_only_older_runs_of_the_same_pull_request():
+    workflow = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+    assert workflow["concurrency"] == {
+        "group": "ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}",
+        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    }
+
+
 def test_ci_runs_the_full_matrix_in_parallel():
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]
     job = jobs["test"]
@@ -47,10 +55,15 @@ def test_ci_runs_the_full_matrix_in_parallel():
     (suite,) = (step for step in job["steps"] if "pytest" in step.get("run", ""))
     assert "if" not in suite
     args = shlex.split(suite["run"].replace("${{ matrix.python-version }}", "VERSION"))
-    assert args[:2] == ["uv", "run"] and args[-2:] == ["pytest", "-q"]
+    assert args[:2] == ["uv", "run"]
     assert {"--locked", "--managed-python"} <= set(args)
     assert args[args.index("--python") + 1] == "VERSION"
     assert args[args.index("--group") + 1] == "dev"
+    assert suite["env"]["TMPDIR"] == "${{ runner.temp }}"
+    assert args[args.index("pytest"):] == [
+        "pytest", "-q", "-n", "3", "--dist=loadfile", "--durations=20",
+        "--basetemp=${{ runner.temp }}/pt",
+    ]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="The CI gate runs in bash on Ubuntu")
