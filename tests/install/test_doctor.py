@@ -121,6 +121,7 @@ EXPECTED_SUBJECTS = {
     "claude": {"template", "trigger rule", "engmem command", "sandbox"},
     "copilot-ide": {"template", "trigger rule", "engmem command", "sandbox"},
     "copilot-cli": {"skill", "engmem command", "sandbox"},
+    "skills": {"skill", "engmem command", "sandbox"},
     "codex": {
         "skill", "trigger rule", "engmem command", "mcp entry", "mcp command", "mcp runtime",
         "sandbox",
@@ -1143,3 +1144,35 @@ def test_build_comparison_stops_at_linked_module(tmp_path):
     target.write_bytes(b"pass")
     (root / "linked.py").symlink_to(target)
     assert _build_id(root) is None
+
+
+def test_skills_doctor_explains_codex_only_ownership(home, tmp_path, shell_path, capsys):
+    _install("codex", tmp_path / "notes", capsys)
+
+    code, lines = _doctor(capsys, "--agent", "skills")
+
+    assert code == 0
+    assert len(_with(lines, "ok", "skill")) == 5
+    [warning] = _with(lines, "warning", "shared skills")
+    assert "engmem install --agent skills" in warning
+
+
+def test_skills_doctor_reports_broken_ownership_without_editing(home, tmp_path, shell_path, capsys):
+    _install("skills", tmp_path / "notes", capsys)
+    receipt = home / ".agents" / "skills" / ".engmem-owners.json"
+    receipt.write_bytes(b"{")
+
+    for agent in ("skills", "codex"):
+        code, lines = _doctor(capsys, "--agent", agent)
+        assert code == 1
+        [error] = _with(lines, "error", "shared skills")
+        assert str(receipt) in error
+        assert receipt.read_bytes() == b"{"
+
+
+def test_doctor_warns_when_another_profile_owns_the_skills(home, tmp_path, shell_path, capsys, monkeypatch):
+    _install("codex", tmp_path / "notes", capsys)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "other"))
+    _, lines = _doctor(capsys, "--agent", "codex")
+    [warning] = _with(lines, "warning", "shared skills")
+    assert "engmem install --agent codex" in warning

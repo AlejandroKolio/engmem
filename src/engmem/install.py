@@ -8,11 +8,12 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
-from engmem import __version__
+from engmem import __version__, shared_skills
 from engmem.claude_hooks import install_hook, reject_hooks_flag, uninstall_hook
 from engmem.mcp_clients import (
     CODEX_MCP_NOTES,
@@ -88,8 +89,6 @@ COPILOT_CLI_COMMAND_RENAMES = (
 )
 
 
-# Codex mentions a skill as `$name`, so every command reference becomes one; the lookbehind
-# keeps a path such as `~/Developer/engmem` out of it
 CODEX_COMMAND_REFERENCE = re.compile(
     r"(?<![\w.~/-])/engmem((?:\.save(?:\.quick)?|\.checkpoint|\.resume)?)\b"
 )
@@ -97,7 +96,8 @@ CODEX_COMMAND_REFERENCE = re.compile(
 CODEX_ARGUMENTS_PLACEHOLDER = ('"$ARGUMENTS"', "the user's message that invoked this skill")
 
 
-VALID_AGENTS = ("claude", "copilot-ide", "copilot-cli", "claude-desktop", "codex", "chatgpt")
+VALID_AGENTS = ("claude", "copilot-ide", "copilot-cli", "claude-desktop", "codex", "skills", "chatgpt")
+_SHARED = ("codex", "skills")
 
 
 # the skill-based and MCP-only agents are absent — see _agent_command_dir
@@ -256,7 +256,7 @@ class Conflict:
 
 
 def _place_template(
-    path: Path, content: str, source_name: str, mode: Mode | None
+    path: Path, content: str, source_name: str, mode: Mode | None, *, shared: bool = False
 ) -> Conflict | None:
     """Writes the stamped template over `path`, or, when the user edited `path`, beside it,
     never over a `.engmem-new` the user is editing."""
@@ -266,8 +266,13 @@ def _place_template(
         content, stamp_line(source_name, __version__, content, mode)
     )
     pending = pending_path(path)
-    unedited = pending_is_engmems(pending)
-    if not _is_replaceable(path, content):
+    if shared:
+        unedited = shared_skills.matches(pending, source_name, missing_ok=True)
+        replaceable = shared_skills.matches(path, source_name, missing_ok=True)
+    else:
+        unedited = pending_is_engmems(pending)
+        replaceable = _is_replaceable(path, content)
+    if not replaceable:
         if not unedited:
             return Conflict(pending, merging=True)
         _write_template(pending, text)
@@ -341,16 +346,21 @@ def _copilot_cli_skill_body(content: str) -> str:
     return content
 
 
-def _codex_skill_body(content: str) -> str:
+def _shared_skill_body(content: str) -> str:
     content = content.replace(*CODEX_ARGUMENTS_PLACEHOLDER)
-    return CODEX_COMMAND_REFERENCE.sub(
-        lambda match: "$engmem" + match.group(1).replace(".", "-"), content
+    content = CODEX_COMMAND_REFERENCE.sub(
+        lambda match: "engmem" + match.group(1).replace(".", "-"), content
+    )
+    return re.sub(
+        r"^# (engmem[\w-]*).*", r"\g<0>\n\nIn Codex, use `$\1` to invoke this skill.",
+        content, count=1, flags=re.MULTILINE,
     )
 
 
 _SKILL_BODY_REWRITES = {
     "copilot-cli": _copilot_cli_skill_body,
-    "codex": _codex_skill_body,
+    "codex": _shared_skill_body,
+    "skills": _shared_skill_body,
 }
 
 
@@ -369,7 +379,9 @@ def _install_skill_templates(skills_root: Path, agent: str, mode: Mode | None) -
         content = _template_body(agent, source_name, mode)
         skill_dir = skills_root / skill_name
         ensure_directory(skill_dir, "skill directory")
-        pending = _place_template(skill_dir / "SKILL.md", content, source_name, mode)
+        pending = _place_template(
+            skill_dir / "SKILL.md", content, source_name, mode, shared=agent in _SHARED
+        )
         if pending is not None:
             conflicts.append(pending)
     return conflicts
@@ -549,11 +561,12 @@ _HOME_SCOPED_AGENTS = {
     "claude-desktop": "its config file always lives under the user's home directory",
     "copilot-cli": "Copilot CLI loads skills only from ~/.copilot/skills",
     "codex": "engmem wires Codex through ~/.agents/skills and $CODEX_HOME",
+    "skills": "shared skills live under ~/.agents/skills",
     "chatgpt": "ChatGPT's connector lives in the ChatGPT workspace",
 }
 
 # agents whose installed artifacts are SKILL.md directories, not flat template files
-_SKILL_AGENTS = {"copilot-cli": COPILOT_CLI_SKILL_MAP, "codex": CODEX_SKILL_MAP}
+_SKILL_AGENTS = {"copilot-cli": COPILOT_CLI_SKILL_MAP, **dict.fromkeys(_SHARED, CODEX_SKILL_MAP)}
 # agents wired through an MCP server entry; the first two write no templates at all
 _MCP_ONLY_AGENTS = ("claude-desktop", "chatgpt")
 _MCP_AGENTS = tuple(MCP_CONFIGS)
@@ -575,7 +588,7 @@ def _agent_command_dir(agent: str, local: bool) -> Path | None:
         return Path.cwd() / ".github" / "prompts"
     if agent == "copilot-cli":
         return Path.home() / ".copilot" / "skills"
-    if agent == "codex":
+    if agent in _SHARED:
         return Path.home() / ".agents" / "skills"
     return None
 
@@ -612,14 +625,66 @@ def _template_paths_for_agent(agent: str, local: bool) -> dict[Path, str]:
     return {dest / name: src for src, name in _AGENT_TEMPLATE_MAPS[agent].items()}
 
 
+def _shared_files() -> dict[Path, str]:
+    files = _template_paths_for_agent("skills", local=False)
+    return {**files, **{pending_path(path): src for path, src in files.items()}}
+
+
+def _shared_agents() -> tuple[str, ...]:
+    root = _agent_command_dir("skills", local=False)
+    try:
+        owners = shared_skills.read_owners(root)
+        if owners is None:
+            files = _template_paths_for_agent("skills", local=False)
+            return ("codex",) if any(shared_skills.matches(p, s) for p, s in files.items()) else ()
+        if "skills" in owners:
+            return ("skills",)
+        return ("codex",)
+    except SetupError:
+        return ()
+
+
+def _remove_shared(agent: str) -> tuple[int, int, bool]:
+    root = _agent_command_dir(agent, local=False)
+    if not root.exists():
+        return 0, 0, False
+    files = _shared_files()
+    owners = shared_skills.inspect_owners(root, files, TRIGGER_SENTINEL)
+    owner = shared_skills.owner(agent, owners)
+    if owner not in owners:
+        return 0, 0, False
+    owners.remove(owner)
+    if owners:
+        shared_skills.save_owners(root, owners)
+        return 0, 0, True
+    removed = failed = 0
+    for path, source in files.items():
+        if not path.is_file():
+            continue
+        if not shared_skills.matches(path, source):
+            print(f"kept {path}: no matching unedited engmem template")
+            continue
+        if not _unlink_reporting_failure(path):
+            failed += 1
+            continue
+        removed += 1
+        try:
+            path.parent.rmdir()
+        except OSError:
+            pass
+    if not failed:
+        shared_skills.save_owners(root, owners)
+    return removed, failed, False
+
+
 def agents_installed_for_another_mode(mode: Mode) -> list[str]:
     """The agents whose copies under the user's home were rendered for a mode other than `mode`;
     a copy keeping both modes, or one engmem cannot read, names none."""
     found = []
-    for agent in ("claude", *_SKILL_AGENTS):
+    for agent in ("claude", "copilot-cli", *_shared_agents()):
         for path in _template_paths_for_agent(agent, local=False):
             try:
-                text, _bom = read_document(path)
+                text, _bom = read_document(path, depth=4 if agent in _SHARED else None)
             except (OSError, UnicodeDecodeError):
                 continue
             stamp, _body = read_stamp(text)
@@ -632,7 +697,7 @@ def agents_installed_for_another_mode(mode: Mode) -> list[str]:
 def _other_agents_with_files_present(args: argparse.Namespace) -> list[str]:
     present = [
         agent
-        for agent in ("claude", "copilot-ide", *_SKILL_AGENTS)
+        for agent in ("claude", "copilot-ide", "copilot-cli", *_shared_agents())
         if agent != args.agent
         and any(p.is_file() for p in _template_paths_for_agent(agent, args.local))
     ]
@@ -652,6 +717,15 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     if _cwd_is_repo_scoped(args) and not (Path.cwd() / ".git").is_dir():
         return _reject_non_repo_cwd("uninstall")
 
+    try:
+        with shared_skills.installation_lock() if args.agent in _SHARED else nullcontext():
+            return _run_uninstall(args)
+    except SetupError as exc:
+        fail(f"engmem uninstall: {exc}")
+        return 2
+
+
+def _run_uninstall(args: argparse.Namespace) -> int:
     # resolved before anything is removed: a saved choice that cannot be read stops the command
     # while there is still nothing to report half-done
     store = resolve_store(args.store)
@@ -659,7 +733,10 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 
     entries_removed = entries_failed = hooks_removed = hooks_failed = 0
     hook_notes: list[str] = []
-    if args.agent in _SKILL_AGENTS:
+    retained = False
+    if args.agent in _SHARED:
+        removed, failed, retained = _remove_shared(args.agent)
+    elif args.agent in _SKILL_AGENTS:
         removed, failed = _remove_skill_dirs(
             _agent_command_dir(args.agent, args.local), args.agent
         )
@@ -704,6 +781,8 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             "the ChatGPT connector lives in your ChatGPT workspace: stop `tunnel-client` and "
             "delete the engmem app under Settings -> Apps & Connectors"
         )
+    elif retained:
+        print("kept shared skills for another installation")
     elif removed + entries_removed + hooks_removed == 0 and not incomplete:
         # nothing found for the requested agent — worth a nudge before the
         # user concludes engmem was never installed
@@ -732,7 +811,8 @@ def cmd_install(args: argparse.Namespace) -> int:
         return _reject_non_repo_cwd("install")
 
     try:
-        return _run_install(args)
+        with shared_skills.installation_lock() if args.agent in _SHARED else nullcontext():
+            return _run_install(args)
     except SetupError as exc:
         fail(f"engmem install: {exc}")
         return 2
@@ -762,14 +842,16 @@ def _run_install(args: argparse.Namespace) -> int:
         conflicts = _install_skill_templates(
             _agent_command_dir("copilot-cli", args.local), "copilot-cli", mode
         )
-    elif args.agent == "codex":
-        # Codex runs a shell and an MCP client both; the templates pick whichever is there. The
-        # config goes first: it is the step that can refuse, and a refusal must leave nothing
-        codex_outcome = install_codex_mcp(store)
-        conflicts = _install_skill_templates(
-            _agent_command_dir("codex", args.local), "codex", mode
-        )
-        trigger_outcome = _append_trigger_rule(_agent_instructions_file("codex", args.local))
+    elif args.agent in _SHARED:
+        root = _agent_command_dir(args.agent, args.local)
+        owners = shared_skills.inspect_owners(root, _shared_files(), TRIGGER_SENTINEL)
+        if args.agent == "codex":
+            codex_outcome = install_codex_mcp(store)
+        owners.add(shared_skills.owner(args.agent, owners))
+        shared_skills.save_owners(root, owners)
+        conflicts = _install_skill_templates(root, args.agent, mode)
+        if args.agent == "codex":
+            trigger_outcome = _append_trigger_rule(_agent_instructions_file("codex", args.local))
 
     trigger_note = _TRIGGER_RULE_NOTES.get(trigger_outcome, "")
     # the verb itself carries the outcome for a reader who stops at line one

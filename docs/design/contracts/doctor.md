@@ -5,6 +5,14 @@ why each check is shaped as it is. Added by US-06: "no results" can mean an empt
 another store, an executable that no longer starts, or a write the filesystem refuses, and
 before doctor the only way to tell them apart was comparing configs by hand.
 
+## Shared skills
+
+`doctor --agent skills` checks the shell and five templates. It leaves client
+permissions unverified and requires no MCP setup or trigger rule. Both `skills`
+and `codex` check the shared installation record and reject unsafe paths.
+A missing claim on another installation's files is a warning with the command
+to keep them independently. A damaged record is an error.
+
 ## Replacement integrity
 
 `engmem doctor --integrity [--store PATH]` runs only the store checks in

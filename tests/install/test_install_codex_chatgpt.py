@@ -80,12 +80,13 @@ def test_codex_installs_one_skill_per_template_under_the_agents_skills_root(env,
 
 
 @pytest.mark.parametrize("mode", ["daily", "research"])
-def test_codex_skill_bodies_mention_skills_the_way_codex_invokes_them(env, tmp_path, mode):
+@pytest.mark.parametrize("agent", ["codex", "skills"])
+def test_shared_skills_use_portable_names_and_show_codex_invocations(env, tmp_path, mode, agent):
     """Codex mentions a skill as `$name`; a `/engmem.save` left in a body points at nothing."""
     home, _ = env
     assert main(["mode", "set", mode]) == 0
 
-    _install("--agent", "codex", "--store", str(tmp_path / "store"))
+    assert _install("--agent", agent, "--store", str(tmp_path / "store")) == 0
 
     bodies = {
         name: (_skills_root(home) / name / "SKILL.md").read_text(encoding="utf-8")
@@ -94,9 +95,11 @@ def test_codex_skill_bodies_mention_skills_the_way_codex_invokes_them(env, tmp_p
     for name, body in bodies.items():
         assert "`/engmem" not in body and "# /engmem" not in body, f"{name}: a slash command survived"
         assert "$ARGUMENTS" not in body, f"{name}: `$ARGUMENTS` reads as a skill mention in Codex"
-    assert "`$engmem-save`" in bodies["engmem"]
-    assert "`$engmem-save-quick`" in bodies["engmem-save"]
-    assert "`$engmem`" in bodies["engmem-save-quick"]
+        assert f"In Codex, use `${name}`" in body
+        assert body.count("$engmem") == 1
+    assert "`engmem-save`" in bodies["engmem"]
+    assert "`engmem-save-quick`" in bodies["engmem-save"]
+    assert "`engmem`" in bodies["engmem-save-quick"]
     if mode == "research":
         assert "`~/Developer/engmem`" in bodies["engmem-save"], (
             "a store path is not a command reference"

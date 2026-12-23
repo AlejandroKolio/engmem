@@ -308,7 +308,7 @@ def test_capture_rejects_a_switch_between_two_enabled_workspaces(project):
 
 def test_suggest_names_each_clients_save_command(project):
     out = cli(project, "capture", "set", "suggest")
-    assert all(name in out for name in ("/engmem.save", "$engmem-save", "/engmem-save"))
+    assert all(name in out for name in ("/engmem.save", "$engmem-save", "/engmem-save", "skill engmem-save"))
 
 
 def test_implicit_workspace_requires_the_original_key_before_reading_stdin(project, monkeypatch, capsys):

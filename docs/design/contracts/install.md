@@ -99,13 +99,33 @@ edited, and so does `uninstall`. Stopping before writing anything was rejected, 
 to compare against. Replacing the file and keeping a backup was rejected, because the edit
 would silently stop taking effect.
 
-`uninstall` still removes an edited template. It is the user's own request to remove engmem's
-files, and refusing it would leave a command the user just asked to be rid of.
+Outside the shared skills directory, `uninstall` still removes edited templates.
+
+## Shared skills
+
+`skills` and `codex` render the same five files in `~/.agents/skills`. Each uses the
+skill name for cross-references and shows the Codex invocation once. Only `codex`
+writes a trigger rule and MCP configuration.
+
+A single `.engmem-owners.json` beside the skill directories records `skills` and
+each `codex:<resolved CODEX_HOME>` once. The same files can serve multiple stores.
+A profile's MCP entry alone cannot establish ownership because users can supply
+their own. Install and uninstall use the same document lock and replace the
+record atomically. Before this record existed only Codex installed these files,
+so migration checks for an unchanged matching template and the original managed
+MCP block or trigger marker in the active profile before assigning it ownership.
+If that evidence is missing, the command asks for the original `CODEX_HOME`.
+A malformed record, link or non-regular skill file stops the operation before
+any Codex configuration is changed.
+
+Removing one owner leaves the files intact for the rest. The last uninstall
+checks the template name and body digest of each skill and pending copy before
+deleting it. Edits and unrelated files stay in place.
 
 ## A home copy carries the saved mode
 
 The copies under the user's home (`~/.claude/commands`, `~/.copilot/skills`, and
-`~/.agents/skills` for Codex) are rendered for the saved mode (`install.copy_mode`): a daily user's
+`~/.agents/skills` for Codex and shared skills) are rendered for the saved mode (`install.copy_mode`): a daily user's
 copy has no research steps, a research user's no daily ones (`contracts/prompt-templates.md`,
 "Each target gets the branches it can take"). A project copy (`.github/prompts`, `--local`) is
 read by people whose modes differ, so it keeps both. A home copy installed while the saved mode

@@ -710,6 +710,7 @@ def test_an_edited_new_file_outlives_a_template_that_is_engmems_again(
 @pytest.mark.parametrize("agent,relative,subject", [
     ("claude", ".claude/commands/engmem.md", "template"),
     ("codex", ".agents/skills/engmem/SKILL.md", "skill"),
+    ("skills", ".agents/skills/engmem/SKILL.md", "skill"),
     ("copilot-cli", ".copilot/skills/engmem/SKILL.md", "skill"),
 ])
 def test_same_version_stale_managed_instructions_warn_until_reinstalled(

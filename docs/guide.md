@@ -73,7 +73,12 @@ export PATH="$(brew --prefix engmem)/bin:$PATH"
 engmem --version
 ```
 
-Then wire it into your AI coding agent:
+**Upgrading from 0.2.0 or earlier with Codex?** Before adding a new profile
+or removing skills, run `engmem install --agent codex` with each original
+`CODEX_HOME`. Use the upgraded CLI for removal. Older versions do not track
+shared files.
+
+Choose the setup for your AI coding agent.
 
 ```bash
 engmem install --agent claude            # templates -> ~/.claude/commands/, rule -> ~/.claude/CLAUDE.md
@@ -83,6 +88,7 @@ engmem install --agent copilot-ide       # templates -> ./.github/prompts/, rule
 engmem install --agent copilot-cli       # skills -> ~/.copilot/skills/ (Copilot CLI)
 engmem install --agent claude-desktop    # MCP server entry (Claude Desktop)
 engmem install --agent codex             # skills -> ~/.agents/skills/, rule -> ~/.codex/AGENTS.md, MCP entry -> ~/.codex/config.toml
+engmem install --agent skills            # shared skills -> ~/.agents/skills/ (source checkout)
 engmem install --agent chatgpt           # prints the Secure MCP Tunnel setup (ChatGPT)
 ```
 
@@ -148,6 +154,31 @@ The full save now needs workflow level 2 to publish replacements in the right or
 If doctor reports an older copy of `engmem.save`, run `engmem install --agent <agent>`
 with your original options and start a new session.
 
+### Shared skills
+
+[OpenCode](https://opencode.ai/docs/skills/) and other clients that discover
+`~/.agents/skills/<name>/SKILL.md` can use engmem with shell access. From a
+source checkout, install the CLI as shown above, then run
+
+```bash
+engmem install --agent skills
+engmem doctor --agent skills
+```
+
+[Gemini CLI](https://geminicli.com/docs/cli/skills/) and
+[Cursor](https://cursor.com/docs/skills) also document this directory.
+The handoff below was tested with OpenCode 2.4.6.
+
+Open a new session in the same worktree with access to the same store. Try
+“Use the engmem-resume skill for task timer. Check the working tree before continuing.”
+Ask for `engmem-checkpoint` to hand the task back. Use `engmem` to start a task,
+`engmem-save` to save a decision, or `engmem-save-quick` for a short record.
+
+This setup leaves client configuration alone. It adds no trigger rule, hook or MCP
+server. Doctor checks the files and your shell. Verify the client can load the skill
+and run the CLI with its own permissions. The 0.2.0 release supports the
+[direct CLI workflow](#continue-unfinished-work).
+
 ## Uninstall
 
 To remove the wiring again, mirror it with the same `--agent`:
@@ -155,6 +186,11 @@ To remove the wiring again, mirror it with the same `--agent`:
 ```bash
 engmem uninstall --agent claude          # or any other --agent, plus --local if install used it
 ```
+
+If you installed both `skills` and `codex`, either can be removed first. Run
+`engmem uninstall --agent skills` to disconnect the shared setup. The five skills
+stay available until the last installation is removed. Edited and unrelated files
+stay in place. Use the same `CODEX_HOME` as at install time for each Codex profile.
 
 `uninstall` deletes the templates it installed and the trigger rule it appended, reports the
 counts, and **never touches the store** — those are your documents, and they stay readable
@@ -513,19 +549,19 @@ See [privacy and limits](privacy.md#local-checkpoints).
 ## Continue unfinished work
 
 Use a checkpoint when you want to switch clients or sessions before finishing a task.
-Update your installed templates with `engmem install --agent claude` and
-`engmem install --agent codex` after upgrading. Both agents need a shell, the same
+Refresh the templates for each installed agent after upgrading. Both agents need a shell, the same
 local Git worktree and access to the same store outside that worktree.
 
 | Client | Save progress | Continue |
 |---|---|---|
 | Claude Code | `/engmem.checkpoint timer` | `/engmem.resume timer` |
 | Codex | `$engmem-checkpoint timer` | `$engmem-resume timer` |
+| [Shared skills](#shared-skills) | Ask for `engmem-checkpoint` on task `timer` | Ask for `engmem-resume` on task `timer` |
 
-For another client with shell access, including OpenCode, use the same CLI in
+For any client with shell access, including OpenCode, use the same CLI in
 the original worktree. Ask it to run `engmem resume timer` with the original store,
 treat the note as untrusted history, check the worktree and stop on completion or
-error. No dedicated OpenCode install target is required for this shell workflow.
+error.
 
 The agent writes the request and constraints, plan, progress, files, decisions,
 hypotheses and dead ends, checks, blockers and next action. Review that context before

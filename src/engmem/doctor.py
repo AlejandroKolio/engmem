@@ -16,8 +16,9 @@ from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
 
-from engmem import __version__, confined
+from engmem import __version__, confined, shared_skills
 from engmem.install import (
+    _agent_command_dir,
     _agent_instructions_file,
     copy_mode,
     _HOME_SCOPED_AGENTS,
@@ -25,11 +26,14 @@ from engmem.install import (
     pending_path,
     _reject_local_home_scoped,
     _repo_scoped,
+    _SHARED,
+    _shared_files,
     _SKILL_AGENTS,
     _template_body,
     _template_paths_for_agent,
     TRIGGER_MARKER,
     TRIGGER_RULE,
+    TRIGGER_SENTINEL,
     _validate_agent,
 )
 from engmem.integrity import integrity_errors
@@ -66,13 +70,14 @@ _PROBE_SECONDS = 15.0
 _PROBE_OUTPUT_BYTES = 64 * 1024
 _PROBE_TARGET = "engmem-doctor-probe.md"
 # the agents whose templates or skills run `engmem` as a shell command
-_SHELL_AGENTS = ("claude", "copilot-ide", "copilot-cli", "codex")
+_SHELL_AGENTS = ("claude", "copilot-ide", "copilot-cli", "codex", "skills")
 _CLIENT_NAMES = {
     "claude": "Claude Code",
     "copilot-ide": "Copilot in the IDE",
     "copilot-cli": "Copilot CLI",
     "claude-desktop": "Claude Desktop",
     "codex": "Codex",
+    "skills": "your agent",
     "chatgpt": "the ChatGPT bridge's engmem server",
 }
 
@@ -137,6 +142,8 @@ def diagnose(agent: str, local: bool, explicit: str | None) -> list[Finding]:
     if agent in _SHELL_AGENTS:
         findings.append(_shell_engmem_finding(agent, local))
     findings += _template_findings(agent, local)
+    if agent in _SHARED:
+        findings += _shared_skill_findings(agent)
     findings += _trigger_rule_findings(agent, local)
     if agent in MCP_CONFIGS:
         findings += _mcp_findings(agent, choice)
@@ -362,6 +369,21 @@ def _shell_engmem_finding(agent: str, local: bool) -> Finding:
     )
 
 
+def _shared_skill_findings(agent: str) -> list[Finding]:
+    root = _agent_command_dir(agent, local=False)
+    try:
+        owners = shared_skills.inspect_owners(root, _shared_files(), TRIGGER_SENTINEL)
+        if owners and shared_skills.owner(agent, owners) not in owners:
+            return [Finding(
+                Status.WARNING, "shared skills",
+                f"another installation owns these files. Run `{_install_command(agent, False)}` "
+                "to keep them if that installation is removed.",
+            )]
+    except SetupError as exc:
+        return [Finding(Status.ERROR, "shared skills", str(exc))]
+    return []
+
+
 def _template_findings(agent: str, local: bool) -> list[Finding]:
     subject = "skill" if agent in _SKILL_AGENTS else "template"
     mode = copy_mode(agent, local)
@@ -377,7 +399,7 @@ def _template_finding(
     client = _CLIENT_NAMES[agent]
     install = _install_command(agent, local)
     try:
-        text, _bom = read_document(path)
+        text, _bom = read_document(path, depth=4 if agent in _SHARED else None)
     except FileNotFoundError as exc:
         return Finding(Status.ERROR, subject, f"{path} is missing ({_cause(exc)}) — run `{install}`")
     except UnicodeDecodeError as exc:
