@@ -75,8 +75,9 @@ engmem --version
 
 **Upgrading from 0.2.0 or earlier with Codex?** Before adding a new profile
 or removing skills, run `engmem install --agent codex` with each original
-`CODEX_HOME`. Use the upgraded CLI for removal. Older versions do not track
-shared files.
+`CODEX_HOME` and its original store (pass `--store PATH` if needed). This updates
+the managed MCP entry. Restart the client. Use the upgraded CLI for removal.
+Older versions do not track shared files.
 
 Choose the setup for your AI coding agent.
 
@@ -88,7 +89,7 @@ engmem install --agent copilot-ide       # templates -> ./.github/prompts/, rule
 engmem install --agent copilot-cli       # skills -> ~/.copilot/skills/ (Copilot CLI)
 engmem install --agent claude-desktop    # MCP server entry (Claude Desktop)
 engmem install --agent codex             # skills -> ~/.agents/skills/, rule -> ~/.codex/AGENTS.md, MCP entry -> ~/.codex/config.toml
-engmem install --agent skills            # shared skills -> ~/.agents/skills/ (source checkout)
+engmem install --agent skills            # shared skills -> ~/.agents/skills/ (0.3.0+)
 engmem install --agent chatgpt           # prints the Secure MCP Tunnel setup (ChatGPT)
 ```
 
@@ -157,8 +158,18 @@ with your original options and start a new session.
 ### Shared skills
 
 [OpenCode](https://opencode.ai/docs/skills/) and other clients that discover
-`~/.agents/skills/<name>/SKILL.md` can use engmem with shell access. From a
-source checkout, install the CLI as shown above, then run
+`~/.agents/skills/<name>/SKILL.md` can use engmem with shell access. Install
+engmem 0.3.0 or later.
+
+**Already used Codex with 0.2.0 or earlier?** Run `engmem install --agent codex`
+with each original `CODEX_HOME` and its original store first (pass `--store PATH`
+if needed). This refreshes the managed MCP entry. Restart the client.
+If engmem cannot identify the original
+profile even with that setting, move just the five engmem skill directories
+listed below to a backup outside the skills directory. Reinstall each Codex
+profile and review your edits before reapplying them.
+
+To connect a shared-skills client, run
 
 ```bash
 engmem install --agent skills
@@ -176,7 +187,7 @@ Ask for `engmem-checkpoint` to hand the task back. Use `engmem` to start a task,
 
 This setup leaves client configuration alone. It adds no trigger rule, hook or MCP
 server. Doctor checks the files and your shell. Verify the client can load the skill
-and run the CLI with its own permissions. The 0.2.0 release supports the
+and run the CLI with its own permissions. If you still use 0.2.0, follow the
 [direct CLI workflow](#continue-unfinished-work).
 
 ## Uninstall
