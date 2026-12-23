@@ -204,7 +204,7 @@ def test_a_read_only_server_on_an_unwritable_store_names_telemetry_alone(store):
 
 
 @pytest.mark.parametrize("role", [None, "decisions"])
-def test_one_published_corpus_per_search(store, monkeypatch, role):
+def test_one_published_corpus_without_draft_pass(store, monkeypatch, role):
     loaded = load_store(store / "sessions")
     corpus = Mock(wraps=scoring.ranking_corpus)
     monkeypatch.setattr(scoring, "ranking_corpus", corpus)
