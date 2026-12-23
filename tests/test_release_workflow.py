@@ -61,7 +61,7 @@ def test_ci_runs_the_full_matrix_in_parallel():
     assert args[args.index("--group") + 1] == "dev"
     assert suite["env"]["TMPDIR"] == "${{ runner.temp }}"
     assert args[args.index("pytest"):] == [
-        "pytest", "-q", "-n", "3", "--dist=loadfile", "--durations=20",
+        "pytest", "-q", "-n", "4", "--dist=loadfile", "--durations=20",
         "--basetemp=${{ runner.temp }}/pt",
     ]
 

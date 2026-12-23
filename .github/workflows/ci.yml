@@ -39,7 +39,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: >-
           uv run --locked --managed-python --python ${{ matrix.python-version }} --group dev
-          pytest -q -n 3 --dist=loadfile --durations=20 --basetemp="${{ runner.temp }}/pt"
+          pytest -q -n 4 --dist=loadfile --durations=20 --basetemp="${{ runner.temp }}/pt"
 
   runtime-dependencies:
     # engmem's runtime is pyyaml and markdown-it-py, nothing else. A dev-only tool

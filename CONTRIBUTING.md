@@ -19,13 +19,17 @@ OS and Python pair runs in its own job so the suites can run in parallel.
 The macOS jobs use Intel runners. A new push to a pull request cancels the
 previous CI run for that PR. Pushes to the default branch run independently.
 
-Each job runs three pytest workers. Keeping each file on one worker lets the
+Keep small, dependent changes in separate commits within one PR when they
+can be reviewed and released together. Every extra PR runs the full matrix
+and a squash merge can require another run for each dependent branch.
+
+Each test job runs four pytest workers. Keeping each file on one worker lets the
 end-to-end tests share expensive module fixtures. CI reports the 20 slowest
 test phases. To reproduce the parallel run locally on macOS or Linux, use a
 fresh directory under the system temp root so the extra worker directory fits
 within the 160-byte limit for end-to-end sandbox paths.
 
-    base=$(mktemp -d) && uv run --locked pytest -q -n 3 --dist=loadfile --durations=20 --basetemp="$base/pt"
+    base=$(mktemp -d) && uv run --locked pytest -q -n 4 --dist=loadfile --durations=20 --basetemp="$base/pt"
 
 Squash merge is the only merge method; write the PR title as the commit message you
 want in the history.
