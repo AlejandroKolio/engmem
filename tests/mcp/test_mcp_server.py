@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -1411,3 +1412,25 @@ def test_mcp_text_is_the_cli_stdout_with_the_channels_own_note(tmp_path, capsys,
     assert rpc.text(result) == cli_stdout.rstrip("\n").replace(
         UNATTRIBUTED_CLI_NOTE, UNATTRIBUTED_MCP_NOTE
     )
+
+
+def test_only_search_scans_for_stray_documents(store, monkeypatch):
+    scan = Mock(wraps=mcp_server.stray_documents)
+    monkeypatch.setattr(mcp_server, "stray_documents", scan)
+    session = "20260101-widget-cache"
+    row = {"session_id": session, "surfaced": ["prior"], "result": "hit"}
+    (store / "telemetry.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    calls = [
+        ("engmem_read", {"id": session}, 0),
+        ("engmem_record_baseline", {"session_id": session, "tokens": 100}, 0),
+        ("engmem_record_feedback", {
+            "session_id": session, "doc_id": "prior", "assessment": "helped"
+        }, 0),
+        ("engmem_search", {"query": "WidgetCache"}, 1),
+        ("engmem_search_by_role", {"query": "WidgetCache", "role": "decisions"}, 1),
+    ]
+    for name, arguments, expected in calls:
+        scan.reset_mock()
+        result, error = rpc.call(store, name=name, arguments=arguments)
+        assert not error, rpc.text(result)
+        assert scan.call_count == expected, name

@@ -128,7 +128,7 @@ class _StoreLoadError(Exception):
 _KEPT_DOCS: KeptByPath[Doc] = KeptByPath()
 
 
-def _load_store_for_tool(store: Path) -> tuple[LoadResult, list[Path], list[str]]:
+def _load_store_for_tool(store: Path) -> LoadResult:
     """Loads `sessions/`, raising `_StoreLoadError` rather than returning on a broken store."""
     sessions_dir = store / "sessions"
 
@@ -148,16 +148,7 @@ def _load_store_for_tool(store: Path) -> tuple[LoadResult, list[Path], list[str]
     for problem in result.warnings:
         print(f"engmem-mcp: {problem.message}", file=sys.stderr)
 
-    try:
-        strays, stray_scan_errors = stray_documents(store)
-    except OSError as exc:
-        # distinct from load_store's handling above: the store root itself
-        # being unscannable, not sessions/
-        raise _StoreLoadError(
-            f"error: could not scan {store} for stray markdown files: {exc}"
-        ) from exc
-
-    return result, strays, stray_scan_errors
+    return result
 
 
 def _run_search_for_tool(
@@ -171,9 +162,13 @@ def _run_search_for_tool(
 ) -> tuple[str, bool]:
     """`(text, is_error)`: the composed result the CLI prints, carried in the tool result."""
     try:
-        result, strays, stray_scan_errors = _load_store_for_tool(store)
+        result = _load_store_for_tool(store)
     except _StoreLoadError as exc:
         return str(exc), True
+    try:
+        strays, stray_scan_errors = stray_documents(store)
+    except OSError as exc:
+        return f"error: could not scan {store} for stray markdown files: {exc}", True
 
     for scan_error in stray_scan_errors:
         print(f"engmem-mcp: {scan_error}", file=sys.stderr)
@@ -189,7 +184,7 @@ def _run_search_for_tool(
 
 def _handle_record_feedback(arguments: dict, store: Path) -> tuple[str, bool]:
     try:
-        result, _, _ = _load_store_for_tool(store)
+        result = _load_store_for_tool(store)
         entry = feedback.record(
             store, {d.id for d in result.docs},
             session_id=arguments["session_id"], doc_id=arguments["doc_id"],
@@ -214,7 +209,7 @@ def _handle_record_baseline(arguments: dict, store: Path) -> tuple[str, bool]:
     tokens = _optional_number(arguments, "tokens", integer=True)
     seconds = _optional_number(arguments, "seconds", integer=False)
     try:
-        result, _, _ = _load_store_for_tool(store)
+        result = _load_store_for_tool(store)
         entry = cost.record_baseline(
             store, {d.id for d in result.docs}, session_id=arguments["session_id"],
             tokens=tokens, seconds=seconds, call_id=arguments.get("call_id"), channel="mcp",
@@ -233,7 +228,7 @@ def _handle_read(arguments: dict, store: Path) -> tuple[str, bool]:
         )
     session_id = (arguments.get("session_id") or "").strip() or None
     try:
-        result, _, _ = _load_store_for_tool(store)
+        result = _load_store_for_tool(store)
         return compose_read(
             store, result.docs, arguments["id"], role, session_id, "mcp", result.errors
         ), False
