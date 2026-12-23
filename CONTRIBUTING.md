@@ -43,6 +43,10 @@ The tag triggers `release.yml`. It checks the version, runs the suite, builds
 both distributions and publishes to PyPI. Verify the wheel and source archive
 on PyPI before creating the GitHub release from the same tag and release notes.
 
+After verifying the PyPI release, update the [Homebrew formula](https://github.com/AlejandroKolio/homebrew-tap/blob/main/Formula/engmem.rb)
+with the source archive URL and SHA-256. Check its resources against the release’s
+`uv.lock` and follow the [tap’s verification steps](https://github.com/AlejandroKolio/homebrew-tap#updating-the-formula).
+
 ### Build dependencies
 
 Every `uv build` (the release and CI's packaging jobs) installs its build backend from

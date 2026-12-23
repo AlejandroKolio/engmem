@@ -58,9 +58,19 @@ Whether it genuinely changed a decision is a human column, filled in by hand.
 
 ## Install and connect an agent
 
+Choose one installation method. You’ll need Git to initialize the store.
+
+- With **[Homebrew](https://github.com/AlejandroKolio/homebrew-tap)**, run `brew install alejandrokolio/tap/engmem`. Homebrew supplies Python.
+- With **Python 3.11+**, run `uv tool install engmem` or `pipx install engmem`.
+- **From a source checkout**, run `uv tool install --editable .` or `pipx install .`.
+
+If you have several copies, use `type -a engmem` in Bash or Zsh to check which
+one runs first. The copy that configures Codex or Claude Desktop sets the
+interpreter for its managed MCP entry. To select Homebrew in this shell, run
+
 ```bash
-uv tool install engmem           # or: pipx install engmem
-uv tool install --editable .     # from a source checkout; or: pipx install .
+export PATH="$(brew --prefix engmem)/bin:$PATH"
+engmem --version
 ```
 
 **Upgrading from 0.2.0 or earlier with Codex?** Before adding a new profile
@@ -128,6 +138,9 @@ the trigger rule or touches existing store content. A template or skill you edit
 overwritten: install leaves it, puts its new version beside it as `<file>.engmem-new`, prints a
 `conflict:` line with both paths and exits 2. Carry any edit you want to keep into the new file,
 move it over the old one, and re-run.
+
+For a Homebrew upgrade, run `brew update` and `brew upgrade engmem`.
+The formula uses a stable interpreter path for managed MCP entries.
 
 After an upgrade, run `engmem doctor --agent <agent>` from the installation you intend
 to use. If it reports different builds with the same version, check which executable
@@ -198,6 +211,9 @@ later install reuses them; delete `~/.config/engmem/` (`%APPDATA%\engmem\` on Wi
 the disposable caches under `~/.cache/engmem/` (`$XDG_CACHE_HOME/engmem/` when set) for a full removal.
 Everything else engmem recorded is inside the store, so deleting the store removes it too. A
 walkthrough's demo directory ([walkthroughs](#check-the-setup-doctor-and-walkthroughs)) holds a store of its own; delete the directory as a whole.
+
+If you installed with Homebrew, finish disconnecting your agents before
+running `brew uninstall engmem` to remove the CLI.
 
 ## The store
 
@@ -671,6 +687,10 @@ Use this CLI mode to discover an English note such as *Payment idempotency* from
 Russian question. It requires a one-time manual setup. In a Python 3.11 virtual
 environment with engmem installed, add the tested optional packages. For a pipx
 installation, replace `python -m pip install` with `pipx inject engmem`.
+
+The Homebrew formula has an isolated Python environment without these optional
+packages. For `--semantic`, run the `engmem` executable from the virtual
+environment or pipx installation where you added them.
 
 ```bash
 python -m pip install numpy==2.4.6 tokenizers==0.22.2 onnxruntime==1.32.0
