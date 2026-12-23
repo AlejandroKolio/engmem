@@ -171,10 +171,6 @@ def _opened(cell: dict | None) -> str:
     return f"{cell['opened']}/{cell['opened_n']}" if cell and cell["opened_n"] else "–"
 
 
-def _tokens(cell: dict | None, key: str = "tokens") -> str:
-    return f"{cell[key]:.0f}" if cell else "–"
-
-
 def _paired_cost(runs: list[dict], cls: int, reference: str) -> tuple[float, float, int] | None:
     """Mean cached turn tokens of E and the reference over the tasks both answered correctly."""
     by_task: dict[str, dict[str, dict]] = defaultdict(dict)
