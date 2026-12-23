@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import selectors
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,30 +32,70 @@ class Snapshot:
     fingerprints: dict[str, str] = field(default_factory=dict)
 
 
+def _pipe_output(command: list[str], directory: Path) -> tuple[int, bytes, bool]:
+    with selectors.DefaultSelector() as streams, subprocess.Popen(
+        command, cwd=directory, env=_git_env(), stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as process:
+        try:
+            deadline = time.monotonic() + GIT_LOOKUP_SECONDS
+            streams.register(process.stdout, selectors.EVENT_READ)
+            streams.register(process.stderr, selectors.EVENT_READ)
+            output = bytearray()
+            warned = False
+            while streams.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not (ready := streams.select(remaining)):
+                    raise subprocess.TimeoutExpired(command, GIT_LOOKUP_SECONDS)
+                for key, _ in ready:
+                    chunk = os.read(key.fd, 65536)
+                    if not chunk:
+                        streams.unregister(key.fileobj)
+                    elif key.fileobj is process.stderr:
+                        warned = True
+                    elif len(output) + len(chunk) > MAX_LISTING:
+                        raise OverflowError
+                    else:
+                        output.extend(chunk)
+            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+            return code, bytes(output), warned
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+def _file_output(command: list[str], directory: Path) -> tuple[int, bytes, bool]:
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        result = subprocess.run(
+            command, cwd=directory, env=_git_env(), timeout=GIT_LOOKUP_SECONDS,
+            stdout=output, stderr=errors, stdin=subprocess.DEVNULL,
+        )
+        output.seek(0)
+        data = output.read(MAX_LISTING + 1)
+        if len(data) > MAX_LISTING:
+            raise OverflowError
+        return result.returncode, data, bool(errors.tell())
+
+
 def _git(directory: Path, *args: str, optional: bool = False) -> bytes:
     git = on_path("git")
     if not git:
         raise ValueError("git is not on PATH")
-    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-        try:
-            result = subprocess.run(
-                [git, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", *args],
-                cwd=directory, env=_git_env(), timeout=GIT_LOOKUP_SECONDS,
-                stdout=output, stderr=errors, stdin=subprocess.DEVNULL,
-            )
-        except subprocess.TimeoutExpired:
-            raise ValueError(f"git {args[0]} timed out") from None
-        if optional and result.returncode == 1:
-            return b""
-        if result.returncode:
-            raise ValueError(f"git {args[0]} failed in this worktree")
-        if errors.tell() and args[0] in {"ls-files", "ls-tree"}:
-            raise ValueError(f"git {args[0]} reported a warning, listing may be incomplete")
-        output.seek(0)
-        data = output.read(MAX_LISTING + 1)
-        if len(data) > MAX_LISTING:
-            raise ValueError(f"git {args[0]} exceeded the listing limit")
-        return data
+    command = [git, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", *args]
+    capture = _pipe_output if os.name == "posix" else _file_output
+    try:
+        code, data, warned = capture(command, directory)
+    except OverflowError:
+        raise ValueError(f"git {args[0]} exceeded the listing limit") from None
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"git {args[0]} timed out") from None
+    if optional and code == 1:
+        return b""
+    if code:
+        raise ValueError(f"git {args[0]} failed in this worktree")
+    if warned and args[0] in {"ls-files", "ls-tree"}:
+        raise ValueError(f"git {args[0]} reported a warning, listing may be incomplete")
+    return data
 
 
 def worktree_root() -> Path:

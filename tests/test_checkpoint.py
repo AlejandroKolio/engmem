@@ -469,3 +469,48 @@ def test_late_agent_cannot_replace_newer_progress_or_reopen_completed_work(proje
 def test_findings_in_earlier_sections_with_spaces_survive_update(project):
     cli(project, "checkpoint", "timer", note=NOTE + "\n## Findings  \nUTC\n## Findings\n")
     assert "Findings" in cli(project, "checkpoint", "timer", note=NOTE, error=True)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX read-only sandbox")
+def test_read_checkpoint_without_temporary_files(project, monkeypatch, capsys):
+    import tempfile
+
+    from engmem.cli import main
+
+    def denied(*args, **kwargs):
+        raise PermissionError("no writable temporary directory")
+
+    cli(project, "checkpoint", "timer", note=NOTE)
+    folder = project / "src"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    monkeypatch.setattr(tempfile, "TemporaryFile", denied)
+    store = ["--store", str(project.parent / "memory")]
+    assert main(["checkpoints", *store]) == 0
+    assert "Repair the lantern timer" in capsys.readouterr().out
+    assert main(["resume", "timer", *store]) == 0
+    original = capsys.readouterr().out
+    assert NOTE in original and "worktree unchanged" in original
+    (project / "clock").write_bytes(b"two")
+    assert main(["resume", *store]) == 0
+    updated = capsys.readouterr().out
+    assert NOTE in updated and "worktree changed" in updated and "clock" in updated
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX Git pipes")
+@pytest.mark.parametrize(("script", "message"), [
+    ("import os; os.write(2, b'x' * 200000); print('ok')", "reported a warning"),
+    ("import os; os.write(1, b'x' * 200000)", "exceeded the listing limit"),
+    ("import time; time.sleep(10)", "timed out"),
+])
+def test_bounded_git_reads(tmp_path, monkeypatch, script, message):
+    from engmem import worktree
+
+    executable = tmp_path / "git"
+    executable.write_text(f"#!/bin/sh\nexec '{sys.executable}' -c \"{script}\"\n")
+    executable.chmod(0o700)
+    monkeypatch.setattr(worktree, "on_path", lambda name: str(executable))
+    monkeypatch.setattr(worktree, "MAX_LISTING", 65536)
+    monkeypatch.setattr(worktree, "GIT_LOOKUP_SECONDS", 2)
+    with pytest.raises(ValueError, match=message):
+        worktree._git(tmp_path, "ls-files")
