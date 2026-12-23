@@ -278,9 +278,7 @@ def _spine_score(query_tokens: list[_QueryToken], doc: Doc) -> tuple[float, dict
         if best_field is not None:
             matched_count += 1
             total_weight += best_weight
-            matched_fields.setdefault(best_field, [])
-            if qt.text not in matched_fields[best_field]:
-                matched_fields[best_field].append(qt.text)
+            matched_fields.setdefault(best_field, []).append(qt.text)
 
     if matched_count == 0:
         return 0.0, {}
@@ -676,7 +674,6 @@ def _search_core(
             # only the winning section is named on the explainability line;
             # section_hits itself still carries the full list to the renderer
             winner = section_hits[0]
-            matched_fields = dict(matched_fields)
             matched_fields[winner.section.locator] = list(winner.matched_tokens)
 
         strength = _strength(query_words, doc, matched)
@@ -698,10 +695,9 @@ def _search_core(
 
     # a single restricted token whose entity match clusters into 2+ differing
     # full forms is ambiguous; keep one representative per cluster (§7)
-    restricted_texts = {qt.text for qt in query_tokens if qt.restricted}
     ambiguous = False
-    if len(query_tokens) == 1 and restricted_texts:
-        short_token = next(iter(restricted_texts))
+    if len(query_tokens) == 1 and query_tokens[0].restricted:
+        short_token = query_tokens[0].text
         entity_matches = [
             h
             for h in scored
