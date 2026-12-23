@@ -28,7 +28,6 @@ from agentsim.sandbox import REPO_ROOT, TIMED_OUT, PathTooLong, Sandbox, padded_
 
 ARMS = ("E", "G", "G+", "N")
 HANDOFF_ARMS = ("E", "GN", "G", "N")
-ALL_ARMS = ("E", "G", "G+", "N", "GN")
 NOTES_HINT = "Earlier engineering notes, one Markdown file per past task, are in ./notes."
 ANSWER_SUFFIX = "Do not edit files. End with `ANSWER: …` and `SOURCES: …`."
 SIMULATED_USER_REPLY = "Yes, save it as shown. It supersedes no earlier decision. No usefulness feedback."
@@ -96,7 +95,6 @@ class LiveAgent:
     reply: Callable[[str, str, str], list[str]]
     usage: Callable[[str], dict]
     session: Callable[[str], str | None]
-    max_turns_enforced: bool
     final_text: Callable[[str], str]
     tool_calls: Callable[[str], list[dict]]
     model: Callable[[str], str]
@@ -270,7 +268,6 @@ AGENTS = {
         reply=_claude_resume,
         usage=claude_usage,
         session=claude_session,
-        max_turns_enforced=True,
         final_text=claude_final_text,
         tool_calls=claude_tool_calls,
         model=claude_model,
@@ -285,7 +282,6 @@ AGENTS = {
         reply=_codex_resume,
         usage=codex_usage,
         session=codex_session,
-        max_turns_enforced=False,
         final_text=codex_final_text,
         tool_calls=codex_tool_calls,
         model=codex_model,

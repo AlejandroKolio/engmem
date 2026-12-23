@@ -485,8 +485,7 @@ def surfaced_ids(outcome: SearchOutcome) -> list[str]:
         ids.append(note.doc.id)
         if note.successor is not None:
             ids += [note.successor.id, *(doc.id for doc in note.onward)]
-    seen: set[str] = set()
-    return [i for i in ids if not (i in seen or seen.add(i))]
+    return list(dict.fromkeys(ids))
 
 
 def render_search_results(
