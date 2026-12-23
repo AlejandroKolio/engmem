@@ -676,9 +676,12 @@ def render_role_search_results(
     role: str,
     scope_lead: str | None = None,
     checkout: SessionCheckout | None = None,
+    *, selected: tuple[list[RoleHit], int] | None = None,
 ) -> str:
     """A `--role` result: "nothing matched" and "matched, but none has this role" stay distinct."""
-    kept, n_with_role = select_role_hits(outcome, role_map, role)
+    if selected is None:
+        selected = select_role_hits(outcome, role_map, role)
+    kept, n_with_role = selected
     lead = f"{scope_lead}\nrole: {role}" if scope_lead else f"role: {role}"
     show_repos = bool(scope_lead)
 

@@ -13,7 +13,7 @@ import pytest
 from support.docs import FIXTURES
 from support.platform import requires_permission_enforcement
 
-from engmem import mcp_server, scoring, search_report
+from engmem import mcp_server, output, scoring, search_report
 from engmem.cli import main
 from engmem.search_report import _assemble, _Gap, _unwritable_note, compose, render_result
 from engmem.spine import load_store
@@ -216,3 +216,15 @@ def test_one_published_corpus_per_search(store, monkeypatch, role):
     assert row["surfaced"] == ["1000001-response-cache", "ttl-etag-revalidation-v2"]
     assert row["scope"]["n_searched"] == sum(d.status != "draft" for d in loaded.docs)
     assert corpus.call_count == 1, corpus.call_count
+
+
+def test_role_selection_runs_once(store, monkeypatch):
+    select = Mock(wraps=output.select_role_hits)
+    monkeypatch.setattr(output, "select_role_hits", select)
+    monkeypatch.setattr(search_report, "select_role_hits", select)
+    loaded = load_store(store / "sessions")
+    text = compose(store, loaded, [], [], "1000001", "decisions", "s1", "mcp")
+    (row,) = _rows(store)
+    assert "### 1000001-response-cache" in text
+    assert row["surfaced"] == ["1000001-response-cache", "ttl-etag-revalidation-v2"]
+    assert select.call_count == 1, select.call_count
