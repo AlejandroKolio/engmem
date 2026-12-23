@@ -72,7 +72,8 @@ def main(argv: list[str] | None = None) -> int:
         tokens = estimate_tokens(len(rendered.text.encode("utf-8")))
         # the ids actually shown, as telemetry records them: a substring of the text would count
         # `widget-cache` found whenever `widget-cache-v2` or a related line mentions it
-        hit = "found" if expected in surfaced_ids(rendered.outcome) else "not found"
+        ids = surfaced_ids(rendered.outcome, selection=rendered.selection)
+        hit = "found" if expected in ids else "not found"
         total += tokens
         found += hit == "found"
         print(f"| {query} | {expected} | {tokens} | {hit} |")

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from engmem import __version__, confined
-from engmem.output import SCOPE_NAME_DISPLAY_MAX, only_weak_shown, surfaced_ids
+from engmem.output import SCOPE_NAME_DISPLAY_MAX, Selection, _selected, only_weak_shown, surfaced_ids
 from engmem.scoring import Scope, SearchOutcome
 
 
@@ -87,6 +87,7 @@ def log_search(
     query: str,
     n_docs: int,
     outcome: SearchOutcome,
+    selection: Selection | None = None,
     session_id: str | None = None,
     channel: str = DEFAULT_CHANNEL,
     context_bytes: int = 0,
@@ -94,6 +95,8 @@ def log_search(
     exact: bool = False,
 ) -> OSError | None:
     """Appends one JSON line, returning the failure rather than raising."""
+    if selection is None:
+        selection = _selected(outcome)
     context_tokens_estimate = estimate_tokens(context_bytes)
     record = {
         "ts": datetime.now(timezone.utc).isoformat(),
@@ -108,10 +111,10 @@ def log_search(
         "channel": channel,
         "n_docs": n_docs,
         "hits": [{"id": h.doc.id, "score": h.score} for h in outcome.hits],
-        "surfaced": surfaced_ids(outcome),  # what the reader was shown, incl. redirects
+        "surfaced": surfaced_ids(outcome, selection=selection),  # what the reader was shown, incl. redirects
         "result": _result_label(outcome),
         # beside `result`, never in it: a row reading `hit` keeps its meaning for every reader
-        **_weak_only_field(only_weak_shown(outcome)),
+        **_weak_only_field(only_weak_shown(selection)),
         "context_bytes": context_bytes,
         "context_tokens_estimate": context_tokens_estimate,
         # explicit null for the whole store, like `session_id`: a row predating the field
