@@ -23,6 +23,7 @@ from engmem.scoring import (
     SearchOutcome,
     SectionHit,
     Strength,
+    SupersededNote,
     repo_key,
 )
 from engmem.sections import Section, split_sections
@@ -421,7 +422,10 @@ def _near_duplicates(hits: list[Hit]) -> list[list[Hit]]:
     return ordered
 
 
-def _selected(outcome: SearchOutcome) -> tuple[list[_Shown], list, int]:
+Selection = tuple[list[_Shown], list[SupersededNote], int]
+
+
+def _selected(outcome: SearchOutcome) -> Selection:
     """Top-N shown hits plus the superseded redirects outranking them, so the renderers cannot
     drift, and how many hits no shown group holds; a group's members are counted, named or not."""
     groups = _near_duplicates(outcome.hits)[:TOP_N]
@@ -439,15 +443,15 @@ def _selected(outcome: SearchOutcome) -> tuple[list[_Shown], list, int]:
     return shown, notes, withheld
 
 
-def older_ids(outcome: SearchOutcome) -> set[str]:
+def older_ids(selection: Selection) -> set[str]:
     """The notes a shown near-duplicate stands for: named, their text never shown."""
-    shown, _, _ = _selected(outcome)
+    shown, _, _ = selection
     return {doc.id for entry in shown for doc in entry.older}
 
 
-def only_weak_shown(outcome: SearchOutcome) -> bool:
+def only_weak_shown(selection: Selection) -> bool:
     """Something was shown, and every hit and redirect shown is a weak candidate (US-14)."""
-    shown, notes, _ = _selected(outcome)
+    shown, notes, _ = selection
     items = [*(entry.hit for entry in shown), *notes]
     return bool(items) and all(item.weak for item in items)
 
@@ -477,9 +481,9 @@ def _weak_line(strength: Strength) -> str:
     )
 
 
-def surfaced_ids(outcome: SearchOutcome) -> list[str]:
+def surfaced_ids(outcome: SearchOutcome, *, selection: Selection | None = None) -> list[str]:
     """Every document id actually shown to the agent, in render order."""
-    shown, notes, _ = _selected(outcome)
+    shown, notes, _ = _selected(outcome) if selection is None else selection
     ids: list[str] = [entry.hit.doc.id for entry in shown]
     for note in notes:
         ids.append(note.doc.id)
@@ -493,6 +497,7 @@ def render_search_results(
     docs: list[Doc],
     scope_lead: str | None = None,
     checkout: SessionCheckout | None = None,
+    *, selection: Selection | None = None,
 ) -> str:
     """`scope_lead` is set for a scoped search: it leads the result, and every block then names
     its repository links. `checkout` is what each block's snapshot line compares against."""
@@ -500,8 +505,10 @@ def render_search_results(
     blocks: list[str] = [scope_lead] if scope_lead else []
     show_repos = bool(scope_lead)
 
-    shown, notes, withheld = _selected(outcome)
-    if only_weak_shown(outcome):
+    if selection is None:
+        selection = _selected(outcome)
+    shown, notes, withheld = selection
+    if only_weak_shown(selection):
         # right under the scope line, as `render_no_match` puts `none found`
         blocks = [f"{scope_lead}\n{NO_RELIABLE_MATCH}"] if scope_lead else [NO_RELIABLE_MATCH]
 
@@ -676,9 +683,12 @@ def render_role_search_results(
     role: str,
     scope_lead: str | None = None,
     checkout: SessionCheckout | None = None,
+    *, selected: tuple[list[RoleHit], int] | None = None,
 ) -> str:
     """A `--role` result: "nothing matched" and "matched, but none has this role" stay distinct."""
-    kept, n_with_role = select_role_hits(outcome, role_map, role)
+    if selected is None:
+        selected = select_role_hits(outcome, role_map, role)
+    kept, n_with_role = selected
     lead = f"{scope_lead}\nrole: {role}" if scope_lead else f"role: {role}"
     show_repos = bool(scope_lead)
 

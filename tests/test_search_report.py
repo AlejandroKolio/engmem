@@ -6,13 +6,14 @@ import errno
 import json
 import shutil
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from support.docs import FIXTURES
 from support.platform import requires_permission_enforcement
 
-from engmem import mcp_server, search_report
+from engmem import mcp_server, output, scoring, search_report
 from engmem.cli import main
 from engmem.search_report import _assemble, _Gap, _unwritable_note, compose, render_result
 from engmem.spine import load_store
@@ -200,3 +201,43 @@ def test_a_read_only_server_on_an_unwritable_store_names_telemetry_alone(store):
 
     (note,) = [n for n in text.splitlines() if n.startswith("note:") and "unattributed" not in n]
     assert note.startswith("note: telemetry not recorded (")
+
+
+@pytest.mark.parametrize("role", [None, "decisions"])
+def test_one_published_corpus_without_draft_pass(store, monkeypatch, role):
+    loaded = load_store(store / "sessions")
+    corpus = Mock(wraps=scoring.ranking_corpus)
+    monkeypatch.setattr(scoring, "ranking_corpus", corpus)
+    if hasattr(search_report, "ranking_corpus"):
+        monkeypatch.setattr(search_report, "ranking_corpus", corpus)
+    compose(store, loaded, [], [], "1000001", role, "s1", "cli",
+            scope=scoring.Scope(all_repos=True), name_drafts=False)
+    (row,) = _rows(store)
+    assert row["surfaced"] == ["1000001-response-cache", "ttl-etag-revalidation-v2"]
+    assert row["scope"]["n_searched"] == sum(d.status != "draft" for d in loaded.docs)
+    assert corpus.call_count == 1, corpus.call_count
+
+
+def test_role_selection_runs_once(store, monkeypatch):
+    select = Mock(wraps=output.select_role_hits)
+    monkeypatch.setattr(output, "select_role_hits", select)
+    monkeypatch.setattr(search_report, "select_role_hits", select)
+    loaded = load_store(store / "sessions")
+    text = compose(store, loaded, [], [], "1000001", "decisions", "s1", "mcp")
+    (row,) = _rows(store)
+    assert "### 1000001-response-cache" in text
+    assert row["surfaced"] == ["1000001-response-cache", "ttl-etag-revalidation-v2"]
+    assert select.call_count == 1, select.call_count
+
+
+def test_one_grouping_per_request(store, monkeypatch):
+    group = Mock(wraps=output._near_duplicates)
+    monkeypatch.setattr(output, "_near_duplicates", group)
+    loaded = load_store(store / "sessions")
+    for channel in ("cli", "mcp"):
+        text = compose(store, loaded, [], [], "1000001", None, "s1", channel)
+        assert "### 1000001-response-cache" in text
+    rows = _rows(store)
+    assert [row["channel"] for row in rows] == ["cli", "mcp"]
+    assert all(row["surfaced"] == ["1000001-response-cache", "ttl-etag-revalidation-v2"] for row in rows)
+    assert group.call_count == 2, group.call_count

@@ -188,6 +188,7 @@ class SearchOutcome:
     superseded_notes: list[SupersededNote]
     # the published corpus's section entries, so the draft pass does not load them again
     entries: list[SectionEntry] = field(default_factory=list, repr=False, compare=False)
+    n_searched: int = field(default=0, repr=False, compare=False)
 
 
 def _id_field_weight(
@@ -495,15 +496,9 @@ def search(
 ) -> SearchOutcome:
     corpus = ranking_corpus(docs, scope)
     entries = _build_section_index(corpus, docs)
-    outcome = _published_search(corpus, docs, query, entries, exact=exact)
-    return outcome
-
-
-def _published_search(
-    corpus: list[Doc], docs: list[Doc], query: str, entries: list[SectionEntry], *, exact: bool
-) -> SearchOutcome:
     outcome = _search_core(corpus, docs, query, entries, exact=exact)
     outcome.entries = entries
+    outcome.n_searched = len(corpus)
     if exact or outcome.hits or outcome.superseded_notes:
         return outcome
     forms = WordForms.for_query(query)
@@ -799,11 +794,8 @@ def search_with_role_sections(
     docs: list[Doc], query: str, scope: Scope | None = None, *, exact: bool = False
 ) -> tuple[SearchOutcome, dict[str, dict[str, Section]]]:
     """`search()` plus a `doc_id -> {role: Section}` map built from the same parse."""
-    corpus = ranking_corpus(docs, scope)
-    entries = _build_section_index(corpus, docs)
-    outcome = _published_search(corpus, docs, query, entries, exact=exact)
-    role_map = _role_index_from_entries(entries)
-    return outcome, role_map
+    outcome = search(docs, query, scope, exact=exact)
+    return outcome, _role_index_from_entries(outcome.entries)
 
 
 def role_coverage(docs: list[Doc]) -> dict[str, int]:

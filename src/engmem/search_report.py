@@ -11,6 +11,8 @@ from engmem.cost import OP_SEARCH, record_delivery
 from engmem.output import (
     RELATED_MAX,
     RoleHit,
+    Selection,
+    _selected,
     _escape_controls,
     older_ids,
     render_no_match,
@@ -26,7 +28,6 @@ from engmem.scoring import (
     Scope,
     SearchOutcome,
     matching_drafts,
-    ranking_corpus,
     search,
     search_with_role_sections,
 )
@@ -67,6 +68,7 @@ class RenderedResult:
     outcome: SearchOutcome
     role_hits: list[RoleHit] | None  # role search only
     n_searched: int  # the documents ranked: the store's published ones, or the scope's
+    selection: Selection | None = None
 
 
 def render_result(
@@ -79,20 +81,25 @@ def render_result(
 ) -> RenderedResult:
     """The ranked result for one query, before any store note. Its one I/O is `checkout`'s git
     lookup, made only when a shown record has an anchor to compare (contracts/provenance.md)."""
-    n_searched = len(ranking_corpus(docs, scope))
-    lead = scope_line(scope, n_searched) if scope is not None else None
     if role is not None:
         outcome, role_map = search_with_role_sections(docs, query, scope, exact=exact)
-        role_hits, _matched_role_total = select_role_hits(outcome, role_map, role)
-        text = render_role_search_results(outcome, role_map, role, lead, checkout)
+    else:
+        outcome = search(docs, query, scope, exact=exact)
+    n_searched = outcome.n_searched
+    lead = scope_line(scope, n_searched) if scope is not None else None
+    if role is not None:
+        selected = select_role_hits(outcome, role_map, role)
+        role_hits, _ = selected
+        text = render_role_search_results(outcome, role_map, role, lead, checkout, selected=selected)
         return RenderedResult(text, bool(role_hits), outcome, role_hits, n_searched)
 
-    outcome = search(docs, query, scope, exact=exact)
     surfaced = bool(outcome.hits or outcome.superseded_notes)
+    selection = _selected(outcome)
     text = (
-        render_search_results(outcome, docs, lead, checkout) if surfaced else render_no_match(lead)
+        render_search_results(outcome, docs, lead, checkout, selection=selection)
+        if surfaced else render_no_match(lead)
     )
-    return RenderedResult(text, surfaced, outcome, None, n_searched)
+    return RenderedResult(text, surfaced, outcome, None, n_searched, selection)
 
 
 DRAFTS_NAMED_MAX = 5
@@ -141,8 +148,9 @@ def _shown_docs(docs: list[Doc], rendered: RenderedResult) -> list[Doc]:
         ids = [role_hit.doc.id for role_hit in rendered.role_hits]
     else:
         ids = []
-        older = older_ids(rendered.outcome)
-        for doc_id in surfaced_ids(rendered.outcome):
+        assert rendered.selection is not None
+        older = older_ids(rendered.selection)
+        for doc_id in surfaced_ids(rendered.outcome, selection=rendered.selection):
             if doc_id in older:
                 continue
             ids.append(doc_id)
@@ -290,6 +298,7 @@ def compose(
     else:
         telemetry_error = log_search(
             telemetry_path, query=query, n_docs=len(loaded.docs), outcome=rendered.outcome,
+            selection=rendered.selection,
             session_id=session_id, channel=channel, context_bytes=context_bytes,
             scope=scope_record, exact=exact,
         )
