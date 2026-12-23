@@ -11,6 +11,8 @@ from engmem.cost import OP_SEARCH, record_delivery
 from engmem.output import (
     RELATED_MAX,
     RoleHit,
+    Selection,
+    _selected,
     _escape_controls,
     older_ids,
     render_no_match,
@@ -66,6 +68,7 @@ class RenderedResult:
     outcome: SearchOutcome
     role_hits: list[RoleHit] | None  # role search only
     n_searched: int  # the documents ranked: the store's published ones, or the scope's
+    selection: Selection | None = None
 
 
 def render_result(
@@ -91,10 +94,12 @@ def render_result(
         return RenderedResult(text, bool(role_hits), outcome, role_hits, n_searched)
 
     surfaced = bool(outcome.hits or outcome.superseded_notes)
+    selection = _selected(outcome)
     text = (
-        render_search_results(outcome, docs, lead, checkout) if surfaced else render_no_match(lead)
+        render_search_results(outcome, docs, lead, checkout, selection=selection)
+        if surfaced else render_no_match(lead)
     )
-    return RenderedResult(text, surfaced, outcome, None, n_searched)
+    return RenderedResult(text, surfaced, outcome, None, n_searched, selection)
 
 
 DRAFTS_NAMED_MAX = 5
@@ -143,8 +148,9 @@ def _shown_docs(docs: list[Doc], rendered: RenderedResult) -> list[Doc]:
         ids = [role_hit.doc.id for role_hit in rendered.role_hits]
     else:
         ids = []
-        older = older_ids(rendered.outcome)
-        for doc_id in surfaced_ids(rendered.outcome):
+        assert rendered.selection is not None
+        older = older_ids(rendered.selection)
+        for doc_id in surfaced_ids(rendered.outcome, selection=rendered.selection):
             if doc_id in older:
                 continue
             ids.append(doc_id)
@@ -292,6 +298,7 @@ def compose(
     else:
         telemetry_error = log_search(
             telemetry_path, query=query, n_docs=len(loaded.docs), outcome=rendered.outcome,
+            selection=rendered.selection,
             session_id=session_id, channel=channel, context_bytes=context_bytes,
             scope=scope_record, exact=exact,
         )

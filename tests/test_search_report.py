@@ -228,3 +228,16 @@ def test_role_selection_runs_once(store, monkeypatch):
     assert "### 1000001-response-cache" in text
     assert row["surfaced"] == ["1000001-response-cache", "ttl-etag-revalidation-v2"]
     assert select.call_count == 1, select.call_count
+
+
+def test_one_grouping_per_request(store, monkeypatch):
+    group = Mock(wraps=output._near_duplicates)
+    monkeypatch.setattr(output, "_near_duplicates", group)
+    loaded = load_store(store / "sessions")
+    for channel in ("cli", "mcp"):
+        text = compose(store, loaded, [], [], "1000001", None, "s1", channel)
+        assert "### 1000001-response-cache" in text
+    rows = _rows(store)
+    assert [row["channel"] for row in rows] == ["cli", "mcp"]
+    assert all(row["surfaced"] == ["1000001-response-cache", "ttl-etag-revalidation-v2"] for row in rows)
+    assert group.call_count == 2, group.call_count
