@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timezone
+from unittest.mock import Mock
 
 import pytest
 
@@ -637,3 +638,20 @@ def test_a_capped_row_still_reads_everywhere(tmp_path):
     assert [row.session_id for row in read_session_rows(jsonl_path)] == ["sess-9", "sess-1"]
     first = json.loads(jsonl_path.read_text(encoding="utf-8").splitlines()[0])
     assert (first["session_id"], first["context_bytes"]) == ("sess-9", 42)
+
+
+@pytest.mark.parametrize("role", [None, "decisions"])
+def test_search_writers_return_the_original_io_error(tmp_path, monkeypatch, role):
+    denied = PermissionError(13, "Permission denied")
+    append = Mock(side_effect=denied)
+    monkeypatch.setattr(telemetry.confined, "append_line", append)
+    path = tmp_path / "telemetry.jsonl"
+    docs = fixture_docs()
+    common = dict(query="1000001", n_docs=len(docs), exact=True)
+    if role is None:
+        error = log_search(path, outcome=search(docs, "1000001", exact=True), **common)
+    else:
+        error = log_role_search(path, role=role, role_hits=[], **common)
+    assert error is denied
+    assert append.call_count == 1
+    assert json.loads(append.call_args.args[2])["exact"] is True
