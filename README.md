@@ -34,11 +34,13 @@ A **checkpoint** belongs to the local Git worktree and store where you created i
 
 ## Quick start
 
-Install with [uv](https://docs.astral.sh/uv/) or `pipx install engmem`. You need Python 3.11+ and Git for the handoff.
+Install from the [engmem Homebrew tap](https://github.com/AlejandroKolio/homebrew-tap). Homebrew supplies Python.
 
 ```bash
-uv tool install engmem
+brew install alejandrokolio/tap/engmem
 ```
+
+With Python 3.11+, you can also use [uv](https://docs.astral.sh/uv/) (`uv tool install engmem`) or `pipx install engmem`. Choose one method. You’ll need Git for the handoff.
 
 **Try a handoff without an agent account.** In an existing Git repository, paste this into a POSIX shell. It uses a temporary store and leaves your working files alone.
 
