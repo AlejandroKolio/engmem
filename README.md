@@ -1,12 +1,15 @@
-<p align="center">
-  <img alt="engmem" src="https://raw.githubusercontent.com/AlejandroKolio/engmem/main/docs/brand/engmem-logo.png" width="124">
-</p>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AlejandroKolio/engmem/main/docs/brand/engmem-dark.svg">
+    <img alt="engmem" src="https://raw.githubusercontent.com/AlejandroKolio/engmem/main/docs/brand/engmem-light.svg" width="300">
+  </picture>
+</h1>
 
-# engmem
+<p align="center"><strong>Engineering decisions that follow you across agents and repositories</strong></p>
 
-**Start in Claude Code. Pick up in Codex. Keep the decision for your next project.**
-
-engmem gives your coding agents a shared memory in local Markdown files. Hand off a half-finished fix with the next test to run, then save the reason behind the fix so another project can use it.
+engmem keeps engineering decisions in **local Markdown files**. Save a decision with Codex in
+the orders repository. Later, Claude Code can find that decision, its rationale and its source
+before suggesting a change in the storefront repository.
 
 [![PyPI](https://img.shields.io/pypi/v/engmem.svg)](https://pypi.org/project/engmem/)
 [![CI](https://github.com/AlejandroKolio/engmem/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/AlejandroKolio/engmem/actions/workflows/ci.yml?query=branch%3Amain)
@@ -17,20 +20,42 @@ engmem gives your coding agents a shared memory in local Markdown files. Hand of
 
 ## One timeout, two agents, one order
 
-You're adding retries to checkout. Claude Code finds that the server can create an order even when the response never reaches the client. A retry with a new ID could place a second order. You switch agents before writing the regression test.
+An order goes through, but the reply never arrives. **Should a retry use a new `request_id`?**
 
-| When | What you type | What carries over |
-| --- | --- | --- |
-| In Claude Code | `/engmem.checkpoint retry` | The duplicate order risk and the missing test |
-| In Codex | `$engmem-resume retry` | The saved findings and next step, with a check for changes in your working tree |
-| After the test passes | `$engmem-save-quick` | A decision you can review and approve for future searches |
-| In the mobile app repo, later | `engmem search "order retry request_id"` | The decision to reuse the ID and any source you recorded |
+An early design used a fresh ID for each attempt to make requests easy to trace. After a
+retry created a duplicate order, the team replaced that rule and linked the old note to
+the new one. A search from the storefront now leads to the current decision.
+[Run this example locally](https://github.com/AlejandroKolio/engmem#try-the-demo).
 
-> **What Codex should check**
->
-> Reuse the original `request_id`. Simulate a lost response after the server accepts the order. Retry and check that only one order exists.
+![Terminal excerpt. Search follows the old decision to order-retries. The current note says to reuse one request_id per order and points to OrderBook.place_order.](https://raw.githubusercontent.com/AlejandroKolio/engmem/main/docs/brand/engmem-retry.svg)
 
-A **checkpoint** belongs to the local Git worktree and store where you created it. A **saved decision** is searchable from any project using that store. You choose which findings become decisions.
+The order service returns the existing order for a repeated ID. The agent now has a reason
+to generate the ID **once per order**, outside the retry loop.
+
+```diff
++ request_id = str(uuid.uuid4())
+  for attempt in range(attempts):
+      try:
+-         return service.place_order(str(uuid.uuid4()), item)
++         return service.place_order(request_id, item)
+      except TimeoutError:
+          if attempt + 1 == attempts:
+              raise
+```
+
+## Try the demo
+
+From the root of this repository, run the demo with Python 3.11+ and `uv`.
+No coding agent or API key is required.
+
+```bash
+uv run --isolated --locked --no-dev scripts/demo.py
+```
+
+The [demo](https://github.com/AlejandroKolio/engmem/blob/main/scripts/demo.py) creates two sample
+notes in a temporary store, runs the CLI search and reads the current decision. Look for
+`order-attempts: superseded by order-retries` and the source of the new rule.
+The demo removes the temporary store on exit.
 
 ## Quick start
 
@@ -42,50 +67,69 @@ brew install alejandrokolio/tap/engmem
 
 With Python 3.11+, you can also use [uv](https://docs.astral.sh/uv/) (`uv tool install engmem`) or `pipx install engmem`. Choose one method. You’ll need Git for the handoff.
 
-**Try a handoff without an agent account.** In an existing Git repository, paste this into a POSIX shell. It uses a temporary store and leaves your working files alone.
+Choose your client and run both commands in its row from a terminal.
 
-```bash
-store=$(mktemp -d)
-engmem checkpoint retry --store "$store" <<'NOTE'
-## Task
-Retry order submission after a timeout.
+| Client | Connect once | Check the setup |
+| --- | --- | --- |
+| Codex | `engmem install --agent codex` | `engmem doctor --agent codex` |
+| Claude Code | `engmem install --agent claude` | `engmem doctor --agent claude` |
 
-## Findings
-The first request may have succeeded. Reuse its request_id on retry.
+A warning about an empty store is expected before your first save. If Codex asks for permission
+to write outside the repository, check the store path with `engmem store show` before approving.
 
-## Next step
-Simulate a lost response and check that only one order exists.
-NOTE
-engmem resume retry --store "$store"
-```
+### Save a decision and find it again
 
-Look for the `request_id` finding and the next step. If the comparison is incomplete, check the files yourself. After your next edit to a tracked file, run `engmem resume retry --store "$store"` again in the same shell.
+In your project, start a new session and replace the example task with your own.
 
-**Connect your agents.** Run the commands for the clients you use, then start fresh sessions.
+| When | Codex | Claude Code |
+| --- | --- | --- |
+| Start the task | `$engmem Add retries to checkout` | `/engmem Add retries to checkout` |
+| Preview one decision | `$engmem-save-quick` | `/engmem.save.quick` |
 
-```bash
-engmem install --agent claude
-engmem install --agent codex
-engmem doctor --agent claude
-engmem doctor --agent codex
-```
+Review the decision, its reason and its source before confirming the save.
+For a full task record with lessons and pitfalls, use `$engmem-save` or `/engmem.save` instead.
 
-The demo store is separate. To hand off a real task, run `/engmem.checkpoint retry` in Claude Code. Open the same checkout in Codex and run `$engmem-resume retry`. Both agents need a shell and access to the same store. Codex may ask for permission to write outside the repository.
+Start a fresh session with the same store. Ask the agent to change the code you just worked
+on. Before it proposes a plan, check that it can name the earlier decision and its source.
 
-If you have several tasks, run `engmem checkpoints` and resume by ID. With no ID, `engmem resume` opens the newest unfinished task.
+For a guided example with separate demo repositories, follow the
+[Codex walkthrough](https://github.com/AlejandroKolio/engmem/blob/main/docs/walkthrough-codex.md)
+or [hand a task from Codex to Claude Code and back](https://github.com/AlejandroKolio/engmem/blob/main/docs/walkthrough-handoff.md).
 
-When finished, close the task with `engmem checkpoint retry --complete REVISION`, using the latest revision printed by checkpoint or resume. Saving a decision alone leaves the task open in manual mode.
+## Where engmem fits
 
-**Upgrading?** Refresh each client with your original install options and restart it. The [upgrade guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#install-and-connect-an-agent) explains how to preserve customized instructions.
+Keep instructions that apply to every task, such as how to run tests, in `AGENTS.md` or
+`CLAUDE.md`. The reason for reusing an order ID matters when someone changes the retry logic.
+Save that decision with its source so the next agent can find it from either repository.
 
-## What stays useful after the task ends?
+A text search for `request_id` finds both notes. engmem follows the link from the old decision
+to its replacement and gives the agent a version it can cite. The Markdown files are
+still yours to edit, search with grep or keep under version control.
 
-- **The reason.** Keep the rejected alternative, the evidence and where to verify it. A later agent can read just the [decision section](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#read-export-and-write-documents).
-- **The current answer.** When a decision changes, [link its replacement](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#replace-one-decision). Follow a named decision with `engmem history ID` and review possible contradictions with `engmem conflicts`.
-- **The right scope.** Share a store across services or use [workspaces](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#workspaces) to separate work and personal projects.
-- **Your vocabulary.** Search an identifier with `engmem search "request_id" --exact`, add aliases or try [optional multilingual search](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#local-semantic-search). Ordinary search needs no model and limits the response to 4 KB.
+## How it works
 
-Saving is manual by default. [Capture modes](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#capture-at-milestones) let an agent suggest a save or checkpoint unfinished work at milestones. A sudden disconnect leaves you with the last successful checkpoint. Publishing a decision still requires your approval.
+**Search before planning.** Default search shows up to three matches in at most 4 KB.
+The agent can read just the sections it needs. In the demo, `--role decisions` limits
+the second command to the decision log.
+
+**Check the source.** A note can point to the files and commit it describes. If those files
+have changed, engmem can flag them for review. You can also [trace one decision](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#replace-one-decision)
+or [review possible conflicts](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#review-possible-conflicts).
+
+**Pick up unfinished work.** If the retry test is still missing, run
+`/engmem.checkpoint retry` in Claude Code. Open the same Git worktree in Codex with the same
+store and run `$engmem-resume retry`. Codex can check the working tree and pick up the test
+where you left off. Simulate a lost response and verify that only one order exists.
+
+[Checkpoints](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#continue-unfinished-work)
+require shell access and stay out of decision search. In manual mode, saving a decision
+leaves the task open. Close it with `engmem checkpoint retry --complete REVISION`, using
+the latest revision printed by checkpoint or resume.
+
+**Inspect reuse.** In [research mode](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#daily-or-research-mode),
+the agent first sketches a plan without consulting the store. A saved Reuse Log quotes the
+passages that changed a decision and cites the versions the agent saw. You can check a
+citation even after the original note changes.
 
 ## Supported agents
 
@@ -102,22 +146,52 @@ Saving is manual by default. [Capture modes](https://github.com/AlejandroKolio/e
 
 The [shared skills setup](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#shared-skills) needs a shell and works without Codex. With engmem 0.2.0, use the CLI row above.
 
+**Upgrading?** Refresh each client with your original install options and restart it. The [upgrade guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#install-and-connect-an-agent) explains how to preserve customized instructions.
+
 Use [the CLI handoff guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#continue-unfinished-work) for unfinished tasks. MCP-only clients can work with saved decisions. To disconnect a client, follow the [uninstall guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#uninstall). Your notes stay in place.
 
 ## Privacy and limitations
 
-Your store defaults to `~/Developer/engmem`. The Markdown files are readable with any editor. engmem runs locally with two runtime dependencies, `pyyaml` and `markdown-it-py`. It needs no account, database or background service. It does not sync files between machines.
+By default, your notes live in `~/Developer/engmem/sessions/`. You can read and edit them
+with any text editor. engmem runs locally without a database or background service.
+**Your coding agent may send what it reads to its model provider.** Keep the store out of
+public repositories and protect it like the source code it describes.
 
-Your agent may send what it reads to its model provider. Keep secrets out of notes and stores out of public repositories. A workspace chooses a store. An agent with shell access can still read other files. [Read the privacy guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md).
+Saving is manual by default. Optional [capture modes](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#capture-at-milestones)
+can suggest a save or checkpoint work in progress. Publishing a decision still requires approval.
+[Workspaces](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#workspaces) route projects to separate stores.
+They cannot restrict what an agent with shell access can read. There is no built-in sync.
+
+CLI and MCP searches match words by default. The [search guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#search)
+covers exact identifiers, aliases and repository filters. The optional CLI-only
+[local semantic search](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#local-semantic-search)
+requires a separate model and dependencies. See [what engmem stores](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md)
+for cache files and local logs.
 
 ## Does it help?
 
-In a pre-registered evaluation on synthetic engineering history, Claude Code answered **90 of 100** questions correctly with engmem, **91** with the same notes plus grep and reading guidance, **89** with grep alone and **10** without history. All three question families were inconclusive under the registered rules. The experiment established no general accuracy or cost advantage over grep.
+In a test with 100 questions about a synthetic project history, Claude Code answered
+**90** correctly with engmem, **91** with guided grep over the same notes, **89** with
+grep alone and **10** without history. The pre-registered analysis found no clear
+accuracy or cost advantage over grep. Developer time was outside the scope of the test.
 
-[Evaluation results and limitations](https://github.com/AlejandroKolio/engmem/blob/476e9b358ae034cf01eebc9ab845951534b8e3c5/README.md#does-it-help) · [Evaluation protocol](https://github.com/AlejandroKolio/engmem/blob/main/docs/design/contracts/e2e.md)
+[Results and limitations](https://github.com/AlejandroKolio/engmem/blob/main/docs/evaluation.md) ·
+[Evaluation protocol](https://github.com/AlejandroKolio/engmem/blob/main/docs/design/contracts/e2e.md)
 
-## Learn more
+## Development
 
-- [Codex walkthrough](https://github.com/AlejandroKolio/engmem/blob/main/docs/walkthrough-codex.md) and [cross-project decisions with two agents](https://github.com/AlejandroKolio/engmem/blob/main/docs/walkthrough-handoff.md)
-- [How engmem works](https://alejandrokolio.github.io/engmem/engmem-anatomy.html) and [technical specification](https://github.com/AlejandroKolio/engmem/blob/main/ENGMEM-SPEC.md)
-- [Contributing and running the tests](https://github.com/AlejandroKolio/engmem/blob/main/CONTRIBUTING.md) · [MIT license](https://github.com/AlejandroKolio/engmem/blob/main/LICENSE) © Alexander Shakhov
+From a source checkout, run the test suite with `uv`. The two required runtime dependencies are `pyyaml` and `markdown-it-py`.
+
+```bash
+uv sync --group dev
+uv run pytest -q
+```
+
+[Contributing](https://github.com/AlejandroKolio/engmem/blob/main/CONTRIBUTING.md) ·
+[Anatomy of engmem](https://alejandrokolio.github.io/engmem/engmem-anatomy.html) ·
+[Specification](https://github.com/AlejandroKolio/engmem/blob/main/ENGMEM-SPEC.md) ·
+[Design contracts](https://github.com/AlejandroKolio/engmem/tree/main/docs/design/contracts)
+
+## License
+
+[MIT](https://github.com/AlejandroKolio/engmem/blob/main/LICENSE) © Alexander Shakhov
