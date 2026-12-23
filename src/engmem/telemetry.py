@@ -97,36 +97,14 @@ def log_search(
     """Appends one JSON line, returning the failure rather than raising."""
     if selection is None:
         selection = _selected(outcome)
-    context_tokens_estimate = estimate_tokens(context_bytes)
-    record = {
-        "ts": datetime.now(timezone.utc).isoformat(),
-        # the runtime that answered, so doctor can tell a restarted client from one still
-        # running the server it started before an upgrade (contracts/doctor.md)
-        "engmem_version": __version__,
-        **_query_fields(query),
-        **({"exact": True} if exact else {}),
-        # explicit null, not omitted: distinguishes "no --session passed" from
-        # "row predates this field" and from "no search happened"
-        "session_id": session_id,
-        "channel": channel,
-        "n_docs": n_docs,
+    record = _search_record(query, exact, session_id, channel, n_docs)
+    record.update({
         "hits": [{"id": h.doc.id, "score": h.score} for h in outcome.hits],
-        "surfaced": surfaced_ids(outcome, selection=selection),  # what the reader was shown, incl. redirects
+        "surfaced": surfaced_ids(outcome, selection=selection),
         "result": _result_label(outcome),
-        # beside `result`, never in it: a row reading `hit` keeps its meaning for every reader
         **_weak_only_field(only_weak_shown(selection)),
-        "context_bytes": context_bytes,
-        "context_tokens_estimate": context_tokens_estimate,
-        # explicit null for the whole store, like `session_id`: a row predating the field
-        # has no key at all
-        "scope": scope,
-    }
-    try:
-        jsonl_path.parent.mkdir(parents=True, exist_ok=True)
-        confined.append_line(jsonl_path, confined.LOG_DEPTH, json.dumps(record).encode("utf-8"))
-    except OSError as exc:
-        return exc
-    return None
+    })
+    return _append_search(jsonl_path, record, context_bytes, scope)
 
 
 def log_role_search(
@@ -143,28 +121,38 @@ def log_role_search(
     exact: bool = False,
 ) -> OSError | None:
     """`log_search` for a role search, reporting role-filtered hits rather than the word ranking."""
-    context_tokens_estimate = estimate_tokens(context_bytes)
-    record = {
-        "ts": datetime.now(timezone.utc).isoformat(),
-        # the runtime that answered, so doctor can tell a restarted client from one still
-        # running the server it started before an upgrade (contracts/doctor.md)
-        "engmem_version": __version__,
-        **_query_fields(query),
-        **({"exact": True} if exact else {}),
-        "role": role,
-        "session_id": session_id,
-        "channel": channel,
-        "n_docs": n_docs,
+    record = _search_record(query, exact, session_id, channel, n_docs, role)
+    record.update({
         "hits": [{"id": rh.doc.id, "score": rh.score} for rh in role_hits],
         "surfaced": [rh.doc.id for rh in role_hits],
         "result": "hit" if role_hits else "miss",
         **_weak_only_field(bool(role_hits) and all(rh.weak for rh in role_hits)),
-        "context_bytes": context_bytes,
-        "context_tokens_estimate": context_tokens_estimate,
-        # explicit null for the whole store, like `session_id`: a row predating the field
-        # has no key at all
-        "scope": scope,
+    })
+    return _append_search(jsonl_path, record, context_bytes, scope)
+
+
+def _search_record(
+    query: str, exact: bool, session_id: str | None, channel: str, n_docs: int,
+    role: str | None = None,
+) -> dict:
+    return {
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "engmem_version": __version__,
+        **_query_fields(query),
+        **({"exact": True} if exact else {}),
+        **({"role": role} if role is not None else {}),
+        "session_id": session_id,
+        "channel": channel,
+        "n_docs": n_docs,
     }
+
+
+def _append_search(
+    jsonl_path: Path, record: dict, context_bytes: int, scope: dict | None
+) -> OSError | None:
+    record["context_bytes"] = context_bytes
+    record["context_tokens_estimate"] = estimate_tokens(context_bytes)
+    record["scope"] = scope
     try:
         jsonl_path.parent.mkdir(parents=True, exist_ok=True)
         confined.append_line(jsonl_path, confined.LOG_DEPTH, json.dumps(record).encode("utf-8"))
