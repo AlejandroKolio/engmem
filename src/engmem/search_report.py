@@ -85,8 +85,9 @@ def render_result(
     n_searched = outcome.n_searched
     lead = scope_line(scope, n_searched) if scope is not None else None
     if role is not None:
-        role_hits, _matched_role_total = select_role_hits(outcome, role_map, role)
-        text = render_role_search_results(outcome, role_map, role, lead, checkout)
+        selected = select_role_hits(outcome, role_map, role)
+        role_hits, _ = selected
+        text = render_role_search_results(outcome, role_map, role, lead, checkout, selected=selected)
         return RenderedResult(text, bool(role_hits), outcome, role_hits, n_searched)
 
     surfaced = bool(outcome.hits or outcome.superseded_notes)
