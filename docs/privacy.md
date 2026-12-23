@@ -99,6 +99,11 @@ own — your instructions file and those configs, which hold every other MCP ser
 — are replaced atomically, through any symlink rather than over it, so a failed write leaves
 them exactly as they were.
 
+The `skills` and `codex` setups share five files under `~/.agents/skills/`.
+A local `.engmem-owners.json` there records whether you installed `skills` and
+the absolute paths of Codex profiles that use the files. It contains no task
+or store data. Any client with access to that directory may discover the skills.
+
 **Two more logs beside `telemetry.jsonl`.** `feedback.jsonl` holds your assessments, and
 `cost.jsonl` one line per search or `engmem read` response (its byte count, never its text) and
 per baseline figure your client reported. A read, like a search, keeps a copy of the version it

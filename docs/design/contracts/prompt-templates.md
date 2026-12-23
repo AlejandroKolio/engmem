@@ -115,7 +115,7 @@ the rule is updated in place") and in the `engmem_search` and `engmem_create_dra
 ## Each target gets the branches it can take
 
 A template is written once and delivered two ways. `engmem install` writes it as a file for
-claude, copilot-ide, copilot-cli and codex. The MCP server returns it from `prompts/get`, to any
+claude, copilot-ide, copilot-cli, codex and skills. The MCP server returns it from `prompts/get`, to any
 client that connects, Claude Desktop, ChatGPT and Codex among them. Both pass it through
 `template_render.render` first. That function leaves out a marked branch only when the target
 can never take it. A branch is dropped only when it is provably never used. Otherwise the cost is
@@ -137,7 +137,7 @@ an agent that has no instruction for the situation it is in.
   true there. It keeps step 0's ways to find the mode: `engmem mode set` changes the mode after
   install, and nothing rewrites the copy then.
 - **A copy under the user's home is rendered for the saved mode.** `~/.claude/commands`,
-  `~/.copilot/skills` and `~/.agents/skills` (Codex) belong to one user, so a daily user stops
+  `~/.copilot/skills` and `~/.agents/skills` (Codex and shared skills) belong to one user, so a daily user stops
   loading the research protocol on every start and save. The stamp names the mode
   (`contracts/install.md`), `engmem doctor` reports a copy whose mode differs from the saved one
   with the command that reinstalls it, and `engmem mode set` prints that command for each such

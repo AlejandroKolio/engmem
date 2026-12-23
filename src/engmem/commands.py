@@ -735,5 +735,6 @@ def cmd_mode_set(args: argparse.Namespace) -> int:
         print(
             f"note: engmem's {agent} copies were installed for the other mode — run "
             f"`engmem install --agent {agent}` to install them for {mode}"
+            + (" with the original CODEX_HOME" if agent == "codex" else "")
         )
     return 0

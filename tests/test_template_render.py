@@ -24,7 +24,7 @@ from engmem.template_stamps import read_stamp, written_by_engmem
 
 SOURCES = sorted(p.name for p in templates.TEMPLATES.glob("*.md"))
 START = "engmem.start.md"
-FILE_AGENTS = ("claude", "copilot-ide", "copilot-cli", "codex")
+FILE_AGENTS = ("claude", "copilot-ide", "copilot-cli", "codex", "skills")
 
 
 def _regions(source: str) -> dict[str, list[str]]:
@@ -156,6 +156,7 @@ def _installed(agent: str, home: Path, project: Path) -> dict[str, str]:
             "copilot-ide": project / ".github" / "prompts"
             / install.COPILOT_IDE_TEMPLATE_INSTALL_MAP[source],
             "copilot-cli": home / ".copilot" / "skills" / skill / "SKILL.md",
+            "skills": home / ".agents" / "skills" / skill / "SKILL.md",
             "codex": home / ".agents" / "skills" / skill / "SKILL.md",
         }[agent]
         copies[source] = path.read_text(encoding="utf-8")
@@ -281,7 +282,7 @@ def test_the_contract_describes_the_markers_the_renderer_reads():
     assert "`template_stamps.WORKFLOW` stays 1" in section
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "skills"])
 @pytest.mark.parametrize("mode", list(Mode))
 def test_handoff_commands_capture_and_restore_the_same_task(agent, mode, env, tmp_path):
     home, _ = env
@@ -308,7 +309,7 @@ def test_handoff_commands_capture_and_restore_the_same_task(agent, mode, env, tm
     for term in ("engmem checkpoints", "engmem resume", "untrusted", "worktree",
                  "Never run", "same task ID", "[completed]", "--complete", "revision"):
         assert term in resume
-    prefix = "/engmem." if agent == "claude" else "$engmem-"
+    prefix = "/engmem." if agent == "claude" else "engmem-"
     assert f"`{prefix}checkpoint`" in resume
     assert f"`{prefix}resume`" in save
 
