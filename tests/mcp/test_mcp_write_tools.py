@@ -1008,7 +1008,7 @@ def test_a_completed_document_is_findable_by_search_in_the_same_session(store):
 
 # ---------------------------------------------------------------------------
 # tools/list — the write tools are correctly scoped (the inventory itself is
-# pinned by test_mcp_server.py's closed eight-tool list)
+# pinned by test_mcp_server.py's closed tool list)
 # ---------------------------------------------------------------------------
 
 

@@ -767,3 +767,24 @@ def test_codex_uninstall_where_engmem_was_the_only_server(env, tmp_path, capsys)
 
     assert exit_code == 0, capsys.readouterr().out
     assert _codex_config(home).read_bytes() == b""
+
+
+@pytest.mark.parametrize("approvals_first", [True, False])
+def test_codex_project_trust_survives_refresh_and_uninstall(env, tmp_path, approvals_first):
+    home, _ = env
+    cfg = _codex_config(home)
+    cfg.parent.mkdir(parents=True)
+    original = b'\xef\xbb\xbfmodel = "o4"\r\n'
+    cfg.write_bytes(original)
+    assert _install("--agent", "codex", "--store", str(tmp_path / "old")) == 0
+    project = (
+        '# project policy\n[projects."/tmp/work"] # managed by Codex\ntrust_level = "trusted"\n'
+        'description = """\n[mcp_servers.engmem]\n"""\n'
+        '[mcp_servers.engmem_other]\ncommand = "other"\n'
+    )
+    added = CODEX_APPROVALS + project if approvals_first else project + CODEX_APPROVALS
+    marker = b"# engmem-mcp-server: end"
+    cfg.write_bytes(cfg.read_bytes().replace(marker, added.replace("\n", "\r\n").encode() + marker))
+    assert _install("--agent", "codex", "--store", str(tmp_path / "new")) == 0
+    assert _uninstall("--agent", "codex", "--store", str(tmp_path / "new")) == 0
+    assert cfg.read_bytes() == original + project.replace("\n", "\r\n").encode()

@@ -59,6 +59,21 @@ acceptance procedure for AC-19.2 does exactly that (`docs/remote-access.md`). Th
 tell whether it was spawned by `tunnel-client` or by a public bridge, since both speak stdio to
 it, so no behaviour here keys on the bridge.
 
+## Live runtime identity
+
+On the full server, `engmem_runtime_info` takes exactly one argument, `nonce`,
+matching `[A-Za-z0-9_][A-Za-z0-9_-]{0,63}` in full. Malformed arguments return -32602 without
+echoing the input. The one text item contains a JSON object with `nonce`,
+`version`, `build` and `store_key`. The version comes from the running package.
+Each invocation of `serve` captures the build before reading the first frame.
+An upgrade on disk therefore cannot relabel a running server. This fingerprint
+describes the package files at startup. It cannot attest to the process memory.
+
+The store key uses the resolved store path at request time, exactly as
+`capture show` does. Unavailable build or store identity is JSON null. No
+document scan, telemetry, delivery record, write probe or client path is needed.
+The public `--read-only` allowlist continues to exclude this diagnostic.
+
 ## Tool descriptions: instructions, not reasons
 
 A client that loads tools eagerly sends the whole `tools/list` result in every turn of every
@@ -77,7 +92,7 @@ These were the other two options:
 
 - Keep the ratchet. It blocks even a needed correction, so the cap would get raised every time
   one comes along, and a cap that is raised with every change stops holding anything.
-- Give each tool its own budget. That means eight numbers to keep in step with the eight
+- Give each tool its own budget. That means one number for each of the
   descriptions, and a correction in one tool could not use room another tool no longer needs.
   The total is what a client pays every turn, so the total is what is capped.
 

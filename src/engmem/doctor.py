@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import enum
-import hashlib
 import json
 import os
 import re
@@ -17,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from engmem import __version__, confined, shared_skills
+from engmem.identity import build_id as _build_id, runtime_info, valid_nonce, valid_reply
 from engmem.install import (
     _agent_command_dir,
     _agent_instructions_file,
@@ -36,6 +36,7 @@ from engmem.install import (
     TRIGGER_SENTINEL,
     _validate_agent,
 )
+from engmem.checkpoints import probe_checkpoint_write
 from engmem.integrity import integrity_errors
 from engmem.mcp_clients import (
     codex_config_path,
@@ -107,8 +108,59 @@ def _install_command(agent: str, local: bool) -> str:
     return f"engmem install --agent {agent}{' --local' if local else ''}"
 
 
+def _unique_fields(pairs: list[tuple]) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate field")
+    return fields
+
+
+def _check_runtime(nonce: str, explicit: str | None) -> int:
+    if not valid_nonce(nonce):
+        print("unverified: mcp runtime: invalid nonce")
+        return 2
+    if sys.stdin is None or sys.stdin.isatty():
+        print("unverified: mcp runtime: pipe the JSON from engmem_runtime_info to stdin")
+        return 2
+    try:
+        text = sys.stdin.read(4097)
+        if len(text) > 4096:
+            raise ValueError("oversized response")
+        reply = json.loads(text, object_pairs_hook=_unique_fields)
+    except (ValueError, RecursionError, OSError):
+        reply = None
+    if not valid_reply(reply):
+        print("unverified: mcp runtime: expected the JSON object from engmem_runtime_info")
+        return 2
+    local = runtime_info(locate_store(explicit).path, _build_id(), nonce)
+    for field in ("nonce", "version", "build", "store_key"):
+        if not local[field] or not reply[field]:
+            print(f"unverified: mcp runtime: {field} unavailable")
+            return 1
+        if reply[field] != local[field]:
+            print(f"error: mcp runtime: {field} mismatch")
+            return 1
+    print(f"ok: mcp runtime: engmem {__version__} build={local['build']}, nonce and store match")
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
-    """Prints a summary line, then one line per check; exit 1 when any check is an error."""
+    if args.checkpoint:
+        if args.agent is not None or args.local or args.integrity or args.check_runtime is not None:
+            print("error: --checkpoint accepts only --store")
+            return 2
+        try:
+            folder = probe_checkpoint_write(args.store)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"error: checkpoint {_escape_controls(exc)}")
+            return 1
+        print(f"ok: checkpoint write: {_escape_controls(folder)} — lock and file created and removed")
+        return 0
+    if args.check_runtime is not None:
+        if args.agent is not None or args.local or args.integrity:
+            print("error: --check-runtime cannot be combined with --agent, --local or --integrity")
+            return 2
+        return _check_runtime(args.check_runtime, args.store)
     if args.integrity:
         store = locate_store(args.store).path
         issues = integrity_errors(store)
@@ -116,15 +168,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         for issue in issues:
             print(f"error: {_escape_controls(issue)}")
         return 1 if issues else 0
-    invalid = _validate_agent("doctor", args.agent)
+    agent = args.agent if args.agent is not None else "claude"
+    invalid = _validate_agent("doctor", agent)
     if invalid:
         return invalid
-    if args.local and args.agent in _HOME_SCOPED_AGENTS:
-        return _reject_local_home_scoped("doctor", args.agent)
-    findings = diagnose(args.agent, args.local, args.store)
+    if args.local and agent in _HOME_SCOPED_AGENTS:
+        return _reject_local_home_scoped("doctor", agent)
+    findings = diagnose(agent, args.local, args.store)
     counts = {status: sum(f.status is status for f in findings) for status in Status}
     print(
-        f"engmem doctor --agent {args.agent}: {counts[Status.ERROR]} error(s), "
+        f"engmem doctor --agent {agent}: {counts[Status.ERROR]} error(s), "
         f"{counts[Status.WARNING]} warning(s), {counts[Status.UNVERIFIED]} unverified"
     )
     for finding in findings:
@@ -264,24 +317,11 @@ def _write_probe(sessions: Path) -> Finding:
         if probe is not None:
             discard(probe)
         raise
-    return Finding(Status.OK, "sessions write", f"{sessions} — a probe file was created and removed")
-
-
-def _build_id(root: Path = Path(__file__).parent) -> str | None:
-    result = hashlib.sha256()
-    try:
-        for folder, suffix in ((".", ".py"), ("templates", ".md"), ("templates/handoff", ".md")):
-            directory = root / folder
-            depth = len(directory.relative_to(root).parts) + 1
-            for name in sorted(confined.list_names(directory, depth)):
-                if not name.endswith(suffix):
-                    continue
-                data = confined.read_bytes(directory / name, depth + 1)
-                result.update(os.fsencode(f"{folder}/{name}\0"))
-                result.update(hashlib.sha256(data.replace(b"\r\n", b"\n")).digest())
-    except OSError:
-        return None
-    return result.hexdigest()[:16]
+    return Finding(
+        Status.OK, "sessions write",
+        f"{sessions} — a probe file was created and removed. For checkpoints run "
+        "`engmem doctor --checkpoint` in the worktree with the same store",
+    )
 
 
 def version_text() -> str:

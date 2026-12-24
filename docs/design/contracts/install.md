@@ -353,7 +353,10 @@ The standard library reads TOML (`tomllib`) but cannot write it, and re-serialis
 config through a third-party writer would drop their comments and reorder their tables for a
 five-line change. So the entry is plain text between `CODEX_MCP_BEGIN` and `CODEX_MCP_END`,
 and both directions work on lines: install appends the block or replaces it where it stands,
-uninstall cuts exactly that span. The file still goes through `replace_user_file`, keeping
+uninstall removes the markers, the server and its subtables. Codex can insert project trust
+tables before the end marker. Uninstall keeps unrelated tables there verbatim. It recognises
+a header only after a complete TOML section so a line inside a multiline value cannot start
+a new table. The file still goes through `replace_user_file`, keeping
 its BOM and line ending like the trigger-rule files.
 
 Text edits on a structured file are only safe if the result is checked, and checking that it

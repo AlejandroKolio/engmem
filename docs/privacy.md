@@ -18,6 +18,12 @@ That store commonly holds notes about proprietary code — it lives outside this
 and should stay that way. There is no encryption at rest; protect it the way you protect
 the source it describes.
 
+**Runtime checks.** The full MCP server returns a caller-supplied nonce, version,
+package build and store key. The key is a stable hash of the resolved path, so
+clients can correlate repeated use of that path. Treat it as private. Use a
+fresh random nonce without project names or secrets. The diagnostic reads no
+notes and writes no logs. The search-only bridge does not expose it.
+
 **Reads stay inside the store.** A link in `sessions/` or `versions/`, or `sessions/`
 itself being a link, is refused by name and nothing behind it is read, so an imported or
 shared store cannot hand the agent a file from elsewhere on your machine as a recorded
@@ -62,10 +68,17 @@ taken from an absolute `PATH` entry, never from the project directory. It runs n
 `git status` nor `git diff`, because both can start a program the repository configures, so
 uncommitted changes are not seen.
 
-**`engmem doctor` changes nothing.** It reads configs, templates and the rows of
+**The default `engmem doctor` check leaves settings and notes alone.** It reads configs, templates and the rows of
 `telemetry.jsonl` and `cost.jsonl`, runs `engmem --version` and
 `<python> -m engmem.cli --version` with the MCP entry's Python, and writes one probe file into
 `sessions/`, removed straight away, even when interrupted.
+
+**`engmem doctor --checkpoint` tests checkpoint storage separately.** It asks Git
+for the worktree root, creates and removes a unique lock directory in the store,
+lists checkpoint filenames and writes and removes a temporary file using the
+checkpoint save path. It removes a newly created `checkpoints/` directory if
+still empty. It reads no note contents and records no checkpoint. A forced
+shutdown or a cleanup error can leave temporary entries behind.
 
 **`engmem walkthrough` writes only inside the directory you give it.** It creates a demo
 store, a demo Codex config and workspaces there, and runs `git init` in each, `engmem doctor`,

@@ -218,7 +218,7 @@ def engmem_mcp_server(config: dict) -> object:
 
 def _split_codex_block(path: Path, text: str) -> tuple[str, str, str] | None:
     """`(before, block, after)` around engmem's managed block, or None when there is none."""
-    lines = text.splitlines(keepends=True)
+    lines = _LINES_RE.findall(text)
     begin = next((i for i, line in enumerate(lines) if line.strip() == CODEX_MCP_BEGIN), None)
     if begin is None:
         return None
@@ -285,8 +285,32 @@ def _parsed_or_none(text: str) -> dict | None:
         return None
 
 
+def _other_codex_tables(block: str) -> str:
+    lines = _LINES_RE.findall(block)[1:-1]
+    kept = []
+    start = 0
+    keep = False
+    for index, line in enumerate(lines):
+        if not line.lstrip().startswith("["):
+            continue
+        header = _parsed_or_none(line)
+        if not header or _parsed_or_none("".join(lines[start:index])) is None:
+            continue
+        next_keep = engmem_mcp_server(header) is None
+        if next_keep and not keep:
+            while index > start and (not lines[index - 1].strip() or lines[index - 1].lstrip().startswith("#")):
+                index -= 1
+        if keep:
+            kept.extend(lines[start:index])
+        start = index
+        keep = next_keep
+    if keep:
+        kept.extend(lines[start:])
+    return "".join(kept)
+
+
 def uninstall_codex_mcp() -> tuple[int, int]:
-    """`(removed, failed)`; removes exactly engmem's managed block and nothing else."""
+    """`(removed, failed)`; removes the managed entry and keeps unrelated tables."""
     path = codex_config_path()
     if not path.is_file():
         return 0, 0
@@ -297,9 +321,10 @@ def uninstall_codex_mcp() -> tuple[int, int]:
         if split is None:
             return 0, 0
         config = parse_toml(path, existing)
-        before, _, after = split
-        _require_only_engmem_removed(path, config, before + after)
-        replace_user_file(path, before + after, bom)
+        before, block, after = split
+        remaining = before + _other_codex_tables(block) + after
+        _require_only_engmem_removed(path, config, remaining)
+        replace_user_file(path, remaining, bom)
     except SetupError as exc:
         fail(str(exc))
         return 0, 1

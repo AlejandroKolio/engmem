@@ -257,6 +257,22 @@
           "session_id"
         ]
       }
+    },
+    {
+      "name": "engmem_runtime_info",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$"
+          }
+        },
+        "required": [
+          "nonce"
+        ],
+        "additionalProperties": false
+      }
     }
   ]
 }

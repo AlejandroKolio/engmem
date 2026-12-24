@@ -5,6 +5,35 @@ why each check is shaped as it is. Added by US-06: "no results" can mean an empt
 another store, an executable that no longer starts, or a write the filesystem refuses, and
 before doctor the only way to tell them apart was comparing configs by hand.
 
+## Check checkpoint writes
+
+`engmem doctor --checkpoint [--store PATH]` is a separate, opt-in filesystem
+check. Run it in the target Git worktree. It shares the save command's store
+selection and worktree exclusion. The store must exist. It tests a unique
+lock directory at the root, lists the checkpoint directory through `confined`,
+then uses the normal checkpoint writer with a hidden, non-Markdown target
+and immediate cleanup. It creates no task, takes no task lock, reads no
+checkpoint bodies and never recursively removes a directory. Only an empty
+directory created by the check is eligible for removal.
+
+Exit 0 means the operations succeeded in this process. Exit 1 reports a
+worktree, lock, write or cleanup failure. Mixing other modes returns 2.
+The check cannot predict a future permission change or validate a revision.
+
+## Check a live reply
+
+`engmem doctor --check-runtime NONCE [--store PATH]` consumes the single JSON
+object returned by `engmem_runtime_info` on standard input. It runs separately
+from agent, local and integrity checks. It compares the expected nonce first,
+then version, package build and store key, without reading the shared logs.
+A fresh, caller-chosen nonce correlates one response with one request. It
+provides no authentication or protection against a dishonest client.
+
+Exit 0 requires all four fields to match. Exit 1 means a mismatch or unavailable
+identity, including when both builds are unknown. Exit 2 means invalid input or
+usage. Input is limited to 4096 characters and duplicate keys are rejected.
+Do not pass a JSON-RPC envelope or an old server's version alone.
+
 ## Shared skills
 
 `doctor --agent skills` checks the shell and five templates. It leaves client
@@ -108,8 +137,8 @@ After a successful stage, doctor unlinks the probe at once, inside the same `try
 that lands after `stage` returned is caught as a `BaseException`, the probe is discarded and the
 interrupt raised again. A failed unlink is an error that names the file to delete by hand,
 never a leftover nobody hears about. The store root, where
-`telemetry.jsonl` lives, is not probed. A store whose `sessions/` is writable but whose root is
-not is unusual enough that a second probe file is not worth it.
+`telemetry.jsonl` lives, is not probed by the default command. A sandbox can permit writes to
+`sessions/` alone. Test checkpoint access separately with `--checkpoint`.
 
 ## Executables: stat first, then run only what engmem wrote
 
@@ -316,7 +345,7 @@ the value quoted, so the NUL byte never reaches the terminal raw.
 ## What doctor does not do
 
 It fixes nothing. Every action is printed for the user to run (US-17 owns any guided
-walkthrough). It writes one probe file and removes it. It creates no directory, rewrites no
+walkthrough). The default agent check writes one probe file and removes it. It creates no directory, rewrites no
 config, saves no store choice and moves no document. It reads the configs, the templates, the
 instructions file, the listing of `sessions/` and the rows of `telemetry.jsonl` and `cost.jsonl`,
 never a document's content.

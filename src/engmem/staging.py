@@ -197,10 +197,14 @@ def document_lock(target: Path) -> Iterator[None]:
         _release_lock(lock)
 
 
+def create_lock_path(target: Path) -> Path:
+    return target.with_name(f".{target.name}.create-lock")
+
+
 def _commit_new_under_lock(tmp_path: Path, target: Path) -> None:
     """For a filesystem without hard links (FAT, exFAT): `mkdir` is exclusive everywhere, so it
     serialises the check and the rename between engmem creators."""
-    lock = target.with_name(f".{target.name}.create-lock")
+    lock = create_lock_path(target)
     if not _take_lock(lock):
         raise FileExistsError(
             errno.EEXIST,
