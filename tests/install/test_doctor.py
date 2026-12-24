@@ -104,7 +104,7 @@ def test_codex_report_names_store_source_executables_sessions_and_wiring(
     assert str(store) in store_line and "saved choice" in store_line
     [sessions_line] = _with(lines, "ok", "sessions")
     assert str(store / "sessions") in sessions_line and "document(s)" in sessions_line
-    assert _with(lines, "ok", "sessions write")
+    assert "--checkpoint" in _with(lines, "ok", "sessions write")[0]
     [running] = _with(lines, "ok", "engmem")
     assert sys.executable in running and __version__ in running
     [shell] = _with(lines, "ok", "engmem command")

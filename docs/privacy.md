@@ -68,10 +68,17 @@ taken from an absolute `PATH` entry, never from the project directory. It runs n
 `git status` nor `git diff`, because both can start a program the repository configures, so
 uncommitted changes are not seen.
 
-**`engmem doctor` changes nothing.** It reads configs, templates and the rows of
+**The default `engmem doctor` check leaves settings and notes alone.** It reads configs, templates and the rows of
 `telemetry.jsonl` and `cost.jsonl`, runs `engmem --version` and
 `<python> -m engmem.cli --version` with the MCP entry's Python, and writes one probe file into
 `sessions/`, removed straight away, even when interrupted.
+
+**`engmem doctor --checkpoint` tests checkpoint storage separately.** It asks Git
+for the worktree root, creates and removes a unique lock directory in the store,
+lists checkpoint filenames and writes and removes a temporary file using the
+checkpoint save path. It removes a newly created `checkpoints/` directory if
+still empty. It reads no note contents and records no checkpoint. A forced
+shutdown or a cleanup error can leave temporary entries behind.
 
 **`engmem walkthrough` writes only inside the directory you give it.** It creates a demo
 store, a demo Codex config and workspaces there, and runs `git init` in each, `engmem doctor`,

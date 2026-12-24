@@ -455,6 +455,15 @@ is started in. The report is on stdout only. Exit 0 with no error, 1 when any ch
 *(Owner decisions, 2026-10-08: these exit codes and this default stay.)* See
 `docs/design/contracts/doctor.md`.
 
+### `engmem doctor --checkpoint [--store PATH]`
+
+Test checkpoint write access from a Git worktree against an existing external
+store. Create and remove a temporary lock at the root and a temporary file
+through the checkpoint writer. Remove a newly created empty checkpoints
+directory. Do not read notes or create a checkpoint. Return 0 on success,
+1 on failure and 2 when combined with other doctor modes. A successful
+regular `sessions write` does not cover these operations.
+
 ### `engmem doctor --check-runtime NONCE [--store PATH]`
 
 Compare a live `engmem_runtime_info` reply on stdin with the requested nonce,

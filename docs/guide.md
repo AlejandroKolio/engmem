@@ -156,6 +156,22 @@ The full save now needs workflow level 2 to publish replacements in the right or
 If doctor reports an older copy of `engmem.save`, run `engmem install --agent <agent>`
 with your original options and start a new session.
 
+### Check whether a checkpoint can be written
+
+A successful `sessions write` checks drafts and saves. Checkpoints also need a
+lock at the store root and file creation in `checkpoints/`. In the same agent
+shell and Git worktree where you will save, run this with the same store.
+
+```sh
+engmem doctor --checkpoint
+```
+
+Add `--store PATH` if the save uses an explicit path. The store must already
+exist outside this worktree. A lock error points to the store root. A write
+error points to the checkpoints directory. Check permissions at the named
+location and rerun in the same shell. Success applies only to these filesystem
+operations. A particular task can still be locked or have a newer revision.
+
 ### Verify a running MCP client
 
 Use this check after an upgrade or when two clients share a store. The ordinary

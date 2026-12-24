@@ -36,6 +36,7 @@ from engmem.install import (
     TRIGGER_SENTINEL,
     _validate_agent,
 )
+from engmem.checkpoints import probe_checkpoint_write
 from engmem.integrity import integrity_errors
 from engmem.mcp_clients import (
     codex_config_path,
@@ -144,6 +145,17 @@ def _check_runtime(nonce: str, explicit: str | None) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    if args.checkpoint:
+        if args.agent is not None or args.local or args.integrity or args.check_runtime is not None:
+            print("error: --checkpoint accepts only --store")
+            return 2
+        try:
+            folder = probe_checkpoint_write(args.store)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"error: checkpoint {_escape_controls(exc)}")
+            return 1
+        print(f"ok: checkpoint write: {_escape_controls(folder)} — lock and file created and removed")
+        return 0
     if args.check_runtime is not None:
         if args.agent is not None or args.local or args.integrity:
             print("error: --check-runtime cannot be combined with --agent, --local or --integrity")
@@ -305,7 +317,11 @@ def _write_probe(sessions: Path) -> Finding:
         if probe is not None:
             discard(probe)
         raise
-    return Finding(Status.OK, "sessions write", f"{sessions} — a probe file was created and removed")
+    return Finding(
+        Status.OK, "sessions write",
+        f"{sessions} — a probe file was created and removed. For checkpoints run "
+        "`engmem doctor --checkpoint` in the worktree with the same store",
+    )
 
 
 def version_text() -> str:

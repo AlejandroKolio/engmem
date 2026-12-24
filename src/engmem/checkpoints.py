@@ -47,7 +47,7 @@ def _note(data: bytes) -> tuple[str, str]:
     return text + "\n", title if len(title) <= 140 else title[:139] + "…"
 
 
-def _publish(target: Path, data: bytes) -> None:
+def _publish(target: Path, data: bytes, *, probe: bool = False) -> None:
     target.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     if confined.is_link(target.parent):
         raise ValueError("checkpoints directory must not be a link")
@@ -55,8 +55,16 @@ def _publish(target: Path, data: bytes) -> None:
         tmp = staging.stage(target, data)
         try:
             staging.commit_new(tmp, target)
+            if probe:
+                target.unlink()
+                lock = staging.create_lock_path(target)
+                if os.path.lexists(lock):
+                    raise OSError(f"create lock remains at {lock}")
         finally:
-            staging.discard(tmp)
+            if probe:
+                tmp.unlink(missing_ok=True)
+            else:
+                staging.discard(tmp)
         return
     fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -68,6 +76,8 @@ def _publish(target: Path, data: bytes) -> None:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.link(temporary, target.name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+            if probe:
+                os.unlink(target.name, dir_fd=fd)
         finally:
             os.unlink(temporary, dir_fd=fd)
     finally:
@@ -207,16 +217,50 @@ def _resume(root: Path, saved: Snapshot, body: str) -> None:
     print(body, end="")
 
 
+def _checkpoint_folder(root: Path, explicit: str | None) -> Path:
+    store = resolve_store(explicit).resolve()
+    folder = store / "checkpoints"
+    if store.is_relative_to(root) or folder.resolve().is_relative_to(root):
+        raise ValueError("choose a store outside the Git worktree")
+    return folder
+
+
+def probe_checkpoint_write(explicit: str | None) -> Path:
+    folder = _checkpoint_folder(worktree_root(), explicit)
+    token = uuid4().hex
+    lock = folder.parent / f".checkpoint-doctor-{token}.write-lock"
+    try:
+        lock.mkdir(mode=0o700)
+        lock.rmdir()
+    except OSError as exc:
+        raise ValueError(f"lock: {folder.parent} — {exc}") from exc
+    try:
+        created = None
+        try:
+            folder.mkdir(mode=0o700)
+            created = folder.lstat()
+        except FileExistsError:
+            pass
+        try:
+            confined.list_names(folder, 1)
+            _publish(folder / f".engmem-doctor-{token}.tmp", b"engmem doctor probe\n", probe=True)
+        finally:
+            if (created is not None and os.path.samestat(created, folder.lstat())
+                    and not confined.list_names(folder, 1)):
+                folder.rmdir()
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"write: {folder} — {exc}") from exc
+    return folder
+
+
 def cmd_checkpoint(args: argparse.Namespace) -> int:
     try:
         task = getattr(args, "task_id", None)
         if task is not None and not re.fullmatch(TASK, task):
             raise ValueError(f"invalid task id, expected {TASK}")
         root = worktree_root()
-        store = resolve_store(args.store).resolve()
-        folder = store / "checkpoints"
-        if store.is_relative_to(root) or folder.resolve().is_relative_to(root):
-            raise ValueError("choose a store outside the Git worktree")
+        folder = _checkpoint_folder(root, args.store)
+        store = folder.parent
         scope = worktree_scope(root)
         if args.command == "checkpoint":
             if args.complete is not None:

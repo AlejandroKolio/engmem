@@ -351,6 +351,10 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
         "--integrity", action="store_true", help="check decision and document replacements without changing the store"
     )
     doctor_parser.add_argument(
+        "--checkpoint", action="store_true",
+        help="from a Git worktree, test lock and file creation in an existing store and clean up",
+    )
+    doctor_parser.add_argument(
         "--check-runtime", metavar="NONCE",
         help="compare engmem_runtime_info JSON on stdin with this CLI and store, without probes",
     )

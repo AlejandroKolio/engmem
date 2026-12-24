@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from support.platform import requires_posix_modes, requires_symlinks
+from support.platform import requires_permission_enforcement, requires_posix_modes, requires_symlinks
 
 NOTE = """## Task
 Repair the lantern timer
@@ -514,3 +514,135 @@ def test_bounded_git_reads(tmp_path, monkeypatch, script, message):
     monkeypatch.setattr(worktree, "GIT_LOOKUP_SECONDS", 2)
     with pytest.raises(ValueError, match=message):
         worktree._git(tmp_path, "ls-files")
+
+
+def _probe(project, store, monkeypatch, capsys, *args):
+    from engmem.cli import main
+
+    monkeypatch.chdir(project)
+    code = main(["doctor", "--checkpoint", "--store", str(store), *args])
+    return code, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_checkpoint_probe_leaves_store_unchanged(project, monkeypatch, capsys, existing):
+    store = project.parent / "memory"
+    store.mkdir()
+    if existing:
+        cli(project, "checkpoint", "timer", note=NOTE)
+    (store / ".checkpoint-other.write-lock").mkdir()
+    before = {p: p.read_bytes() if p.is_file() else None for p in store.rglob("*")}
+    code, out = _probe(project, store, monkeypatch, capsys)
+    assert code == 0 and "ok: checkpoint write" in out and str(store) in out
+    assert {p: p.read_bytes() if p.is_file() else None for p in store.rglob("*")} == before
+
+
+@requires_permission_enforcement
+@pytest.mark.parametrize("blocked,stage", [("", "lock"), ("checkpoints", "write")])
+def test_checkpoint_probe_reports_denied_step(project, monkeypatch, capsys, blocked, stage):
+    store = project.parent / "memory"
+    (store / "sessions").mkdir(parents=True)
+    (store / "checkpoints").mkdir()
+    denied = store / blocked
+    denied.chmod(0o555)
+    try:
+        code, out = _probe(project, store, monkeypatch, capsys)
+    finally:
+        denied.chmod(0o755)
+    assert code == 1 and f"error: checkpoint {stage}" in out and str(denied) in out
+    assert "ok:" not in out
+    assert set(store.rglob("*")) == {store / "sessions", store / "checkpoints"}
+
+
+@requires_symlinks
+def test_checkpoint_probe_refuses_links(project, monkeypatch, capsys):
+    store = project.parent / "memory"
+    store.mkdir()
+    other = project.parent / "other"
+    other.mkdir()
+    (store / "checkpoints").symlink_to(other, target_is_directory=True)
+    code, out = _probe(project, store, monkeypatch, capsys)
+    assert code == 1 and "error: checkpoint write" in out
+    assert list(store.iterdir()) == [store / "checkpoints"] and not list(other.iterdir())
+
+
+def test_checkpoint_probe_does_not_initialize_stores(project, monkeypatch, capsys):
+    for store in (project / "memory", project.parent / "missing"):
+        code, out = _probe(project, store, monkeypatch, capsys)
+        assert code == 1 and "error:" in out and not store.exists()
+
+
+@pytest.mark.parametrize("args", [["--agent", "codex"], ["--integrity"], ["--local"], ["--check-runtime", "abc"]])
+def test_checkpoint_probe_rejects_mixed_modes(project, monkeypatch, capsys, args):
+    code, out = _probe(project, project, monkeypatch, capsys, *args)
+    assert code == 2 and "--checkpoint" in out
+
+
+def test_checkpoint_probe_cleans_up_on_sync_failure(project, monkeypatch, capsys):
+    store = project.parent / "memory"
+    store.mkdir()
+
+    def fail_sync(fd):
+        raise OSError("sync failed")
+
+    monkeypatch.setattr(os, "fsync", fail_sync)
+    code, out = _probe(project, store, monkeypatch, capsys)
+    assert code == 1 and "sync failed" in out
+    assert not list(store.iterdir())
+
+
+def test_checkpoint_probe_does_not_remove_an_existing_target(project, monkeypatch, capsys):
+    from engmem import checkpoints
+
+    token = checkpoints.uuid4()
+    monkeypatch.setattr(checkpoints, "uuid4", lambda: token)
+    store = project.parent / "memory"
+    folder = store / "checkpoints"
+    folder.mkdir(parents=True)
+    target = folder / f".engmem-doctor-{token.hex}.tmp"
+    target.write_bytes(b"existing")
+    code, out = _probe(project, store, monkeypatch, capsys)
+    assert code == 1 and "error: checkpoint write" in out
+    assert list(folder.iterdir()) == [target] and target.read_bytes() == b"existing"
+
+
+def test_checkpoint_probe_names_a_file_it_cannot_remove(project, monkeypatch, capsys):
+    store = project.parent / "memory"
+    store.mkdir()
+    unlink = os.unlink
+
+    def deny_cleanup(path, **kwargs):
+        if Path(path).name.startswith(".engmem-doctor-"):
+            raise PermissionError("cannot clean up " + str(path))
+        return unlink(path, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", deny_cleanup)
+        code, out = _probe(project, store, monkeypatch, capsys)
+    [left] = (store / "checkpoints").iterdir()
+    assert code == 1 and "cannot clean up" in out and left.name in out
+
+
+def test_checkpoint_probe_detects_fallback_lock_cleanup_failure(project, monkeypatch, capsys):
+    import errno
+
+    store = project.parent / "memory"
+    store.mkdir()
+    rmdir = os.rmdir
+
+    def no_links(*args, **kwargs):
+        raise OSError(errno.EPERM, "no hard links")
+
+    def deny_lock_removal(path, **kwargs):
+        if str(path).endswith(".create-lock"):
+            raise PermissionError("lock remains")
+        return rmdir(path, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "supports_dir_fd", set())
+        patch.setattr(os, "link", no_links)
+        patch.setattr(os, "rmdir", deny_lock_removal)
+        code, out = _probe(project, store, monkeypatch, capsys)
+    [left] = (store / "checkpoints").iterdir()
+    assert left.name.endswith(".create-lock")
+    assert code == 1 and "error: checkpoint write" in out and left.name in out
