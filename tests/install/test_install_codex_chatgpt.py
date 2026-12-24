@@ -778,7 +778,7 @@ def test_codex_project_trust_survives_refresh_and_uninstall(env, tmp_path, appro
     cfg.write_bytes(original)
     assert _install("--agent", "codex", "--store", str(tmp_path / "old")) == 0
     project = (
-        '[projects."/tmp/work"] # managed by Codex\ntrust_level = "trusted"\n'
+        '# project policy\n[projects."/tmp/work"] # managed by Codex\ntrust_level = "trusted"\n'
         'description = """\n[mcp_servers.engmem]\n"""\n'
         '[mcp_servers.engmem_other]\ncommand = "other"\n'
     )

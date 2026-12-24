@@ -296,10 +296,14 @@ def _other_codex_tables(block: str) -> str:
         header = _parsed_or_none(line)
         if not header or _parsed_or_none("".join(lines[start:index])) is None:
             continue
+        next_keep = engmem_mcp_server(header) is None
+        if next_keep and not keep:
+            while index > start and (not lines[index - 1].strip() or lines[index - 1].lstrip().startswith("#")):
+                index -= 1
         if keep:
             kept.extend(lines[start:index])
         start = index
-        keep = engmem_mcp_server(header) is None
+        keep = next_keep
     if keep:
         kept.extend(lines[start:])
     return "".join(kept)
