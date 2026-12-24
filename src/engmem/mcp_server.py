@@ -6,11 +6,12 @@ import json
 import os
 import re
 import sys
+from functools import partial
 from importlib import resources
 from pathlib import Path
 from typing import Any, TextIO
 
-from engmem import __version__, cost, feedback
+from engmem import __version__, cost, feedback, identity
 from engmem.cache import KeptByPath
 from engmem.mcp_documents import (
     handle_complete_draft,
@@ -25,6 +26,7 @@ from engmem.mcp_tools import (
     RECORD_BASELINE_TOOL_NAME,
     RECORD_FEEDBACK_TOOL_NAME,
     ROLE_TOOL_NAME,
+    RUNTIME_INFO_TOOL_NAME,
     TOOL_NAME,
     tools_list,
 )
@@ -359,14 +361,24 @@ def _search_scope(args: dict) -> Scope | None:
     return Scope(repos=tuple(names))
 
 
-def _handle_tools_call(params: dict, store: Path, read_only: bool = False) -> dict:
+def _handle_tools_call(
+    params: dict, store: Path, *, read_only: bool = False, build: str | None = None
+) -> dict:
     if "name" not in params:
         raise _ProtocolError(INVALID_PARAMS, "invalid params: missing required 'name' field")
     name = params.get("name")
+    arguments = params.get("arguments")
+    if name == RUNTIME_INFO_TOOL_NAME:
+        nonce = arguments.get("nonce") if isinstance(arguments, dict) else None
+        if not identity.valid_nonce(nonce) or len(arguments) != 1:
+            raise _ProtocolError(
+                INVALID_PARAMS, "expected only a nonce of 1–64 ASCII letters, digits, _ or - (no leading -)"
+            )
+        info = identity.runtime_info(store, build, nonce)
+        return {"content": [{"type": "text", "text": json.dumps(info)}]}
+
     if name not in (TOOL_NAME, ROLE_TOOL_NAME, *_WRITE_TOOL_HANDLERS):
         raise _ProtocolError(INVALID_PARAMS, f"unknown tool: {name!r}")
-
-    arguments = params.get("arguments")
 
     if name in _WRITE_TOOL_HANDLERS:
         # the inputSchema declares each of these required, so a missing or blank value is a
@@ -528,7 +540,6 @@ _METHODS = {
     "initialize": _handle_initialize,
     "notifications/initialized": _handle_initialized_notification,
     "tools/list": _handle_tools_list,
-    "tools/call": _handle_tools_call,
     "prompts/list": _handle_prompts_list,
     "prompts/get": _handle_prompts_get,
 }
@@ -596,7 +607,7 @@ def _has_unpaired_surrogate(message: Any) -> bool:
     return False
 
 
-def _dispatch(message: Any, store: Path, read_only: bool = False) -> dict | None:
+def _dispatch(message: Any, store: Path, methods: dict) -> dict | None:
     """The response dict to write, or None when nothing should be written."""
     if not isinstance(message, dict):
         return _error_response(None, INVALID_REQUEST, "invalid request: expected a JSON object")
@@ -642,7 +653,7 @@ def _dispatch(message: Any, store: Path, read_only: bool = False) -> dict | None
             else None
         )
 
-    handler = (_READ_ONLY_METHODS if read_only else _METHODS).get(method)
+    handler = methods.get(method)
     if handler is None:
         return (
             _error_response(msg_id, METHOD_NOT_FOUND, f"method not found: {method}")
@@ -708,6 +719,10 @@ def serve(
 ) -> int:
     """Runs the MCP stdio loop until stdin closes; the only writer to stdout."""
     _use_utf8_transport(stdin)
+    methods = _READ_ONLY_METHODS if read_only else {
+        **_METHODS,
+        "tools/call": partial(_handle_tools_call, build=identity.build_id()),
+    }
     try:
         for raw_line in stdin:
             line = raw_line.strip()
@@ -723,7 +738,7 @@ def serve(
                 _write(stdout, _error_response(None, PARSE_ERROR, f"parse error: {exc}"))
                 continue
 
-            response = _dispatch(message, store, read_only)
+            response = _dispatch(message, store, methods)
             if response is not None:
                 _write(stdout, response)
     except BrokenPipeError:

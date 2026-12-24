@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import os
 from pathlib import Path
 
 from engmem import confined
 from engmem.checkpoints import cmd_checkpoint
+from engmem.identity import store_key
 from engmem.output import _escape_controls
 from engmem.runtime import StoreSettingError, fail, resolve_store
 from engmem.settings import read_setting, setting_file, write_setting
@@ -22,7 +21,7 @@ EVENTS = ("commit", "decision", "bug-fix", "context-low", "session-end", "task-c
 
 
 def _setting(store: Path) -> Path:
-    key = hashlib.sha256(os.fsencode(os.path.normcase(store))).hexdigest()
+    key = store_key(store)
     path = setting_file(f"capture/{key}.txt")
     if confined.is_link(path) or confined.is_link(path.parent):
         raise StoreSettingError("capture settings must not be links")

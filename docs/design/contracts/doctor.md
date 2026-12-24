@@ -5,6 +5,20 @@ why each check is shaped as it is. Added by US-06: "no results" can mean an empt
 another store, an executable that no longer starts, or a write the filesystem refuses, and
 before doctor the only way to tell them apart was comparing configs by hand.
 
+## Check a live reply
+
+`engmem doctor --check-runtime NONCE [--store PATH]` consumes the single JSON
+object returned by `engmem_runtime_info` on standard input. It runs separately
+from agent, local and integrity checks. It compares the expected nonce first,
+then version, package build and store key, without reading the shared logs.
+A fresh, caller-chosen nonce correlates one response with one request. It
+provides no authentication or protection against a dishonest client.
+
+Exit 0 requires all four fields to match. Exit 1 means a mismatch or unavailable
+identity, including when both builds are unknown. Exit 2 means invalid input or
+usage. Input is limited to 4096 characters and duplicate keys are rejected.
+Do not pass a JSON-RPC envelope or an old server's version alone.
+
 ## Shared skills
 
 `doctor --agent skills` checks the shell and five templates. It leaves client

@@ -18,6 +18,12 @@ That store commonly holds notes about proprietary code — it lives outside this
 and should stay that way. There is no encryption at rest; protect it the way you protect
 the source it describes.
 
+**Runtime checks.** The full MCP server returns a caller-supplied nonce, version,
+package build and store key. The key is a stable hash of the resolved path, so
+clients can correlate repeated use of that path. Treat it as private. Use a
+fresh random nonce without project names or secrets. The diagnostic reads no
+notes and writes no logs. The search-only bridge does not expose it.
+
 **Reads stay inside the store.** A link in `sessions/` or `versions/`, or `sessions/`
 itself being a link, is refused by name and nothing behind it is read, so an imported or
 shared store cannot hand the agent a file from elsewhere on your machine as a recorded

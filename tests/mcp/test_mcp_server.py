@@ -213,16 +213,12 @@ def test_tools_list_exposes_engmem_search_first(store):
     assert "search" in tool["description"].lower()
 
 
-def test_tools_list_exposes_exactly_the_eight_documented_tools(store):
-    """A closed inventory, so a stray ninth tool or a silently dropped one fails loudly rather
-    than passing by omission. Role-addressed retrieval is a second named tool of its own, not a
-    parameter bolted onto the first."""
+def test_tools_list_exposes_the_documented_tools_in_order(store):
     msg = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
     _, responses, _ = rpc.run(store, msg)
 
     tools = responses[0]["result"]["tools"]
-    names = {tool["name"] for tool in tools}
-    assert names == {
+    assert [tool["name"] for tool in tools] == [
         "engmem_search",
         "engmem_search_by_role",
         "engmem_create_draft",
@@ -231,7 +227,8 @@ def test_tools_list_exposes_exactly_the_eight_documented_tools(store):
         "engmem_record_feedback",
         "engmem_read",
         "engmem_record_baseline",
-    }
+        "engmem_runtime_info",
+    ]
 
 
 def test_tools_list_role_tool_schema_declares_role_enum_and_requires_it(store):

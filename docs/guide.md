@@ -125,13 +125,14 @@ privacy: whoever holds the URL reads the store's documents, titles and search sn
 adds search rows to its log. [remote-access.md](remote-access.md) has both bridges
 and the steps to check the tunnel's access control yourself.
 
-The MCP server (`engmem mcp`, what `claude-desktop`, `codex` and `chatgpt` connect to) offers
-eight tools: `engmem_search` and `engmem_search_by_role`; `engmem_create_draft`,
-`engmem_complete_draft` and `engmem_mark_superseded`, which write documents;
-`engmem_record_feedback`; `engmem_read`; and `engmem_record_baseline`. It also serves three
-prompts, one per template. With `--read-only` it offers the two search tools only, and those
-searches keep no version copy, print no `cite as` line and record no cost row; each still
-writes its telemetry row.
+The full MCP server offers nine tools. Search with `engmem_search` or
+`engmem_search_by_role`. Read a document with `engmem_read`. The three document
+writers are `engmem_create_draft`, `engmem_complete_draft` and `engmem_mark_superseded`.
+Use `engmem_record_feedback` and `engmem_record_baseline` for measurements and
+`engmem_runtime_info` to check a running server. The server also serves three
+prompts, one per template. With `--read-only` it offers the two search tools only.
+Those searches keep no version copy, print no `cite as` line and record no cost row.
+Each still writes its telemetry row.
 
 `install` is idempotent — re-running it brings unedited templates up to date and never duplicates
 the trigger rule or touches existing store content. A template or skill you edited is never
@@ -154,6 +155,31 @@ build the client has loaded.
 The full save now needs workflow level 2 to publish replacements in the right order.
 If doctor reports an older copy of `engmem.save`, run `engmem install --agent <agent>`
 with your original options and start a new session.
+
+### Verify a running MCP client
+
+Use this check after an upgrade or when two clients share a store. The ordinary
+doctor report uses the latest logged version, which could belong to either client.
+
+1. Choose a fresh request ID (a nonce) for this check. Use 1–64 ASCII letters,
+   digits, underscores or hyphens. The first character cannot be a hyphen. A UUID works.
+2. In the client you want to check, ask it to call `engmem_runtime_info` with that
+   nonce and return the JSON text unchanged. For example, use
+   `{"nonce":"codex-7d82ab94"}`, replacing the example value.
+3. Save just the returned object in `reply.json` outside the store. Run the
+   intended CLI with the same nonce and the store you expect it to use.
+
+```sh
+engmem doctor --check-runtime codex-7d82ab94 --store "$HOME/Developer/engmem" < reply.json
+```
+
+Omit `--store` to compare with the current CLI selection. Exit 0 means the nonce,
+version, startup build and store key match. If the nonce differs, repeat with
+a fresh value. If the build differs, check the installed command and restart
+the client. If the store differs, inspect `engmem store show` before saving.
+An older server or a search-only bridge may lack this tool. In that case the
+live build remains unverified. The check reads no notes and creates no probe
+file. It cannot confirm permission to save.
 
 ### Shared skills
 

@@ -35,7 +35,7 @@ def test_tools_list_is_at_most_its_size_after_the_cut_plus_a_400_byte_correction
     assert _wire_bytes(mcp_tools.tools_list()) <= TOOLS_LIST_BYTES_CAP
 
 
-def test_the_schema_part_is_byte_for_byte_the_snapshot_taken_before_the_cut():
+def test_the_schema_part_matches_the_snapshot_byte_for_byte():
     """Names, types, required lists and enums: clients and saved prompts call them."""
     snapshot = json.loads(SCHEMA_SNAPSHOT.read_text(encoding="utf-8"))
 
@@ -104,6 +104,15 @@ _INSTRUCTIONS = {
         "never an estimate",
         "do not call it",
         "`session_id`",
+    ],
+    mcp_tools.RUNTIME_INFO_TOOL_NAME: [
+        "fresh nonce",
+        "version",
+        "build",
+        "store_key",
+        "JSON",
+        "engmem doctor --check-runtime",
+        "no notes or logs",
     ],
 }
 

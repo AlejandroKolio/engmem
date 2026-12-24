@@ -455,6 +455,13 @@ is started in. The report is on stdout only. Exit 0 with no error, 1 when any ch
 *(Owner decisions, 2026-10-08: these exit codes and this default stay.)* See
 `docs/design/contracts/doctor.md`.
 
+### `engmem doctor --check-runtime NONCE [--store PATH]`
+
+Compare a live `engmem_runtime_info` reply on stdin with the requested nonce,
+the CLI version and build, and the selected store key. Run no agent probes.
+Exit 0 on a complete match, 1 on a difference or unavailable identity,
+2 on invalid input. See `docs/design/contracts/doctor.md`.
+
 ### `engmem walkthrough codex --dir PATH [--verify]`
 
 *(US-17, owner decisions 2026-10-10: D1 the subcommand is approved; D2 the demo has its own
@@ -552,15 +559,17 @@ instead of a human pasting `engmem search` output across the paste-bridge.
    without ever starting the protocol loop.
 3. The stdio loop's own protocol behavior (tool schema, request/response shapes,
    error handling within the protocol) is out of scope for this section — it lives with
-   `engmem.mcp_server`. Eight tools are exposed: `engmem_search` (word or exact search),
+   `engmem.mcp_server`. The full server offers nine tools including `engmem_search` (word or exact search),
    `engmem_search_by_role` (role-addressed retrieval — English addition, see the
    `--role` subsection under `engmem search` below), three that write documents —
    `engmem_create_draft`, `engmem_complete_draft` and `engmem_mark_superseded` —,
    `engmem_record_feedback` (US-15, `feedback.jsonl`), `engmem_read` (US-16, one published
-   document or its sections of one role, counted in `cost.jsonl`) and
-   `engmem_record_baseline` (US-16, the client's baseline figures) — plus three prompts, one
-   per template. `--read-only` lists the two search tools only and refuses the other six.
-4. A tool call writes the same `telemetry.jsonl` line as `search`, with the same
+   document or its sections of one role, counted in `cost.jsonl`),
+   `engmem_record_baseline` (US-16, the client's baseline figures) and
+   `engmem_runtime_info` (live nonce, version, startup build and store key).
+   There are three prompts, one per template. `--read-only` lists the two search
+   tools only and refuses the other seven.
+4. A search tool call writes the same `telemetry.jsonl` line as `search`, with the same
    `session_id` semantics (the tool takes an optional `session_id` argument alongside
    `query`). This path is inside the experiment, not beside it: a search that leaves no
    row makes its session invisible to the Gate 1 analysis, and "the MCP path is quieter"

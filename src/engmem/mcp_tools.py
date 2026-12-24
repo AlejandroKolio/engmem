@@ -5,6 +5,7 @@ Data only, so a description can be read and reviewed apart from the code that se
 from __future__ import annotations
 
 from engmem import cost, drafts, feedback
+from engmem.identity import NONCE_PATTERN
 from engmem.sections import CANONICAL_ROLES
 
 _SEARCH_POLICY = (
@@ -73,28 +74,31 @@ MARK_SUPERSEDED_TOOL_DESCRIPTION = (
 
 RECORD_FEEDBACK_TOOL_NAME = "engmem_record_feedback"
 RECORD_FEEDBACK_TOOL_DESCRIPTION = (
-    "Record the USER's assessment of one document a search showed in this session. Call it only "
-    "with an assessment the user stated in this conversation, never your own judgement; an "
-    "unassessed find is not a failure. Refused unless `session_id` names a session document "
-    "and a search with that `session_id` showed `doc_id`. Changes no session document."
+    "Record only the USER's assessment stated in this conversation, never your own judgement. "
+    "An unassessed find is not a failure. Requires a session document (`session_id`) and a "
+    "search with that id showing `doc_id`. Changes no session document."
 )
 
 READ_TOOL_NAME = "engmem_read"
 READ_TOOL_DESCRIPTION = (
-    "Read one session document by id, or by the `<id>@<version>` a search cites: the whole "
-    "body, or with `role` only the sections of that role. Use it to load a document a search "
-    "showed; only reads through this tool count toward the session's observed cost. An older "
-    "cited version is read from its retained copy and says so. A draft is marked as not "
-    "reviewed and has no reference to cite. Refused for an id with no document. Once a draft "
-    "exists, pass its id as `session_id`."
+    "Read a session document by id or cited `<id>@<version>`. Returns the full body or just "
+    "sections matching `role`. Use this tool for search results. Only reads through it count "
+    "toward the session's observed cost. Older versions "
+    "use a labeled retained copy. Drafts are marked not reviewed and have no citation. "
+    "Missing ids are refused. Pass this task's draft id as `session_id` once available."
 )
 
 RECORD_BASELINE_TOOL_NAME = "engmem_record_baseline"
 RECORD_BASELINE_TOOL_DESCRIPTION = (
-    "Record the tokens and/or seconds your runtime REPORTED for this session's no-memory "
-    "baseline call (the Pre-reg sub-agent). Only reported figures, never an estimate; if nothing "
-    "was reported, do not call it. Refused unless `session_id` names a session document. "
-    "Changes no session document."
+    "Record tokens and/or seconds the runtime REPORTED for the Pre-reg sub-agent's no-memory "
+    "call, never an estimate. Without figures, do not call it. Requires an existing session "
+    "document (`session_id`) and leaves it unchanged."
+)
+
+RUNTIME_INFO_TOOL_NAME = "engmem_runtime_info"
+RUNTIME_INFO_TOOL_DESCRIPTION = (
+    "Check the live server with a fresh nonce. Compare the returned JSON (version, build, "
+    "store_key, nonce) with `engmem doctor --check-runtime`. Reads no notes or logs."
 )
 
 
@@ -220,15 +224,12 @@ def tools_list() -> dict:
                         "content": {
                             "type": "string",
                             "description": (
-                                "The complete new file: front matter with `status: active` "
-                                "and the same `id`, then the full body."
+                                "Full file with `status: active` and unchanged `id` in front matter."
                             ),
                         },
                         "expected_version": {
                             "type": "string",
-                            "description": (
-                                "The version engmem_create_draft or a refusal of this tool gave."
-                            ),
+                            "description": "Version from engmem_create_draft or the last refusal.",
                         },
                     },
                     "required": ["id", "content", "expected_version"],
@@ -242,17 +243,15 @@ def tools_list() -> dict:
                     "properties": {
                         "id": {
                             "type": "string",
-                            "description": "The id of the earlier, active document.",
+                            "description": "Earlier active document id.",
                         },
                         "superseded_by": {
                             "type": "string",
-                            "description": "The id of its active successor.",
+                            "description": "Active successor id.",
                         },
                         "expected_version": {
                             "type": "string",
-                            "description": (
-                                "The version a `cite as` line or a refusal of this tool gave."
-                            ),
+                            "description": "Version from `cite as` or the last refusal.",
                         },
                     },
                     "required": ["id", "superseded_by", "expected_version"],
@@ -266,13 +265,11 @@ def tools_list() -> dict:
                     "properties": {
                         "session_id": {
                             "type": "string",
-                            "description": (
-                                "The `session_id` of the search that showed the document."
-                            ),
+                            "description": "Session id from the search.",
                         },
                         "doc_id": {
                             "type": "string",
-                            "description": "The id of the document the search showed.",
+                            "description": "Document id from that search.",
                         },
                         "assessment": {
                             "type": "string",
@@ -330,17 +327,17 @@ def tools_list() -> dict:
                     "properties": {
                         "session_id": {
                             "type": "string",
-                            "description": "The session document the baseline call belongs to.",
+                            "description": "Baseline session document id.",
                         },
                         "tokens": {
                             "type": "integer",
                             "minimum": 1,
-                            "description": "Tokens the runtime reported for the call.",
+                            "description": "Reported token count.",
                         },
                         "seconds": {
                             "type": "number",
                             "exclusiveMinimum": 0,
-                            "description": "Duration the runtime reported for the call.",
+                            "description": "Reported duration in seconds.",
                         },
                         "call_id": {
                             "type": "string",
@@ -352,6 +349,22 @@ def tools_list() -> dict:
                         },
                     },
                     "required": ["session_id"],
+                },
+            },
+            {
+                "name": RUNTIME_INFO_TOOL_NAME,
+                "description": RUNTIME_INFO_TOOL_DESCRIPTION,
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "nonce": {
+                            "type": "string",
+                            "pattern": NONCE_PATTERN,
+                            "description": "Fresh value to echo.",
+                        },
+                    },
+                    "required": ["nonce"],
+                    "additionalProperties": False,
                 },
             },
         ]

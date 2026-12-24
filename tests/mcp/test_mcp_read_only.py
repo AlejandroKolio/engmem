@@ -59,7 +59,9 @@ def test_read_only_lists_only_the_search_tools(store):
 def test_the_default_server_still_lists_the_write_tools(store):
     _, responses, _ = rpc.run(store, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 
-    assert len(responses[0]["result"]["tools"]) == len(SEARCH_TOOLS) + len(WRITE_CALLS)
+    names = [tool["name"] for tool in responses[0]["result"]["tools"]]
+    assert "engmem_runtime_info" in names
+    assert len(names) == len(SEARCH_TOOLS) + len(WRITE_CALLS) + 1
 
 
 @pytest.mark.parametrize(("name", "arguments"), WRITE_CALLS)
