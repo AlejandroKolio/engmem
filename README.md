@@ -16,7 +16,7 @@ before suggesting a change in the storefront repository.
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/AlejandroKolio/engmem/blob/main/LICENSE)
 
-[Try it](https://github.com/AlejandroKolio/engmem#quick-start) · [Connect an agent](https://github.com/AlejandroKolio/engmem#supported-agents) · [What’s new in 0.3.0](https://github.com/AlejandroKolio/engmem/blob/main/docs/releases/0.3.0.md) · [Guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) · [Privacy](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md)
+[Try it](https://github.com/AlejandroKolio/engmem#quick-start) · [Connect an agent](https://github.com/AlejandroKolio/engmem#supported-agents) · [What’s new in 0.4.0](https://github.com/AlejandroKolio/engmem/blob/main/docs/releases/0.4.0.md) · [Guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) · [Privacy](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md)
 
 ## One timeout, two agents, one order
 
