@@ -288,7 +288,9 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
                 fail(f"engmem checkpoints: {found} {revision}: {_escape_controls(exc)}")
                 continue
             stamp = revision.split("-", 1)[0]
-            if done:
+            if args.command == "checkpoints" and args.ids_only:
+                print(f"[completed] {found}" if done else found)
+            elif done:
                 print(f"[completed] {found} {stamp}")
             else:
                 print(f"{found} {stamp} {title}")

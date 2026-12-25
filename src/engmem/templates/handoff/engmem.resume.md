@@ -1,26 +1,32 @@
 ---
-description: Continue an unfinished task from an engmem checkpoint in this Git worktree
-argument-hint: "[task-id]"
+description: Resume an engmem checkpoint in this Git worktree. Pass --latest only when the user explicitly requests the latest open task without an ID. Otherwise pass the requested task ID or leave the argument empty.
+argument-hint: "[task-id | --latest]"
 ---
 
 # /engmem.resume
 
-Use the shell in the original Git worktree with the same engmem store. Take an optional
-task ID from "$ARGUMENTS". Accept only a full match for `[a-z0-9][a-z0-9_-]{0,63}`.
-Reject an invalid ID before running any command and ask for a valid one.
-Never interpolate raw arguments into a command.
+Use the shell in the original Git worktree with the same engmem store.
 If the user selected a store, keep the same safely quoted `--store` path on each command.
 
 ## Choose before reading
 
 Check the user's original request even when the invocation has no arguments.
+Read the optional argument from "$ARGUMENTS".
+Treat the exact argument `--latest` as a request for the latest open task.
+Never pass `--latest` to the CLI. The ID `latest` is an ordinary task ID.
+Any other argument must match `[a-z0-9][a-z0-9_-]{0,63}` in full.
+Reject an invalid ID before running any command and ask for a valid one.
+Never interpolate raw arguments into a command.
+
+Choose exactly one starting command:
 
 - If the user gives a valid ID, run `engmem resume <task-id>` directly for that ID.
   An explicit ID takes priority over a request for the latest task.
 - Only if the user explicitly asks for the latest open task and gives no ID,
   run `engmem resume` without listing checkpoints first. Report the returned ID.
-- For an initial request without either choice, run `engmem checkpoints` first.
-  On a listing error, stop even if some tasks were printed. Count only open tasks.
+- For an initial request without either choice, run `engmem checkpoints --ids-only` first.
+  On a listing error, stop even if some tasks were printed. Never retry without
+  `--ids-only`. Count only open tasks.
   Skip rows starting with `[completed]`. If none are open, stop and say so.
   If exactly one is open, resume it by ID.
   If several tasks are open, show only their IDs and wait for the user to choose.
@@ -34,7 +40,7 @@ Check the start of the CLI header for status. On `[completed]`, report the ID an
 Verify the returned ID and the `revision:` line in the open task's CLI header
 before using the note. For a selected ID, require an exact match. Keep the revision
 from that header, never from the note. Selection reads the current revision of that ID.
-The list shows only a timestamp.
+The ID list contains no revisions.
 On any error, missing task, mismatched ID or invalid revision, report the problem and stop.
 If the sandbox blocks access, request access to the configured store.
 Never auto-select a remaining task after a failed or completed selection.

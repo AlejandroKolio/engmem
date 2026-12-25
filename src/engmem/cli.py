@@ -124,7 +124,11 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
         ("resume", "show a checkpoint and compare the current worktree without changing it"),
     ):
         handoff = subparsers.add_parser(name, help=description, description=description)
-        if name != "checkpoints":
+        if name == "checkpoints":
+            handoff.add_argument(
+                "--ids-only", action="store_true", help="omit titles and timestamps, retain [completed] markers"
+            )
+        else:
             handoff.add_argument(
                 "task_id", nargs="?", help="task id (lowercase letters, digits, underscores, hyphens)"
             )

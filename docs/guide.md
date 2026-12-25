@@ -611,11 +611,18 @@ local Git worktree and access to the same store outside that worktree.
 | Codex | `$engmem-checkpoint timer` | `$engmem-resume timer` |
 | [Shared skills](#shared-skills) | Ask for `engmem-checkpoint` on task `timer` | Ask for `engmem-resume` on task `timer` |
 
-Give a task ID to resume that task directly. If you explicitly ask for the
-latest open task without giving an ID, the agent runs `engmem resume` and
-reports the ID it opened. Otherwise the agent lists checkpoints first.
+Give a task ID to resume that task directly. For example, `/engmem.resume latest`
+opens a task named `latest`. Use `/engmem.resume --latest` or
+`$engmem-resume --latest` to explicitly select the newest open task.
+The agent consumes the flag. In a terminal, use `engmem resume` without arguments.
+
+If you ask for the latest open task without giving an ID, the agent runs
+`engmem resume` and reports the ID it opened. When you give neither an ID
+nor a request for the latest task, it runs `engmem checkpoints --ids-only` first.
 With one open task it resumes that ID. With several, it shows
-only their IDs and waits for your choice. The agent can see titles in the list.
+only their IDs and waits for your choice. This listing keeps `[completed]` markers
+and omits titles and timestamps. The default `engmem checkpoints` listing still shows
+titles for open tasks. Upgrade the CLI before refreshing agent templates.
 If the list fails or no tasks are open, it stops. If your chosen task closes
 before the agent reads it, choose again. The agent never switches to another task
 on its own.

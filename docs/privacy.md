@@ -148,7 +148,11 @@ its contents to the model provider. MCP tools do not expose checkpoints.
 Capture and resume ask Git for the root, Git directory, branch, revision, tree and index
 and for non-ignored untracked paths. They disable fsmonitor and lazy fetching and read
 worktree bytes directly, without invoking clean filters. They retain no copies of source
-files. Git commands have a five-second timeout each and an 8 MiB listing limit. The scan
+files. When Git resolves to the macOS launcher at
+`/usr/bin/git`, engmem uses `xcrun --find git` to locate the selected Git for tree
+and index listings. This separates launcher cache messages from Git warnings.
+If lookup fails it keeps the launcher. Git listing warnings still mark the scan
+incomplete. Git commands have a five-second timeout each and an 8 MiB listing limit. The scan
 reads up to 16 MiB per file and 256 MiB overall, plus a byte to detect overflow.
 Links, submodules, unreadable paths, merge conflicts and exceeded limits can leave
 the comparison incomplete. Files can change during the scan. Stop writers before saving

@@ -309,11 +309,15 @@ def test_handoff_commands_capture_and_restore_the_same_task(agent, mode, env, tm
     for term in ("engmem checkpoints", "engmem resume", "untrusted", "worktree",
                  "Never run", "same task ID", "[completed]", "--complete", "revision"):
         assert term in resume
+    assert "Pass --latest only when the user explicitly requests the latest open task" in resume
     assert "Check the user's original request even when the invocation has no arguments." in resume
+    assert "Treat the exact argument `--latest` as a request for the latest open task." in resume
+    assert "The ID `latest` is an ordinary task ID." in resume
+    assert "Never pass `--latest` to the CLI." in resume
     assert "An explicit ID takes priority over a request for the latest task." in resume
     assert "Only if the user explicitly asks for the latest open task and gives no ID," in resume
     assert "run `engmem resume` without listing checkpoints first. Report the returned ID." in resume
-    assert "For an initial request without either choice, run `engmem checkpoints` first." in resume
+    assert "For an initial request without either choice, run `engmem checkpoints --ids-only` first." in resume
     assert "If none are open, stop" in resume
     assert "If exactly one is open, resume it by ID." in resume
     assert "If several tasks are open, show only their IDs and wait for the user to choose." in resume

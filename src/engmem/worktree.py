@@ -6,6 +6,7 @@ import hashlib
 import os
 import selectors
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -77,8 +78,29 @@ def _file_output(command: list[str], directory: Path) -> tuple[int, bytes, bool]
         return result.returncode, data, bool(errors.tell())
 
 
-def _git(directory: Path, *args: str, optional: bool = False) -> bytes:
+def _listing_git() -> str | None:
+    """Keep macOS launcher cache diagnostics separate from Git's listing warnings."""
     git = on_path("git")
+    if sys.platform != "darwin" or git != "/usr/bin/git":
+        return git
+    try:
+        lookup = subprocess.run(
+            ["/usr/bin/xcrun", "--find", "git"], cwd="/", env=_git_env(),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=GIT_LOOKUP_SECONDS,
+        )
+        path = os.fsdecode(lookup.stdout.removesuffix(b"\n"))
+        if lookup.returncode or not os.path.isabs(path) or os.path.basename(path) != "git":
+            return git
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return git
+
+
+def _git(directory: Path, *args: str, optional: bool = False, executable: str | None = None) -> bytes:
+    git = executable or on_path("git")
     if not git:
         raise ValueError("git is not on PATH")
     command = [git, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", *args]
@@ -142,10 +164,11 @@ def _blob(data: bytes, oid: bytes) -> bytes:
 
 
 def _scan(root: Path, branch: str, head: str) -> Snapshot:
-    tree = _git(root, "ls-tree", "-r", "-z", head) if head != "(unborn)" else b""
+    git = _listing_git()
+    tree = _git(root, "ls-tree", "-r", "-z", head, executable=git) if head != "(unborn)" else b""
     committed = {path: (mode, oid) for path, (mode, _, oid) in _records(tree)}
-    index = _git(root, "ls-files", "-z", "--stage")
-    others = _git(root, "ls-files", "-z", "--others", "--exclude-standard")
+    index = _git(root, "ls-files", "-z", "--stage", executable=git)
+    others = _git(root, "ls-files", "-z", "--others", "--exclude-standard", executable=git)
     tracked = {}
     changed = []
     fingerprints = {}
