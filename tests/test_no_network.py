@@ -21,8 +21,7 @@ NETWORK_MODULES = frozenset(
     }
 )
 
-# the one shell-out engmem makes; `clone`, `fetch`, `push` and `pull` are the network verbs
-ALLOWED_ARGV = frozenset({("git", "init")})
+ALLOWED_ARGV = frozenset({("git", "init"), ("/usr/bin/xcrun", "--find", "git")})
 
 
 def _imported_names(tree: ast.AST) -> set[str]:
@@ -86,7 +85,7 @@ def test_no_module_shells_out_to_a_command_that_reaches_the_network(module):
     )
 
 
-def test_the_scan_sees_the_package_and_its_one_known_shell_out():
+def test_the_scan_sees_the_package_and_local_commands():
     """Both guards above pass trivially if the scan finds nothing; this fails when it does."""
     assert len(MODULES) > 5, MODULES
 
@@ -96,7 +95,17 @@ def test_the_scan_sees_the_package_and_its_one_known_shell_out():
         for argv in _literal_argv_lists(ast.parse(module.read_text(encoding="utf-8")))
     ]
 
-    assert ("git", "init") in argvs, "install.py's `git init` is no longer where the scan looks"
+    assert set(argvs) == ALLOWED_ARGV
+
+
+@pytest.mark.parametrize("argv", [
+    ["git", "fetch"], ["/usr/bin/xcrun", "git", "fetch"],
+    ["/usr/bin/xcrun", "--find", "git", "fetch"], ["/usr/bin/xcrun", "--find", "curl"],
+])
+def test_local_command_exceptions_require_exact_arguments(argv):
+    parsed = _literal_argv_lists(ast.parse(f"subprocess.run({argv!r})"))
+    assert parsed == [tuple(argv)]
+    assert not ALLOWED_ARGV.intersection(parsed)
 
 
 @pytest.mark.parametrize(
