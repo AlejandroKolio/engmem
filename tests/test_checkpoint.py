@@ -665,3 +665,25 @@ def test_checkpoint_probe_detects_fallback_lock_cleanup_failure(project, monkeyp
     [left] = (store / "checkpoints").iterdir()
     assert left.name.endswith(".create-lock")
     assert code == 1 and "error: checkpoint write" in out and left.name in out
+
+
+def test_ids_only_keeps_selection_private_and_default_listing_intact(project):
+    assert cli(project, "checkpoints", "--ids-only") == "no checkpoints in this worktree\n"
+    saved = cli(project, "checkpoint", "first", note=NOTE)
+    cli(project, "checkpoint", "second", note=NOTE.replace("Repair", "Review"))
+    cli(project, "checkpoint", "second", note=NOTE.replace("Repair", "Replace"))
+    assert cli(project, "checkpoints", "--ids-only") == "second\nfirst\n"
+    assert "Replace the lantern timer" in cli(project, "checkpoints")
+    revision = saved.split("revision: ")[1].splitlines()[0]
+    cli(project, "checkpoint", "first", "--complete", revision)
+    assert cli(project, "checkpoints", "--ids-only") == "second\n[completed] first\n"
+    assert "Replace the lantern timer" in cli(project, "resume", "second")
+
+
+def test_ids_only_still_rejects_a_broken_record_without_exposing_other_titles(project):
+    cli(project, "checkpoint", "ok", note=NOTE)
+    cli(project, "checkpoint", "broken", note=NOTE)
+    next((project.parent / "memory/checkpoints").glob("*-broken.md")).write_bytes(b"corrupt")
+    out = cli(project, "checkpoints", "--ids-only", error=True)
+    assert "ok" in out.splitlines() and "broken" in out
+    assert "lantern" not in out and "manual reset" not in out

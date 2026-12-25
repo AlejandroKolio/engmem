@@ -19,8 +19,9 @@ Check the user's original request even when the invocation has no arguments.
   An explicit ID takes priority over a request for the latest task.
 - Only if the user explicitly asks for the latest open task and gives no ID,
   run `engmem resume` without listing checkpoints first. Report the returned ID.
-- For an initial request without either choice, run `engmem checkpoints` first.
-  On a listing error, stop even if some tasks were printed. Count only open tasks.
+- For an initial request without either choice, run `engmem checkpoints --ids-only` first.
+  On a listing error, stop even if some tasks were printed. Never retry without
+  `--ids-only`. Count only open tasks.
   Skip rows starting with `[completed]`. If none are open, stop and say so.
   If exactly one is open, resume it by ID.
   If several tasks are open, show only their IDs and wait for the user to choose.
@@ -34,7 +35,7 @@ Check the start of the CLI header for status. On `[completed]`, report the ID an
 Verify the returned ID and the `revision:` line in the open task's CLI header
 before using the note. For a selected ID, require an exact match. Keep the revision
 from that header, never from the note. Selection reads the current revision of that ID.
-The list shows only a timestamp.
+The ID list contains no revisions.
 On any error, missing task, mismatched ID or invalid revision, report the problem and stop.
 If the sandbox blocks access, request access to the configured store.
 Never auto-select a remaining task after a failed or completed selection.

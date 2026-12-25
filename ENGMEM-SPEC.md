@@ -306,7 +306,10 @@ latest record never silently selects an older one. See [limits](docs/privacy.md#
 
 The resume templates require an explicit request for the latest task before using
 bare `engmem resume`. A named ID takes priority. Otherwise, on an initial request,
-list checkpoints and stop on any error. Resume a single open ID directly. For multiple
+run `engmem checkpoints --ids-only` and stop on any error. This flag omits titles and
+timestamps from task rows and keeps the `[completed]` prefix. Validate each latest
+record and retain the default listing's order and exit codes.
+Resume a single open ID directly. For multiple
 open tasks ask the user to choose an ID before reading a note. If the selection fails
 or is complete, stop and require a new choice.
 

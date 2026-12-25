@@ -613,9 +613,11 @@ local Git worktree and access to the same store outside that worktree.
 
 Give a task ID to resume that task directly. If you explicitly ask for the
 latest open task without giving an ID, the agent runs `engmem resume` and
-reports the ID it opened. Otherwise the agent lists checkpoints first.
+reports the ID it opened. Otherwise the agent runs `engmem checkpoints --ids-only` first.
 With one open task it resumes that ID. With several, it shows
-only their IDs and waits for your choice. The agent can see titles in the list.
+only their IDs and waits for your choice. This listing keeps `[completed]` markers
+and omits titles and timestamps. The default `engmem checkpoints` listing still shows
+titles for open tasks. Upgrade the CLI before refreshing agent templates.
 If the list fails or no tasks are open, it stops. If your chosen task closes
 before the agent reads it, choose again. The agent never switches to another task
 on its own.
