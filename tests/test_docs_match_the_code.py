@@ -713,13 +713,22 @@ _PROSE = {
 def test_every_walkthrough_the_docs_name_is_a_demo_the_cli_runs():
     """The demo is a positional argument, not a subparser, so the subcommand check above cannot
     see `engmem walkthrough <demo>` naming one the CLI refuses."""
-    from engmem.walkthrough import DEMOS
+    from engmem.walkthrough import DEMOS, DEMO_NAMES
 
     for name, text in _PROSE.items():
         cited = set(re.findall(r"engmem walkthrough ([a-z][a-z-]*)", text))
-        assert cited <= set(DEMOS), f"{name} names walkthroughs the CLI lacks: {cited - set(DEMOS)}"
+        assert cited == set(DEMO_NAMES), name
         missing = {demo for demo in DEMOS if f"engmem walkthrough {demo} --dir" not in text}
         assert not missing, f"{name} does not show how to start {sorted(missing)}"
+        assert not re.search(r"engmem walkthrough retry --(?:dir|verify)", text), name
+
+
+def test_readme_distinguishes_the_checkout_demo_from_the_installed_command():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    demo = readme.split("## Try the demo", 1)[1].split("\n## ", 1)[0]
+    assert "engmem walkthrough retry" in _markdown_code(demo)
+    assert "uv run --isolated --locked --no-dev scripts/demo.py" in _markdown_code(demo)
+    assert "0.5.0" in demo
 
 
 def test_the_demo_paths_the_docs_name_are_the_ones_the_walkthrough_builds():

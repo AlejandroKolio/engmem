@@ -11,7 +11,9 @@ import os
 import sys
 import unicodedata
 from uuid import uuid4
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Generic, TypeVar
 
@@ -23,8 +25,22 @@ from typing import Generic, TypeVar
 CACHE_FORMAT_VERSION = f"5/unicode-{unicodedata.unidata_version}"
 
 
+_override: ContextVar[Path | None] = ContextVar("cache_root", default=None)
+
+
+@contextmanager
+def using_cache_root(root: Path) -> Iterator[None]:
+    token = _override.set(root)
+    try:
+        yield
+    finally:
+        _override.reset(token)
+
+
 def cache_root() -> Path:
     """Cache lives outside the store, honoring XDG_CACHE_HOME, else `~/.cache/engmem`."""
+    if (root := _override.get()) is not None:
+        return root
     xdg = os.environ.get("XDG_CACHE_HOME")
     base = Path(xdg) if xdg else Path.home() / ".cache"
     return base / "engmem"

@@ -122,7 +122,7 @@ def _search_scope(args: argparse.Namespace) -> tuple[Scope | None, int]:
     return Scope(repos=names), 0
 
 
-def cmd_search(args: argparse.Namespace) -> int:
+def cmd_search(args: argparse.Namespace, *, required_ids: frozenset[str] = frozenset()) -> int:
     # cheapest usage-error check first: a typo'd --role needs no store to be wrong
     if args.role is not None and args.role not in CANONICAL_ROLES:
         fail(
@@ -149,6 +149,12 @@ def cmd_search(args: argparse.Namespace) -> int:
     result, failure = _read_sessions(store)
     if failure:
         return failure
+
+    if required_ids and (
+        result.errors or result.scan_error or not required_ids.issubset(doc.id for doc in result.docs)
+    ):
+        fail("engmem search: could not load all required decisions")
+        return 2
 
     if args.semantic is not None:
         from engmem import semantic

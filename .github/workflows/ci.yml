@@ -116,6 +116,19 @@ jobs:
           print(f"{sdist.name}: {len(top)} top-level entries, all expected")
           PY
 
+      - name: Run the retry walkthrough from the installed wheel outside the checkout
+        run: |
+          uv sync --locked --no-dev --no-install-project --managed-python --python 3.11
+          uv pip install --offline --no-deps dist/*.whl
+          cli="$PWD/.venv/bin/engmem"
+          cd "$(mktemp -d)"
+          unset PYTHONPATH
+          for attempt in 1 2; do
+            result=$("$cli" walkthrough retry)
+            grep -F 'order-attempts: superseded by order-retries' <<< "$result"
+            grep -F 'OrderBook.place_order' <<< "$result"
+          done
+
       - name: Assert no ignored-class file is tracked
         run: |
           python - <<'PY'

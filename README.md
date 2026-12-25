@@ -45,17 +45,24 @@ to generate the ID **once per order**, outside the retry loop.
 
 ## Try the demo
 
-From the root of this repository, run the demo with Python 3.11+ and `uv`.
-No coding agent or API key is required.
+See which decision to follow after a timeout. The demo searches two sample notes
+and reads the current one. It runs locally without an agent or API key and removes
+its temporary store and cache on exit.
+
+**Released version 0.5.0** · From the repository root, run the example with Python 3.11+ and `uv`.
 
 ```bash
 uv run --isolated --locked --no-dev scripts/demo.py
 ```
 
-The [demo](https://github.com/AlejandroKolio/engmem/blob/main/scripts/demo.py) creates two sample
-notes in a temporary store, runs the CLI search and reads the current decision. Look for
-`order-attempts: superseded by order-retries` and the source of the new rule.
-The demo removes the temporary store on exit.
+**Development build** · If you installed engmem from this branch, run it from any directory.
+
+```bash
+engmem walkthrough retry
+```
+
+Look for `order-attempts: superseded by order-retries`. The current note explains why
+a retry must reuse the original `request_id` and points to `OrderBook.place_order`.
 
 ## Quick start
 

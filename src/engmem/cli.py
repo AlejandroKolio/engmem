@@ -36,7 +36,7 @@ from engmem.integrity import cmd_history
 from engmem.install import cmd_install, cmd_uninstall, VALID_AGENTS
 from engmem.runtime import StoreSettingError, fail, force_utf8_streams
 from engmem.settings import Mode, ModeSettingError
-from engmem.walkthrough import DEMOS as WALKTHROUGH_DEMOS
+from engmem.walkthrough import DEMO_NAMES as WALKTHROUGH_DEMOS
 from engmem.walkthrough import cmd_walkthrough
 
 
@@ -367,10 +367,11 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
 
     walkthrough_parser = subparsers.add_parser(
         "walkthrough",
-        help=(
-            "build a demo for real agent sessions, with its own store and client settings, and "
-            "print each step: codex walks one save-and-find cycle in Codex, handoff passes a "
-            "task between Codex and Claude Code; --verify checks it was completed"
+        help="try a search with retry or set up an agent demo with codex or handoff",
+        description=(
+            "Use retry to search two sample decisions and read the current one in a temporary "
+            "store without an agent. Use codex to save and find a decision in Codex, or handoff "
+            "to pass a task between Codex and Claude Code."
         ),
     )
     walkthrough_parser.add_argument(
@@ -381,19 +382,15 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     )
     walkthrough_parser.add_argument(
         "--dir",
-        required=True,
         help=(
-            "the demo directory: new, empty, or one the same walkthrough built; holds the demo "
-            "store, the demo's client settings and its workspaces"
+            "required for codex and handoff only. Choose a new or empty directory "
+            "or one the same walkthrough built"
         ),
     )
     walkthrough_parser.add_argument(
         "--verify",
         action="store_true",
-        help=(
-            "check the demo store for what the walkthrough's steps leave behind; PASS only when "
-            "every check holds"
-        ),
+        help="check the codex or handoff demo store. PASS means every check succeeded",
     )
     walkthrough_parser.set_defaults(func=cmd_walkthrough)
 
