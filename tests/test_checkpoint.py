@@ -687,3 +687,62 @@ def test_ids_only_still_rejects_a_broken_record_without_exposing_other_titles(pr
     out = cli(project, "checkpoints", "--ids-only", error=True)
     assert "ok" in out.splitlines() and "broken" in out
     assert "lantern" not in out and "manual reset" not in out
+
+
+def test_macos_lists_with_selected_git_and_keeps_real_warnings(tmp_path, monkeypatch):
+    from engmem import worktree
+
+    executable = tmp_path / "Developer Tools" / "git"
+    executable.parent.mkdir()
+    executable.touch(mode=0o700)
+    lookups, commands = [], []
+
+    def resolve(command, **kwargs):
+        lookups.append(command)
+        assert kwargs["cwd"] == "/" and kwargs["timeout"] == worktree.GIT_LOOKUP_SECONDS
+        return subprocess.CompletedProcess(command, 0, stdout=os.fsencode(executable) + b"\n")
+
+    def capture(command, directory):
+        commands.append(command[0])
+        return 0, b"", command[-1] == "--exclude-standard"
+
+    monkeypatch.setattr(worktree.sys, "platform", "darwin")
+    monkeypatch.setattr(worktree, "on_path", lambda name: "/usr/bin/git")
+    monkeypatch.setattr(subprocess, "run", resolve)
+    monkeypatch.setattr(worktree, "_pipe_output", capture)
+    monkeypatch.setattr(worktree, "_file_output", capture)
+    with pytest.raises(ValueError, match="ls-files reported a warning"):
+        worktree._scan(tmp_path, "main", "abc")
+    assert lookups == [["/usr/bin/xcrun", "--find", "git"]]
+    assert commands == [str(executable)] * 3
+
+
+@pytest.mark.parametrize("outcome", ["timeout", "missing", "error", "relative", "empty", "wrong", "nul"])
+def test_macos_git_resolution_falls_back_to_launcher(tmp_path, monkeypatch, outcome):
+    from engmem import worktree
+
+    def resolve(command, **kwargs):
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired(command, 1)
+        if outcome == "missing":
+            raise FileNotFoundError
+        output = {"relative": b"tools/git", "empty": b"", "nul": b"/bad\0/git",
+                  "wrong": os.fsencode(sys.executable)}.get(outcome, b"/missing/git")
+        return subprocess.CompletedProcess(command, int(outcome == "error"), stdout=output)
+
+    monkeypatch.setattr(worktree.sys, "platform", "darwin")
+    monkeypatch.setattr(worktree, "on_path", lambda name: "/usr/bin/git")
+    monkeypatch.setattr(subprocess, "run", resolve)
+    assert worktree._listing_git() == "/usr/bin/git"
+
+
+@pytest.mark.parametrize(("platform", "git_path"), [
+    ("darwin", "/opt/homebrew/bin/git"), ("linux", "/usr/bin/git"), ("darwin", None),
+])
+def test_listing_respects_git_on_path(monkeypatch, platform, git_path):
+    from engmem import worktree
+
+    monkeypatch.setattr(worktree.sys, "platform", platform)
+    monkeypatch.setattr(worktree, "on_path", lambda name: git_path)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("unexpected xcrun"))
+    assert worktree._listing_git() == git_path
