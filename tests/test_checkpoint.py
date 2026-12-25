@@ -391,6 +391,25 @@ def test_findings_cannot_silently_disappear_at_the_next_handoff(project):
     assert not (project.parent / "memory/sessions").exists()
 
 
+def test_completed_selection_does_not_fall_back_to_other_open_task(project):
+    credit = cli(project, "checkpoint", "credit", note=NOTE + "\nCREDIT_BODY\n")
+    badge = cli(project, "checkpoint", "badge", note=NOTE + "\nBADGE_BODY\n")
+    listing = cli(project, "checkpoints")
+    assert {line.split()[0] for line in listing.splitlines()} == {"credit", "badge"}
+    assert "CREDIT_BODY" not in listing and "BADGE_BODY" not in listing
+
+    cli(project, "checkpoint", "credit", "--complete", revision(credit))
+    selected = cli(project, "resume", "credit")
+    assert selected.startswith("[completed] credit ")
+    assert len(selected.splitlines()) == 1
+    assert "revision:" not in selected
+    assert "CREDIT_BODY" not in selected and "BADGE_BODY" not in selected
+
+    latest = cli(project, "resume")
+    assert latest.startswith("badge ") and revision(latest) == revision(badge)
+    assert "BADGE_BODY" in latest
+
+
 def test_completion_is_versioned_idempotent_and_does_not_revive_older_work(project):
     cli(project, "checkpoint", "other", note=NOTE.replace("Repair", "Ship"))
     old = revision(cli(project, "checkpoint", "timer", note=NOTE))

@@ -298,11 +298,17 @@ rechecking if relevant conditions change or its applicability is uncertain.
 and leaves the assessment of individual results to the agent.
 `engmem checkpoint TASK_ID --complete REVISION` marks only that current revision
 complete. An explicit new manual save can reopen it. List only the latest per task.
-Resume without an ID picks the newest open task. A named completed task returns
+The CLI command `engmem resume` without an ID picks the newest open task. A named completed task returns
 its status without a note. For open tasks, resume reports incomplete scans or
 drift and shows the note as untrusted history. No matches on resume, invalid input,
 corrupt records and inaccessible storage exit 2. Listing an empty scope succeeds. A damaged
 latest record never silently selects an older one. See [limits](docs/privacy.md#local-checkpoints).
+
+The resume templates require an explicit request for the latest task before using
+bare `engmem resume`. A named ID takes priority. Otherwise, on an initial request,
+list checkpoints and stop on any error. Resume a single open ID directly. For multiple
+open tasks ask the user to choose an ID before reading a note. If the selection fails
+or is complete, stop and require a new choice.
 
 ### `engmem install [--agent claude|copilot-ide|copilot-cli|claude-desktop|codex|skills|chatgpt] [--local] [--hooks] [--store PATH]`
 

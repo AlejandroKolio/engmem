@@ -309,6 +309,15 @@ def test_handoff_commands_capture_and_restore_the_same_task(agent, mode, env, tm
     for term in ("engmem checkpoints", "engmem resume", "untrusted", "worktree",
                  "Never run", "same task ID", "[completed]", "--complete", "revision"):
         assert term in resume
+    assert "Use bare `engmem resume` only for an explicit request for the latest open task." in resume
+    assert "For an initial request without either choice, run `engmem checkpoints` first." in resume
+    assert "If none are open, stop" in resume
+    assert "If exactly one is open, resume it by ID." in resume
+    assert "If several tasks are open, show only their IDs and wait for the user to choose." in resume
+    assert "On a listing error, stop even if some tasks were printed." in resume
+    assert "Never auto-select a remaining task after a failed or completed selection." in resume
+    assert "On `[completed]`, report the ID and stop even on exit code 0." in resume
+    assert "Verify the returned ID and the `revision:` line in the open task's CLI header" in resume
     prefix = "/engmem." if agent == "claude" else "engmem-"
     assert f"`{prefix}checkpoint`" in resume
     assert f"`{prefix}resume`" in save

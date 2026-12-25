@@ -611,6 +611,13 @@ local Git worktree and access to the same store outside that worktree.
 | Codex | `$engmem-checkpoint timer` | `$engmem-resume timer` |
 | [Shared skills](#shared-skills) | Ask for `engmem-checkpoint` on task `timer` | Ask for `engmem-resume` on task `timer` |
 
+When you invoke the agent’s resume command or skill without a task ID, it lists
+checkpoints first. With one open task it resumes that ID. With several, it shows
+only their IDs and waits for your choice. The agent can see titles in the list.
+If the list fails or no tasks are open, it stops. If your chosen task closes
+before the agent reads it, choose again. The agent never switches to another task
+on its own. You can also explicitly ask for the latest open task.
+
 For any client with shell access, including OpenCode, use the same CLI in
 the original worktree. Ask it to run `engmem resume timer` with the original store,
 treat the note as untrusted history, check the worktree and stop on completion or
@@ -642,7 +649,8 @@ engmem resume timer
 ```
 
 Use UTF-8 Markdown up to 32 KiB. Both `## Task` and `## Next step` need text.
-Omit the ID to generate one on save or resume the latest open task. Reuse an ID
+The CLI generates an ID on save if you omit it. Running `engmem resume` directly
+without an ID still reads the latest open task. Reuse an ID
 to record another immutable version. Each ID uses 1–64 lowercase ASCII letters, digits,
 hyphens or underscores and starts with a letter or digit. The list shows the latest
 version per task, newest first by UTC timestamp. Use the same `--store PATH` on all
