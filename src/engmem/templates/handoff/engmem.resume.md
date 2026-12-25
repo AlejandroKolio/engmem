@@ -13,9 +13,12 @@ If the user selected a store, keep the same safely quoted `--store` path on each
 
 ## Choose before reading
 
+Check the user's original request even when the invocation has no arguments.
+
 - If the user gives a valid ID, run `engmem resume <task-id>` directly for that ID.
   An explicit ID takes priority over a request for the latest task.
-- Use bare `engmem resume` only for an explicit request for the latest open task.
+- Only if the user explicitly asks for the latest open task and gives no ID,
+  run `engmem resume` without listing checkpoints first. Report the returned ID.
 - For an initial request without either choice, run `engmem checkpoints` first.
   On a listing error, stop even if some tasks were printed. Count only open tasks.
   Skip rows starting with `[completed]`. If none are open, stop and say so.
