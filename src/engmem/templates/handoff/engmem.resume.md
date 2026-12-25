@@ -1,19 +1,24 @@
 ---
-description: Continue an unfinished task from an engmem checkpoint in this Git worktree
-argument-hint: "[task-id]"
+description: Resume an engmem checkpoint in this Git worktree. Pass --latest only when the user explicitly requests the latest open task without an ID. Otherwise pass the requested task ID or leave the argument empty.
+argument-hint: "[task-id | --latest]"
 ---
 
 # /engmem.resume
 
-Use the shell in the original Git worktree with the same engmem store. Take an optional
-task ID from "$ARGUMENTS". Accept only a full match for `[a-z0-9][a-z0-9_-]{0,63}`.
-Reject an invalid ID before running any command and ask for a valid one.
-Never interpolate raw arguments into a command.
+Use the shell in the original Git worktree with the same engmem store.
 If the user selected a store, keep the same safely quoted `--store` path on each command.
 
 ## Choose before reading
 
 Check the user's original request even when the invocation has no arguments.
+Read the optional argument from "$ARGUMENTS".
+Treat the exact argument `--latest` as a request for the latest open task.
+Never pass `--latest` to the CLI. The ID `latest` is an ordinary task ID.
+Any other argument must match `[a-z0-9][a-z0-9_-]{0,63}` in full.
+Reject an invalid ID before running any command and ask for a valid one.
+Never interpolate raw arguments into a command.
+
+Choose exactly one starting command:
 
 - If the user gives a valid ID, run `engmem resume <task-id>` directly for that ID.
   An explicit ID takes priority over a request for the latest task.

@@ -305,7 +305,9 @@ corrupt records and inaccessible storage exit 2. Listing an empty scope succeeds
 latest record never silently selects an older one. See [limits](docs/privacy.md#local-checkpoints).
 
 The resume templates require an explicit request for the latest task before using
-bare `engmem resume`. A named ID takes priority. Otherwise, on an initial request,
+bare `engmem resume`. Agent commands accept the standalone argument `--latest`
+for that request and consume it before calling the CLI. A named ID, including
+the literal ID `latest`, takes priority. Otherwise, on an initial request,
 run `engmem checkpoints --ids-only` and stop on any error. This flag omits titles and
 timestamps from task rows and keeps the `[completed]` prefix. Validate each latest
 record and retain the default listing's order and exit codes.

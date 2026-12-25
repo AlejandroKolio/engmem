@@ -746,3 +746,10 @@ def test_listing_respects_git_on_path(monkeypatch, platform, git_path):
     monkeypatch.setattr(worktree, "on_path", lambda name: git_path)
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("unexpected xcrun"))
     assert worktree._listing_git() == git_path
+
+
+def test_latest_is_a_task_id_and_bare_resume_selects_the_newest(project):
+    cli(project, "checkpoint", "latest", note=NOTE)
+    cli(project, "checkpoint", "other", note=NOTE.replace("Repair", "Review"))
+    assert "Repair the lantern timer" in cli(project, "resume", "latest")
+    assert "Review the lantern timer" in cli(project, "resume")
