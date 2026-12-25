@@ -611,12 +611,14 @@ local Git worktree and access to the same store outside that worktree.
 | Codex | `$engmem-checkpoint timer` | `$engmem-resume timer` |
 | [Shared skills](#shared-skills) | Ask for `engmem-checkpoint` on task `timer` | Ask for `engmem-resume` on task `timer` |
 
-When you invoke the agent’s resume command or skill without a task ID, it lists
-checkpoints first. With one open task it resumes that ID. With several, it shows
+Give a task ID to resume that task directly. If you explicitly ask for the
+latest open task without giving an ID, the agent runs `engmem resume` and
+reports the ID it opened. Otherwise the agent lists checkpoints first.
+With one open task it resumes that ID. With several, it shows
 only their IDs and waits for your choice. The agent can see titles in the list.
 If the list fails or no tasks are open, it stops. If your chosen task closes
 before the agent reads it, choose again. The agent never switches to another task
-on its own. You can also explicitly ask for the latest open task.
+on its own.
 
 For any client with shell access, including OpenCode, use the same CLI in
 the original worktree. Ask it to run `engmem resume timer` with the original store,
