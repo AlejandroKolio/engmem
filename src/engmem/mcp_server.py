@@ -34,7 +34,7 @@ from engmem.read_report import ReadError, compose_read
 from engmem.settings import Mode, ModeSettingError, mode_setting_file, saved_mode
 from engmem.scoring import Scope
 from engmem.tokens import valid_exact_query
-from engmem.search_report import compose, warning_messages
+from engmem.search_report import compose, search_diagnostics, stray_errors, warning_messages
 from engmem.sections import CANONICAL_ROLES
 from engmem.spine import (
     Doc,
@@ -130,7 +130,9 @@ class _StoreLoadError(Exception):
 _KEPT_DOCS: KeptByPath[Doc] = KeptByPath()
 
 
-def _load_store_for_tool(store: Path, *, summarize: bool = False) -> LoadResult:
+def _load_store_for_tool(
+    store: Path, *, summarize: bool = False, scope: Scope | None = None
+) -> LoadResult:
     """Loads `sessions/`, raising `_StoreLoadError` rather than returning on a broken store."""
     sessions_dir = store / "sessions"
 
@@ -144,7 +146,7 @@ def _load_store_for_tool(store: Path, *, summarize: bool = False) -> LoadResult:
             "store path)."
         )
 
-    result = load_store(sessions_dir, _KEPT_DOCS)
+    result = search_diagnostics(load_store(sessions_dir, _KEPT_DOCS), scope)
     for problem in result.errors:
         print(f"engmem-mcp: {problem.message}", file=sys.stderr)
     for message in warning_messages(result.warnings, "mcp" if summarize else None):
@@ -164,14 +166,17 @@ def _run_search_for_tool(
 ) -> tuple[str, bool]:
     """`(text, is_error)`: the composed result the CLI prints, carried in the tool result."""
     try:
-        result = _load_store_for_tool(store, summarize=True)
+        result = _load_store_for_tool(store, summarize=True, scope=scope)
     except _StoreLoadError as exc:
         return str(exc), True
     try:
         strays, stray_scan_errors = stray_documents(store)
     except OSError as exc:
+        if scope and scope.strict_repo:
+            return "error: could not scan for stray markdown files", True
         return f"error: could not scan {store} for stray markdown files: {exc}", True
 
+    stray_scan_errors = stray_errors(stray_scan_errors, scope)
     for scan_error in stray_scan_errors:
         print(f"engmem-mcp: {scan_error}", file=sys.stderr)
     # channel="mcp" keeps a Desktop search and a terminal search distinguishable in
@@ -298,7 +303,7 @@ _WRITE_TOOL_HANDLERS = {
 }
 
 
-def _scope_names(args: dict) -> list[str]:
+def _scope_names(args: dict, *, strict: bool) -> list[str]:
     """`repo` and `repos` together, refused rather than read as absent when blank or empty."""
     repo = args.get("repo")
     repos = args.get("repos")
@@ -308,33 +313,33 @@ def _scope_names(args: dict) -> list[str]:
         isinstance(repos, list) and all(isinstance(name, str) for name in repos)
     ):
         raise _ProtocolError(INVALID_PARAMS, "invalid params: 'repos' must be a list of strings")
+    hint = "" if strict else " — omit it to search the whole store"
     if repo is not None and not repo.strip():
         raise _ProtocolError(
             INVALID_PARAMS,
-            "invalid params: 'repo' needs a repository name (got a blank value) — omit it "
-            "to search the whole store",
+            "invalid params: 'repo' needs a repository name (got a blank value)" + hint,
         )
     if repos is not None and not repos:
         raise _ProtocolError(
             INVALID_PARAMS,
-            "invalid params: 'repos' needs at least one repository name (got an empty list) "
-            "— omit it to search the whole store",
+            "invalid params: 'repos' needs at least one repository name (got an empty list)" + hint,
         )
     if repos is not None and not all(name.strip() for name in repos):
         raise _ProtocolError(
             INVALID_PARAMS,
-            "invalid params: 'repos' needs repository names (got a blank value) — omit it "
-            "to search the whole store",
+            "invalid params: 'repos' needs repository names (got a blank value)" + hint,
         )
     return ([repo] if repo is not None else []) + (repos or [])
 
 
 def _search_scope(args: dict) -> Scope | None:
-    """The scope a search tool call asks for; `null` and `false` are absent
-    (contracts/mcp-server.md)."""
+    """Resolve the scope of one search call (contracts/mcp-server.md)."""
+    strict = args.get("strict_repo", False)
+    if not isinstance(strict, bool):
+        raise _ProtocolError(INVALID_PARAMS, "invalid params: 'strict_repo' must be a boolean")
     unscoped = args.get("unscoped")
     all_repos = args.get("all_repos")
-    names = _scope_names(args)
+    names = _scope_names(args, strict=strict)
     if unscoped is not None and not isinstance(unscoped, bool):
         raise _ProtocolError(INVALID_PARAMS, "invalid params: 'unscoped' must be a boolean")
     if all_repos is not None and not isinstance(all_repos, bool):
@@ -352,13 +357,17 @@ def _search_scope(args: dict) -> Scope | None:
             INVALID_PARAMS,
             f"invalid params: {' and '.join(chosen)} are different scopes — pass one",
         )
+    if strict and not names:
+        raise _ProtocolError(
+            INVALID_PARAMS, "invalid params: 'strict_repo' requires 'repo' or 'repos'"
+        )
     if unscoped:
         return Scope(unscoped=True)
     if all_repos:
         return Scope(all_repos=True)
     if not names:
         return None
-    return Scope(repos=tuple(names))
+    return Scope(repos=tuple(names), strict_repo=strict)
 
 
 def _handle_tools_call(
