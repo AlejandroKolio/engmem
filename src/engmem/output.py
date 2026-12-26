@@ -299,6 +299,8 @@ def scope_line(scope: Scope, n_searched: int) -> str:
             f"records linked to no repository included)"
         )
     label = "repo" if len(scope.repos) == 1 else "repos"
+    if scope.strict_repo:
+        label = "strict " + label
     return (
         f"scope: {label} {_scope_names(scope.repos)} ({n_searched} linked document(s) "
         f"searched; records linked to no repository are left out)"
@@ -536,6 +538,9 @@ def render_search_results(
         if not note.doc.superseded_by:
             blocks.append(f"{safe_id}: superseded (no successor recorded)")
             continue
+        if note.successor is None and outcome.strict_scope is not None:
+            blocks.append(f"{safe_id}: superseded (successor unavailable)")
+            continue
         # only past the guard above: an absent id must never render as the string "None",
         # which is what `_escape_controls(None)` gives
         safe_superseded_by = _escape_controls(note.doc.superseded_by)
@@ -554,6 +559,8 @@ def render_search_results(
                 tail = f" (the chain loops back to {_escape_controls(next_id)})"
             elif not next_id:
                 tail = " (itself superseded, no successor recorded)"
+            elif outcome.strict_scope is not None:
+                tail = " (itself superseded, successor unavailable)"
             else:
                 tail = f" → {_escape_controls(next_id)} (successor not in store)"
             blocks.append(f"{safe_id}: superseded by {chain}{tail}")

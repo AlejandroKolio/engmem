@@ -1,6 +1,6 @@
 import pytest
 
-from engmem import output, scoring
+from engmem import output, scoring, search_report
 from engmem.spine import load_store
 from support.docs import write_file
 from test_repo_scope import ALPHA, BETA, _doc
@@ -56,3 +56,30 @@ def test_draft_links(tmp_path):
     assert {d.id for d in scoring.matching_drafts(
         docs, "Settings", scoring.Scope(repos=(ALPHA,))
     )} == {"2711-alpha", "2713-free"}
+
+
+@pytest.mark.parametrize("heading", ["Decision Log", "Cold-start primer"])
+@pytest.mark.parametrize("exists", [False, True])
+def test_unavailable(tmp_path, heading, exists):
+    note(tmp_path, "2701-old", status="superseded", successor="2702-new")
+    if exists:
+        note(tmp_path, "2702-new", BETA, heading=heading, word="BetaOnly", entities="[Settings]")
+    docs = load_store(tmp_path / "sessions").docs
+    text = search_report.render_result(docs, "Settings", None, strict()).text
+    assert text.startswith("scope: strict repo svc-alpha ")
+    assert "2701-old: superseded (successor unavailable)" in text
+    assert all(value not in text for value in ("2702-new", BETA, "BetaOnly"))
+
+
+@pytest.mark.parametrize(("end", "marker"), [
+    ("2701-old", "the chain loops back to 2701-old"),
+    ("", "no successor recorded"),
+    ("2709-missing", "successor unavailable"),
+])
+def test_visible_prefix(tmp_path, end, marker):
+    note(tmp_path, "2701-old", status="superseded", successor="2704-mid")
+    note(tmp_path, "2704-mid", status="superseded", successor=end, word="Other")
+    docs = load_store(tmp_path / "sessions").docs
+    text = search_report.render_result(docs, "Settings", None, strict()).text
+    assert "2701-old: superseded by 2704-mid" in text
+    assert marker in text and "2709-missing" not in text
