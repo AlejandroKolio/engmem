@@ -1,6 +1,6 @@
 # A2.2 Strict Repository Search Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Enforce one repository selection across a search's graph, generated metadata, diagnostics and recorded evidence.
 
@@ -27,7 +27,7 @@ user documentation and acceptance. Do not merge an intermediate step.
 | `src/engmem/telemetry.py` | Mark strict scope while retaining existing caps |
 | `tests/test_strict_repo.py` | New tests with one fresh synthetic store per case |
 
-- [ ] Verify the baseline with the commands below. Expect a clean tree and
+- [x] Verify the baseline with the commands below. Expect a clean tree and
   passing tests. Stop on unrelated failures and record the failing node.
 
 ```bash
@@ -45,7 +45,7 @@ green run check `git diff --check` and stage only the listed files.
 **Files:** Create `tests/test_strict_repo.py`. Modify `src/engmem/scoring.py`
 at `Scope`, `SearchOutcome`, `search`, `matching_drafts` and `_draft_candidate`.
 
-- [ ] Write the fixture and first graph test. The final alpha note deliberately
+- [x] Write the fixture and first graph test. The final alpha note deliberately
   lacks the query so crossing beta cannot be mistaken for an independent hit.
 
 ```python
@@ -97,7 +97,7 @@ def test_stop_before_beta(tmp_path, exact):
     assert ordinary.strict_scope is None
 ```
 
-- [ ] Run `python -m pytest -q tests/test_strict_repo.py -k stop_before_beta`.
+- [x] Run `python -m pytest -q tests/test_strict_repo.py -k stop_before_beta`.
   Expect an unexpected `strict_repo` keyword. Add these additional tests
   before changing production code.
 
@@ -119,7 +119,7 @@ def test_draft_links(tmp_path):
     )} == {"2711-alpha", "2713-free"}
 ```
 
-- [ ] Append `strict_repo: bool = False` after `Scope.all_repos`. Immediately
+- [x] Append `strict_repo: bool = False` after `Scope.all_repos`. Immediately
   after building `names` in `__post_init__`, insert the guard. Keep the
   existing blank-name and exactly-one-mode checks.
 
@@ -130,7 +130,7 @@ if self.strict_repo and not names:
     raise ValueError("strict_repo requires a named repository")
 ```
 
-- [ ] Append `strict_scope: Scope | None = None` to `SearchOutcome`. Define
+- [x] Append `strict_scope: Scope | None = None` to `SearchOutcome`. Define
   this helper after `in_scope`. Keep drafts among link targets. The full
   list still goes into `_build_section_index` for cache retention.
 
@@ -141,7 +141,7 @@ def link_documents(docs: list[Doc], scope: Scope | None) -> list[Doc]:
     return [doc for doc in docs if in_scope(doc, scope)]
 ```
 
-- [ ] Replace the `_search_core` call in `search` with these lines. Leave
+- [x] Replace the `_search_core` call in `search` with these lines. Leave
   the following assignments and word-form fallback in place.
 
 ```python
@@ -149,7 +149,7 @@ outcome = _search_core(corpus, link_documents(docs, scope), query, entries, exac
 outcome.strict_scope = scope if scope is not None and scope.strict_repo else None
 ```
 
-- [ ] In `matching_drafts` use the same call for the private draft pass,
+- [x] In `matching_drafts` use the same call for the private draft pass,
   without exporting its outcome. In `_draft_candidate` replace the existing
   repository check. Keep its status, exclusion and decisions-section guards.
 
@@ -162,7 +162,7 @@ if scope is not None and (scope.strict_repo or linked_repos(doc)) and not in_sco
     return False
 ```
 
-- [ ] Run the following tests. Expect both new modes and ordinary draft and
+- [x] Run the following tests. Expect both new modes and ordinary draft and
   successor behavior to pass. Commit only after checking the diff.
 
 ```bash
@@ -176,7 +176,7 @@ git commit -m "feat: restrict successor traversal and draft suggestions in stric
 **Files:** Modify `src/engmem/output.py` in `scope_line` and
 `render_search_results`, and `tests/test_strict_repo.py`.
 
-- [ ] Add these cases. They inspect output as well as the resolved graph.
+- [x] Add these cases. They inspect output as well as the resolved graph.
 
 ```python
 @pytest.mark.parametrize("heading", ["Decision Log", "Cold-start primer"])
@@ -206,17 +206,17 @@ def test_visible_prefix(tmp_path, end, marker):
     assert marker in text and "2709-missing" not in text
 ```
 
-- [ ] Run `python -m pytest -q tests/test_strict_repo.py -k 'unavailable or visible_prefix'`.
+- [x] Run `python -m pytest -q tests/test_strict_repo.py -k 'unavailable or visible_prefix'`.
   Expect the missing strict marker and a raw missing ID. The visible loop
   and no-edge controls should already pass.
-- [ ] In `scope_line` insert this after the singular/plural label assignment.
+- [x] In `scope_line` insert this after the singular/plural label assignment.
 
 ```python
 if scope.strict_repo:
     label = "strict " + label
 ```
 
-- [ ] After the absent-edge guard and before escaping the raw ID, insert
+- [x] After the absent-edge guard and before escaping the raw ID, insert
   the unavailable branch. In the later chain-tail test add the second
   branch after the loop and absent-edge cases, before the final else.
 
@@ -231,7 +231,7 @@ elif outcome.strict_scope is not None:
     tail = " (itself superseded, successor unavailable)"
 ```
 
-- [ ] Verify strict output and the ordinary missing-ID controls. Expect green.
+- [x] Verify strict output and the ordinary missing-ID controls. Expect green.
 
 ```bash
 python -m pytest -q tests/test_strict_repo.py tests/test_supersession.py tests/search/test_output.py
@@ -245,7 +245,7 @@ git commit -m "feat: preserve supersession without disclosing unavailable target
 `render_search_results`), `src/engmem/search_report.py` (`_related_paths_shown`,
 `_shown_docs`), `src/engmem/telemetry.py` (`scope_row`) and `tests/test_strict_repo.py`.
 
-- [ ] Add a test with two unavailable edges before the three eligible ones.
+- [x] Add a test with two unavailable edges before the three eligible ones.
   Exercise version retention on a fresh store, including a positive control.
 
 ```python
@@ -275,9 +275,9 @@ def test_related_versions(tmp_path, writable):
     assert (tmp_path / "cost.jsonl").exists() == writable
 ```
 
-- [ ] Run `python -m pytest -q tests/test_strict_repo.py -k related_versions`.
+- [x] Run `python -m pytest -q tests/test_strict_repo.py -k related_versions`.
   Expect the result to contain beta’s path and omit the last permitted link.
-- [ ] Import `link_documents` from scoring in both modules. In `output.py`
+- [x] Import `link_documents` from scoring in both modules. In `output.py`
   add this helper and replace the start of `_related_line` through the loop
   header. Preserve its loop body, including ordinary missing targets.
 
@@ -296,7 +296,7 @@ def _related_line(doc: Doc, docs_by_id: dict[str, Doc], strict: bool = False) ->
     for rid in ids[:RELATED_MAX]:
 ```
 
-- [ ] Replace the remainder count and the `docs_by_id` construction in
+- [x] Replace the remainder count and the `docs_by_id` construction in
   `render_search_results` respectively.
 
 ```python
@@ -309,7 +309,7 @@ strict_scope = outcome.strict_scope
 docs_by_id = {d.id: d for d in link_documents(docs, strict_scope)}
 ```
 
-- [ ] Append `strict_scope: Scope | None = None` to `_hit_block`. Replace
+- [x] Append `strict_scope: Scope | None = None` to `_hit_block`. Replace
   the related-line assignment and both calls to `_hit_block` within the
   existing block appends.
 
@@ -331,7 +331,7 @@ _hit_block(
 )
 ```
 
-- [ ] Import `related_ids` from output in `search_report.py`. Add a final
+- [x] Import `related_ids` from output in `search_report.py`. Add a final
   `strict: bool` argument to `_related_paths_shown`. Replace its loop header,
   the initial lookup in `_shown_docs` and the call inside its active branch.
 
@@ -348,7 +348,7 @@ by_id = {doc.id: doc for doc in link_documents(docs, scope)}
 ids += _related_paths_shown(doc, by_id, scope is not None)
 ```
 
-- [ ] In `telemetry.scope_row` replace the final return. Keep query, session,
+- [x] In `telemetry.scope_row` replace the final return. Keep query, session,
   aggregate counts, name truncation and the ordinary row shape intact.
 
 ```python
@@ -358,7 +358,7 @@ if scope.strict_repo:
 return fields
 ```
 
-- [ ] Verify cited paths, retained versions, read-only behavior and old
+- [x] Verify cited paths, retained versions, read-only behavior and old
   telemetry dictionaries. Expect green.
 
 ```bash
@@ -373,7 +373,7 @@ git commit -m "feat: share strict link selection across output and recorded evid
 both hit blocks and the role renderer) and `tests/test_strict_repo.py`.
 Use `src/engmem/provenance.py` unchanged for attribution and file ownership.
 
-- [ ] Add a test for a mismatched checkout whose own name is outside the
+- [x] Add a test for a mismatched checkout whose own name is outside the
   scope. Exercise the same loaded objects in strict and ordinary calls.
 
 ```python
@@ -411,9 +411,9 @@ def test_original_ownership(tmp_path):
     checkout.covered.assert_not_called()
 ```
 
-- [ ] Run `python -m pytest -q tests/test_strict_repo.py -k 'shared_snapshot or original_ownership'`.
+- [x] Run `python -m pytest -q tests/test_strict_repo.py -k 'shared_snapshot or original_ownership'`.
   Expect both repository names or the unattributed anchor to appear.
-- [ ] Import `replace` beside `dataclass` in output. Append
+- [x] Import `replace` beside `dataclass` in output. Append
   `strict_scope: Scope | None = None` to `_repos_line`, `_snapshot_line` and
   `_role_hit_block`. Filter names in `_repos_line` immediately after
   `names = linked_repos(doc)`.
@@ -423,7 +423,7 @@ if strict_scope is not None:
     names = [name for name in names if repo_key(name) in strict_scope.repo_keys]
 ```
 
-- [ ] In `_snapshot_line` keep `snapshots(doc, checkout)` on the original
+- [x] In `_snapshot_line` keep `snapshots(doc, checkout)` on the original
   record. Insert this at the start of the loop, before grouping. Generic
   unknown reasons prevent a Git error or mismatched checkout from naming
   an unselected path. Keep the existing covered-file ambiguity decision.
@@ -439,7 +439,7 @@ if strict_scope is not None:
         snapshot = replace(snapshot, covered=replace(snapshot.covered, reason="verification unavailable"))
 ```
 
-- [ ] Change the two calls in each block and pass the scope to the role
+- [x] Change the two calls in each block and pass the scope to the role
   block in `render_role_search_results`. Keep the original grouping key
   in `_subject` so projecting two different link sets cannot merge them.
 
@@ -462,7 +462,7 @@ blocks = [lead] + [
 ]
 ```
 
-- [ ] Verify old snapshot text, including precise reasons in ordinary mode.
+- [x] Verify old snapshot text, including precise reasons in ordinary mode.
   Expect green.
 
 ```bash
@@ -477,7 +477,7 @@ git commit -m "feat: show only selected repository metadata after anchor attribu
 and `tests/test_strict_repo.py`. Keep the original loader result for
 non-search consumers. A2.3 will call these helpers before emitting stderr.
 
-- [ ] Add mixed warnings, an unreadable path and an untrusted message on
+- [x] Add mixed warnings, an unreadable path and an untrusted message on
   a permitted document. Verify both summary and detailed forms.
 
 ```python
@@ -515,9 +515,9 @@ def test_scan_failure(tmp_path):
     assert search_report.stray_errors([issue.message], None) == [issue.message]
 ```
 
-- [ ] Run `python -m pytest -q tests/test_strict_repo.py -k 'diagnostics or scan_failure'`.
+- [x] Run `python -m pytest -q tests/test_strict_repo.py -k 'diagnostics or scan_failure'`.
   Expect the missing `search_diagnostics` attribute.
-- [ ] Import `replace` beside `dataclass` in search_report. Use accepted
+- [x] Import `replace` beside `dataclass` in search_report. Use accepted
   document paths to select warnings. Only the typed empty-entities warning
   has a known payload here. Rebuild that line, keeping its category.
   Give other eligible warnings a safe basename and a generic message.
@@ -549,7 +549,7 @@ def stray_errors(errors: list[str], scope: Scope | None) -> list[str]:
     return errors
 ```
 
-- [ ] Verify ordinary A1 warning counts and strict filtering. Expect green.
+- [x] Verify ordinary A1 warning counts and strict filtering. Expect green.
 
 ```bash
 python -m pytest -q tests/test_strict_repo.py tests/test_search_warnings.py tests/test_stray_docs.py tests/test_search_report.py
@@ -563,7 +563,7 @@ git commit -m "feat: prepare scoped diagnostics without exposing hidden paths"
 controls for the preceding tasks. Investigate unexpected failures before
 adding another production change.
 
-- [ ] Add the two controls below. Equal titles and entities with different
+- [x] Add the two controls below. Equal titles and entities with different
   original repository sets must remain separate after metadata projection.
 
 ```python
@@ -599,7 +599,7 @@ def test_groups_and_unknown_names(tmp_path):
     assert [(d.id, d.repos) for d in docs] == before
 ```
 
-- [ ] Run the internal suite and compatibility checks. Expect zero failures.
+- [x] Run the internal suite and compatibility checks. Expect zero failures.
   Compare the scoped tests against the baseline. Inspect changed paths to
   confirm that no public argument has been enabled yet.
 
@@ -611,6 +611,13 @@ git add tests/test_strict_repo.py
 git commit -m "test: verify strict search preserves independent hits and original group identity"
 git status -sb
 ```
+
+## A2.2 verification
+
+The six implementation steps finished at `d38793c`. On macOS, 4,807 tests
+passed on Python 3.11 and two Windows-only cases were skipped. The focused
+suite passed all 594 cases on Python 3.11, 3.12 and 3.13. The internal
+checks include 22 new cases. Public CLI and MCP options remain pending.
 
 ## Next checkpoints after reviewing A2.2
 
