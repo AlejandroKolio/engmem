@@ -22,7 +22,7 @@ Keep the feature branch local through A2.4.
 validates scope and emits diagnostics. Create `tests/test_strict_cli.py`.
 Extend `tests/test_semantic.py` using its existing encoded fixture.
 
-- [ ] Begin with these CLI cases, importing `pytest`, `main` from
+- [x] Begin with these CLI cases, importing `pytest`, `main` from
   `engmem.cli`, and `ALPHA, BETA, note` from `test_strict_repo`.
 
 ```python
@@ -50,7 +50,7 @@ def test_invalid_scope(tmp_path, capsys, options):
     assert not list(tmp_path.iterdir())
 ```
 
-- [ ] Add semantic candidate and incomplete-scan controls to the semantic
+- [x] Add semantic candidate and incomplete-scan controls to the semantic
   suite. Check legacy `--st` without strict mode on the same CLI fixture.
 
 ```python
@@ -74,9 +74,9 @@ def test_store_abbreviation(tmp_path, capsys):
     assert "2701-hit" in capsys.readouterr().out
 ```
 
-- [ ] Run `python -m pytest -q tests/test_strict_cli.py tests/test_semantic.py -k 'strict or abbreviation'`.
+- [x] Run `python -m pytest -q tests/test_strict_cli.py tests/test_semantic.py -k 'strict or abbreviation'`.
   Expect unrecognized option failures before the change.
-- [ ] Add the option outside the exclusive group. Immediately after
+- [x] Add the option outside the exclusive group. Immediately after
   `_add_store_option(search_parser)`, preserve the old short spelling
   without changing other parsers. Follow the existing abbreviation pattern.
 
@@ -89,7 +89,7 @@ options = search_parser._option_string_actions
 options["--st"] = options["--store"]
 ```
 
-- [ ] At the start of `_search_scope`, reject unnamed modes before their
+- [x] At the start of `_search_scope`, reject unnamed modes before their
   existing early returns. The exclusive group already rejects simultaneous
   named and unnamed choices. Keep blank-name rejection and change the
   last return to `return Scope(repos=names, strict_repo=args.strict_repo), 0`.
@@ -100,7 +100,7 @@ if args.strict_repo and not args.repo:
     return None, 2
 ```
 
-- [ ] Import `search_diagnostics` and `stray_errors` from search_report.
+- [x] Import `search_diagnostics` and `stray_errors` from search_report.
   Add the optional keyword `scope: Scope | None = None` to `_read_sessions`
   and `_report_strays`. Replace the load in the former and its call in
   `cmd_search`. Preserve the existing semantic complete-scan guard.
@@ -113,7 +113,7 @@ result = search_diagnostics(load_store(sessions_dir), scope)
 result, failure = _read_sessions(store, summarize=not args.all_warnings, scope=scope)
 ```
 
-- [ ] In `_report_strays` filter errors before printing and restrict the
+- [x] In `_report_strays` filter errors before printing and restrict the
   existing block that lists file names to non-strict searches. Return the
   original list for aggregate counting. In `cmd_search` call
   `_report_strays(store, scope=scope)`. Keep ordinary exceptions unchanged.
@@ -130,7 +130,7 @@ scan_errors = stray_errors(scan_errors, scope)
 if strays and not (scope and scope.strict_repo):
 ```
 
-- [ ] Verify ordinary commands and strict cases pass, then commit.
+- [x] Verify ordinary commands and strict cases pass, then commit.
 
 ```bash
 python -m pytest -q tests/test_strict_cli.py tests/test_semantic.py tests/test_search_warnings.py tests/test_walkthrough_retry.py tests/test_repo_scope.py tests/test_multi_repo_scope.py tests/test_stray_docs.py
@@ -145,7 +145,7 @@ git commit -m "feat: enable strict repository scope in CLI search"
 describes both tools, `tests/fixtures/mcp-tool-schemas.json` pins the schema.
 Create `tests/mcp/test_strict_repo_mcp.py`.
 
-- [ ] Write the first tests. Exercise both advertised schemas and refusals
+- [x] Write the first tests. Exercise both advertised schemas and refusals
   before reading even an absent store.
 
 ```python
@@ -211,9 +211,9 @@ def test_per_call_scope(tmp_path, name, ro, capsys):
     assert (tmp_path / "versions").exists() == (not ro)
 ```
 
-- [ ] Run `python -m pytest -q tests/mcp/test_strict_repo_mcp.py`. Expect
+- [x] Run `python -m pytest -q tests/mcp/test_strict_repo_mcp.py`. Expect
   a missing property and a server ignoring the new request parameter.
-- [ ] Extend `_SCOPE_PROPERTIES` and add the equivalent JSON property
+- [x] Extend `_SCOPE_PROPERTIES` and add the equivalent JSON property
   after `all_repos` in both search schema snapshots. Keep the 10,028-byte
   cap and all required instruction phrases. Shorten shared descriptions
   only where meaning survives. Measure with `test_tool_descriptions.py`.
@@ -221,7 +221,7 @@ def test_per_call_scope(tmp_path, name, ro, capsys):
 ```python
 "strict_repo": {
     "type": "boolean", "default": False,
-    "description": "Keep links within repo or repos.",
+    "description": "Keep links within `repo` or `repos`.",
 },
 ```
 
@@ -233,15 +233,15 @@ Use these description values for session_id, repo, repos, unscoped,
 all_repos and exact respectively. Keep the policy shared by both tools.
 
 ```text
-Draft ID for attribution.
+Pass draft ID or search is unattributed.
 Filter by repos, ignoring case.
-Several repos on user request.
-Only unlinked records. Use alone.
-All records with repo links shown. Use alone.
+Several repos only on user request.
+Only records without repos. Use alone.
+Show repos for all records. Use alone.
 Whole phrase or ID, ignoring case and whitespace differences.
 ```
 
-- [ ] In `_search_scope` validate the new field before scope construction.
+- [x] In `_search_scope` validate the new field before scope construction.
   Retain `_scope_names` type and blank checks, union and existing conflict
   detection. Reject a missing selection before the unnamed-mode returns.
   Keep the legacy null behavior for older fields. Change the named return
@@ -258,7 +258,7 @@ if strict and not names:
     raise _ProtocolError(INVALID_PARAMS, "invalid params: 'strict_repo' requires 'repo' or 'repos'")
 ```
 
-- [ ] Import both diagnostic helpers from search_report. Extend
+- [x] Import both diagnostic helpers from search_report. Extend
   `_load_store_for_tool` with `scope: Scope | None = None` as a keyword.
   Apply the first helper immediately after loading. In
   `_run_search_for_tool` call `_load_store_for_tool(store, summarize=True, scope=scope)`.
@@ -268,7 +268,7 @@ if strict and not names:
 result = search_diagnostics(load_store(sessions_dir, _KEPT_DOCS), scope)
 ```
 
-- [ ] Keep the existing stray lookup, replace the exception handler, and
+- [x] Keep the existing stray lookup, replace the exception handler, and
   sanitize before printing the issues or handing them to the composer.
 
 ```python
@@ -279,7 +279,7 @@ except OSError as exc:
 stray_scan_errors = stray_errors(stray_scan_errors, scope)
 ```
 
-- [ ] Check every MCP suite and the transport compatibility tests. Require
+- [x] Check every MCP suite and the transport compatibility tests. Require
   a green schema snapshot and budget test without changes to the cap.
 
 ```bash
@@ -295,7 +295,7 @@ git commit -m "feat: support strict repository search in both MCP modes"
 points using the fixture from A2.2. Keep the tests independent of internal
 search calls. Report any production gap with a failing case.
 
-- [ ] Compare both headings on fresh stores in CLI, MCP and read-only
+- [x] Compare both headings on fresh stores in CLI, MCP and read-only
   MCP with exact search on and off. Check the hidden target, generated
   metadata and evidence on disk.
 
@@ -338,7 +338,7 @@ def test_hidden_target(tmp_path, capsys, channel, heading, exact):
     assert (tmp_path / "cost.jsonl").exists() == (channel != "read-only")
 ```
 
-- [ ] Add cases for a visible prefix with a cycle, a missing edge or a
+- [x] Add cases for a visible prefix with a cycle, a missing edge or a
   return via beta. Check that hiding a target preserves an existing copy.
 
 ```python
@@ -365,7 +365,7 @@ def test_chain(tmp_path, capsys, channel, end, marker):
     assert list(versions.iterdir()) == [prior] and prior.read_bytes() == b"older search"
 ```
 
-- [ ] Verify on the feature branch. Expect all cases to pass. Run the
+- [x] Verify on the feature branch. Expect all cases to pass. Run the
   probes with real subprocesses outside the unit suite, reviewing rows,
   stderr, help and byte budgets. Run the full suite in the system temp
   directory. A2.4 covers final documentation and release compatibility.
@@ -376,3 +376,13 @@ git diff --check
 git add tests/test_strict_transports.py
 git commit -m "test: verify strict search boundaries across CLI and MCP"
 ```
+
+## Verification at 200a6e4
+
+On macOS, 4,862 tests passed on Python 3.11 and two Windows-only cases
+were skipped. All 663 focused cases passed on Python 3.11, 3.12 and 3.13.
+The MCP tool list measured 10,023 bytes against the existing 10,028-byte
+cap. The schema keeps the warning about unattributed searches. Twenty-four
+strict subprocess checks passed. Twenty-four ordinary results matched
+4982598 after normalizing temporary paths. A2.4 remains open for the
+documentation and final compatibility check.
