@@ -67,7 +67,7 @@ The `unsaved drafts also match` line (`contracts/scoring.md`, "Drafts that also 
 before the scoreboard and outside the budget too. It names at most `DRAFTS_NAMED_MAX` (5) ids and
 then `+N more`, so it stays bounded as the store grows.
 
-## A scoped result says so, and shows every link (US-09)
+## Repository links in ordinary scoped results (US-09)
 
 A search run with a scope (`--repo` / `--unscoped`, MCP `repo` / `unscoped`;
 `contracts/scoring.md`, "A repository scope narrows the corpus") renders through the same
@@ -96,7 +96,7 @@ block, hit, successor and role hit alike, carries a `repos:` line after its `pat
 
 ## Several repositories, and the whole store by choice (US-10)
 
-A scope of several repositories (`--repo a --repo b`, MCP `repos`) leads with
+An ordinary scope of several repositories (`--repo a --repo b`, MCP `repos`) leads with
 `scope: repos <a>, <b> (<n> linked document(s) searched; records linked to no repository are
 left out)`; one repository keeps US-09's `scope: repo <name> (…)` byte for byte, so a single
 `--repo` result did not change. A record linked to two chosen repositories is one block whose
@@ -119,6 +119,28 @@ budget left after `SCOREBOARD_RESERVE`. The telemetry row keeps more, but not wi
 up to `SCOPE_NAMES_RECORD_MAX` names, each to `SCOPE_NAME_RECORD_MAX` characters, and the query
 to `QUERY_RECORD_MAX` characters; a capped row says so (`ENGMEM-SPEC.md` §5, search step 6c).
 
+## Strict repository search
+
+With `--strict-repo` or MCP `strict_repo: true`, the ranked result starts with
+`scope: strict repo` for one distinct name or `scope: strict repos` for several,
+even on a miss. Keep the same name limits, searched count and output budget.
+The [selection](scoring.md#strict-repository-search) applies to exact and role
+searches too. Role blocks omit redirects and related links.
+
+A record linked to `svc-alpha` and `svc-beta` appears once. Select only alpha and
+its generated `repos:` and `snapshot:` lines show only `svc-alpha`. Select both
+and both names appear. Compute [anchor ownership](provenance.md#where-it-is-shown)
+and group identity from the full record. Only eligible hits can represent a
+group or appear among its older notes. Keep the original title, path and text,
+which may mention other repositories.
+
+Filter `related` IDs before taking the first `RELATED_MAX` (3) and counting
+the remainder. Skip missing or excluded targets. For an eligible superseded
+target, check its immediate successor under the same rule. If unavailable,
+show just the eligible ID with `(superseded)`. Keep eligible siblings.
+Draft links retain their usual labels. Draft suggestions require a selected
+link and remain disabled on read-only MCP.
+
 ## Each block shows its snapshot anchors (US-11)
 
 Every hit, successor and `--role` block of a record that carries an anchor or a repository link
@@ -127,7 +149,9 @@ recorded commit next to the current checkout's `HEAD`, as `same commit as HEAD (
 `HEAD is now <sha>, re-check`, or `unknown, <reason>` (`_snapshot_line`; the rules are
 `contracts/provenance.md`). Neighbouring repositories unknown for the same reason share one
 part, `svc-a, svc-b: unknown, <reason>` (`contracts/provenance.md`, "Where it is shown"). A
-record with neither gets no line.
+record with neither gets no line. In strict mode only selected repository keys
+survive. Omit unattributed anchors and use `verification unavailable` for unknown
+snapshot or covered-file checks.
 
 When the commits differ and the record lists `covers_files`, US-12 replaces the bare
 `re-check` with the result of comparing those files (`_covered_part`): `covered files
@@ -177,12 +201,20 @@ whole is not bounded. The caps are far above real use and the marks are additive
 
 For each search, `spine.load_store` records one `empty_entities` warning per
 accepted document whose parsed entity list is empty. Duplicate IDs rejected
-during loading do not contribute. The count covers the loaded store, including
-drafts and documents outside the requested repository or ranked results.
+during loading do not contribute. Ordinary searches count the loaded store,
+including drafts and records outside the requested repositories.
 
-`search_report.warning_messages` groups by that category alone. Zero occurrences
-produce no line for this category. One keeps the original message. With two or more,
-the first occurrence becomes a summary and later occurrences disappear, even
+Before printing diagnostics, strict searches call `search_report.search_diagnostics`.
+Keep warnings only for eligible paths, including eligible drafts. Show the escaped
+basename with `entities is empty` or, for any other warning, `document warning`.
+Report load errors generically as `incomplete document load`, including duplicate
+IDs. Preserve failed-load counts and flag an unlistable sessions directory or an
+incomplete stray scan without copying exception text, paths or IDs. A lexical miss
+can still include the store-wide stray file count.
+
+`search_report.warning_messages` groups by the empty-entities category alone. Zero
+occurrences produce no line for this category. One keeps its individual message.
+With two or more, the first becomes a summary and later occurrences disappear, even
 when another warning separates them. The example uses the first file's basename
 with control characters escaped. Load errors still come first. Other warnings keep
 their text and relative order, and the scoreboard still counts failed loads.
@@ -203,9 +235,10 @@ Each request counts anew, even when the server reuses parsed documents. Neither
 line enters the ranked text, the JSON-RPC response or the recorded delivery size.
 The summary does not impose a byte limit on stderr.
 
-For the full list, repeat the CLI search with `--all-warnings` against the same
-store. This runs a fresh search with the usual side effects and prints the current
-warnings in load order. The flag is independent of scope and ranking options.
+For individual warnings, repeat the CLI search with `--all-warnings` against the same
+store and scope. This runs a fresh search with the usual side effects and lists
+eligible warnings in load order. Strict filtering and generic wording still apply.
+CLI `--semantic` uses the same warning rules and requires a complete store scan.
 Other commands and MCP tools retain their existing diagnostics. The loader keeps
 the full list in `LoadResult.warnings` in every mode.
 
@@ -219,13 +252,25 @@ in that order (a store refusing two or more of those records gets one folded not
 scoreboard instead of each one's own, "One note for an unwritable store", below), and it writes
 the one telemetry row and the one `cost.jsonl` row ("Observed cost", below). The `cite as` line is
 housekeeping like the stray note: it is outside `render_result`'s text, so `context_bytes` and
-every rendered-result test are unchanged by it. It names what `surfaced_ids` selected, so after a
-trim it can name a document whose block was cut, the same limit noted below. `engmem mcp
---read-only` prints no `cite as` line. The scope is one more argument to it, so CLI and MCP cannot
-apply different scope rules (AC-09.4); the row's `scope` field records it (`ENGMEM-SPEC.md` §5,
-search step 6b). `engmem search` prints the string; `engmem_search` and `engmem_search_by_role`
-return it as the tool text. Only the unattributed note differs by channel, and stderr diagnostics
-stay with each caller.
+every rendered-result test are unchanged by it.
+
+The CLI prints the composed text. Both MCP search tools return it in the tool
+result, with channel-specific attribution instructions (AC-09.4).
+
+On writable searches, `_shown_docs` selects active hits, displayed active successors
+and active targets of related paths, or just the active role hits for role output.
+Selection precedes the final byte trim, so a citation can survive a cut block.
+Cite each retained version once. Its ID and version refer to the original document
+bytes even when strict search shows only some repository links. A strict search
+never retains an excluded target or removes copies from earlier calls.
+Read-only MCP writes only telemetry and omits the `cite as` line.
+
+Both channels use the same selection for result text and recording. Only eligible
+IDs enter strict telemetry `hits` and `surfaced`. A related path alone adds no
+`surfaced` entry. Only strict searches set `scope.strict_repo` to `true`. Other rows
+omit that field. The scoreboard and `n_docs` cover the store, including drafts.
+`scope.n_searched` counts the scoped ranking corpus. Caller input follows the usual
+query and session rules (`ENGMEM-SPEC.md` §5, search steps 6–6c).
 
 The unattributed note is left out while the saved mode is daily
 (`search_report.unattributed_trailer`, which `read_report.compose_read` shares). The owner
@@ -591,24 +636,26 @@ and needs a narrower query or `engmem read` to reach them.
 
 ## A redirect follows the chain
 
-A superseded document that would have won a place is shown as a redirect line, and the line
-names its successor. When the successor is itself superseded, the line follows `superseded_by`
-on to the first document that is not, and shows that one's block:
+In word and exact searches without a role, a superseded document that would have
+won a place gets a redirect. Follow `superseded_by` until the chain ends.
+For example, `old-note: superseded by mid-note → new-note` leads to
+`### new-note (successor)` when the last record is active. Show its block once
+even when several redirects end there. Include the redirect and each resolved
+successor in `surfaced_ids`.
 
-`old-note: superseded by mid-note → new-note`, then `### new-note (successor)`.
+Ordinary search resolves every step against the whole store. A missing target
+appears as `<id> (successor not in store)`. Strict search stops before any
+missing or excluded target. Show `2701-old: superseded (successor unavailable)`
+for an unavailable first target. After a visible prefix append
+`(itself superseded, successor unavailable)`. Omit the unavailable ID in both cases.
 
-It used to stop after one step, `old-note: superseded by mid-note (itself superseded by
-new-note)`, and handed the reader a known-stale document's id to follow by hand. A one-step
-redirect reads as it always did. The chain is resolved in `scoring._onward` against the whole
-store, like the first successor, and every document the line names that the store holds is in
-`surfaced_ids`. Two redirects ending at one document show its block once. Where it
-breaks it says how, after the last document it reached:
+Other endings work the same in either scope.
 
-- `→ <id> (successor not in store)`: the next id names no document;
-- `(itself superseded, no successor recorded)`: the last one has no `superseded_by`;
-- `(successor is still a draft)`: the chain ends in a draft, which is named and not shown;
-- `(the chain loops back to <id>)`: the next id is already on the chain, the hit itself
-  included, so a cycle ends the walk instead of the search.
+- Use `superseded (no successor recorded)` when the first record has no link.
+- Append `(itself superseded, no successor recorded)` if a later record lacks the link.
+- Append `(successor is still a draft)` after a draft ID and omit its body.
+- Stop with `(the chain loops back to <id>)` if the next ID is already on the
+  chain, including the original hit.
 
 A chain that ends at an older near-duplicate of a shown note ends `(older than <newest>)` and
 shows no block ("The newest of near-duplicates", above).

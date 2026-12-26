@@ -113,7 +113,9 @@ to use it, what each argument means, the refusals to expect, and what the result
 same test keeps a checklist of these phrases for each tool. A reason gets one sentence at most,
 and the longer reasons stay in this contract. The schema part (names, types, `required`, enums,
 `minItems`) is compared with `tests/fixtures/mcp-tool-schemas.json`, because clients and saved
-prompts call these names.
+prompts call these names. Both search schemas include `strict_repo` within the
+same 10,028-byte cap. The [client check](#strict-repository-search) uses the
+chosen tool's schema.
 
 Both search descriptions share the same two-search budget as the installed
 trigger and start templates. The agent may rephrase once in the project's
@@ -142,12 +144,16 @@ Reasons that the descriptions no longer give:
 
 ## One process, many calls: the store is kept, never trusted
 
-Every tool call loads the store through `_load_store_for_tool`, which passes the process's
+After validating the arguments, each search loads the store through
+`_load_store_for_tool`, which passes the process's
 `_KEPT_DOCS`: a document whose file reads exactly as on the last call is not parsed again, and
 its section entries are not rebuilt. Every file is still read on every call, so each answer is
 the one a fresh server would give (`contracts/cache.md`, "Kept between searches").
 Both search tools summarize [repeated warnings about empty `entities`](output.md#search-load-warnings)
-per call on server stderr. The CLI flag `--all-warnings` is available only on `engmem search`.
+per call on server stderr. Ordinary searches count warnings across the store.
+Strict searches filter warnings to eligible paths before counting and use generic
+messages for other warnings and load failures. CLI `--all-warnings` expands the
+same selection when run against the same store and scope.
 
 ## Transport and the stdout-purity rule
 
@@ -251,14 +257,14 @@ Both search tools take the same optional scope as `engmem search --repo` / `--un
 CLI's (`contracts/scoring.md`, `contracts/output.md`). The `--read-only` server lists and
 honours them unchanged: it filters tools, not arguments.
 
-- `null` and `unscoped: false` mean "not passed": the whole store, as before.
-- A `repo` that is not a string, an `unscoped` that is not a boolean, a blank `repo`, and
-  `repo` together with `unscoped: true` are each `-32602` naming the argument, and no search
-  runs and no row is written. A blank `repo` is refused, not read as absent the way a blank
-  `session_id` is: an absent id costs one row's attribution, while a blank scope read as
-  absent would silently widen the search to every repository — the reader would take a
-  whole-store result for the scoped one it asked for. The CLI refuses `--repo ""` the same way
-  (exit 2).
+- For `repo`, `repos`, `unscoped` and `all_repos`, the server treats JSON `null` as
+  omission. A `false` flag leaves that mode off. With no scope the default is the
+  whole store.
+- For supplied values, require a nonblank string for `repo` and booleans for
+  `unscoped` and `all_repos`. A malformed argument or `repo` together with
+  `unscoped: true` returns `-32602` before any search or write.
+  Reading a blank name as absent could silently widen a search to every
+  repository. The CLI refuses `--repo ""` with exit 2 for the same reason.
 
 ### `repos` and `all_repos` (US-10)
 
@@ -277,9 +283,42 @@ honours them unchanged: it filters tools, not arguments.
   and any repository name are three different scopes: two at once is `-32602` naming both.
   The message names only the arguments that carry a value: a `repo: null` next to `repos` is
   absent, so it is not quoted as one of the clashing scopes.
-- Nothing about a scope outlives its call. `_search_scope` reads it from that call's arguments
-  and the server keeps no other state, so a call without a scope argument searches the whole
-  store whatever the call before it asked for (AC-10.4).
+- A scope applies to one call. A subsequent call without scope arguments searches
+  the whole store even when the server reuses parsed documents (AC-10.4).
+
+### Strict repository search
+
+In both full and `--read-only` mode, `engmem_search` and `engmem_search_by_role`
+advertise an optional boolean `strict_repo` with default `false`. Omission and
+`false` preserve ordinary ranking, whole-store link resolution, diagnostics
+and recording. This `engmem_search` example selects only `svc-alpha`.
+
+```json
+{"query":"Settings","repo":"svc-alpha","strict_repo":true}
+```
+
+**Before sending the query**, clients requiring strict scope must call
+`tools/list` and check the chosen tool's
+`inputSchema.properties.strict_repo.type`. Stop unless it is `"boolean"`.
+Older servers may silently ignore unknown fields. Confirm that the result's
+scope line begins with `scope: strict repo` or `scope: strict repos`, even on
+a miss. Reject a result without that marker. Never retry with a broader scope.
+
+Reject every non-boolean `strict_repo`, including explicit `null`. With `true`,
+require at least one name from `repo`, `repos` or both. Reject `unscoped: true`
+and `all_repos: true`. A malformed type, empty array, blank name anywhere or
+conflicting scope fails the entire request with JSON-RPC Invalid params
+(`-32602`) before loading the store, emitting results or writing any records.
+Process `repo` first and then `repos`, trim and deduplicate case-insensitively
+in input order, and rank the union once. An unseen name contributes no matches.
+
+Use the [strict selection](scoring.md#strict-repository-search) for word and
+exact searches, including role projection. Keep redirects out of role results.
+Both server modes record `scope.strict_repo` as `true` only when enabled.
+The full server follows the CLI's [citation rules](output.md#one-composed-result-for-both-channels).
+Read-only searches record only telemetry and omit draft suggestions, citations,
+retained versions and cost rows. The scope leaves direct reads and file access
+unchanged.
 
 ## One writer for every surface (US-24)
 
