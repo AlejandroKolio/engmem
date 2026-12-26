@@ -6,7 +6,7 @@ import pytest
 
 from engmem import output, scoring, search_report
 from engmem.provenance import Checkout
-from engmem.spine import load_store
+from engmem.spine import Problem, load_store
 from support.docs import write_file
 from test_repo_scope import ALPHA, BETA, _doc
 
@@ -148,3 +148,37 @@ def test_original_ownership(tmp_path):
     text = search_report.render_result([shared], "Settings", None, strict(), checkout).text
     assert "covered files not checked" in text and "private.py" not in text
     checkout.covered.assert_not_called()
+
+
+def test_diagnostics(tmp_path):
+    allowed = note(tmp_path, "2710-first", entities="[]")
+    note(tmp_path, "2711-second", entities="[]")
+    note(tmp_path, "2702-new", BETA, entities="[]")
+    (tmp_path / "sessions" / "2708-broken.md").mkdir()
+    loaded = load_store(tmp_path / "sessions")
+    loaded.warnings.append(Problem(allowed, "invalid reference 2702-new.md"))
+    visible = search_report.search_diagnostics(loaded, strict())
+    assert len(visible.errors) == len(loaded.errors) == 1
+    assert visible.docs is loaded.docs
+    for channel in ("cli", "mcp", None):
+        messages = list(search_report.warning_messages(visible.warnings, channel))
+        text = "\n".join(messages + [e.message for e in visible.errors])
+        assert "2702-new" not in text and "2708-broken" not in text
+        assert "2710-first.md" in text
+        assert "document warning" in text
+        if channel is None:
+            assert "2711-second.md" in text
+        else:
+            assert "in 2 files" in text
+    assert search_report.search_diagnostics(loaded, None) is loaded
+    assert "2702-new" in loaded.warnings[-1].message
+
+
+def test_scan_failure(tmp_path):
+    issue = Problem(tmp_path, "cannot list 2702-new")
+    loaded = search_report.LoadResult(errors=[issue], scan_error=issue)
+    visible = search_report.search_diagnostics(loaded, strict())
+    assert visible.scan_error is not None
+    assert "2702-new" not in visible.scan_error.message
+    assert search_report.stray_errors([issue.message], strict()) == ["incomplete stray file scan"]
+    assert search_report.stray_errors([issue.message], None) == [issue.message]

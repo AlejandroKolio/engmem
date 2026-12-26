@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import errno
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -48,6 +48,30 @@ from engmem.versions import VERSION_SEPARATOR, RetentionError, retain
 Channel = Literal["cli", "mcp"]
 
 _UNATTRIBUTED_NOTES = {"cli": UNATTRIBUTED_CLI_NOTE, "mcp": UNATTRIBUTED_MCP_NOTE}
+
+
+def search_diagnostics(loaded: LoadResult, scope: Scope | None) -> LoadResult:
+    if scope is None or not scope.strict_repo:
+        return loaded
+    paths = {d.path for d in link_documents(loaded.docs, scope)}
+    warnings = []
+    for problem in loaded.warnings:
+        if problem.path not in paths:
+            continue
+        name = _escape_controls(problem.path.name)
+        detail = "entities is empty" if problem.category == "empty_entities" else "document warning"
+        warnings.append(replace(problem, message=f"{name}: {detail}"))
+    errors = [replace(p, message="incomplete document load") for p in loaded.errors]
+    scan = loaded.scan_error
+    if scan is not None:
+        scan = replace(scan, message="could not list sessions, document count unknown")
+    return replace(loaded, warnings=warnings, errors=errors, scan_error=scan)
+
+
+def stray_errors(errors: list[str], scope: Scope | None) -> list[str]:
+    if scope is not None and scope.strict_repo and errors:
+        return ["incomplete stray file scan"]
+    return errors
 
 
 def warning_messages(warnings: list[Problem], channel: Channel | None) -> Iterator[str]:
