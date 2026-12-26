@@ -182,3 +182,35 @@ def test_scan_failure(tmp_path):
     assert "2702-new" not in visible.scan_error.message
     assert search_report.stray_errors([issue.message], strict()) == ["incomplete stray file scan"]
     assert search_report.stray_errors([issue.message], None) == [issue.message]
+
+
+def test_independent_return_and_existing_copy(tmp_path):
+    note(tmp_path, "2701-old", status="superseded", successor="2702-new")
+    note(tmp_path, "2702-new", BETA, status="superseded", successor="2703-current")
+    note(tmp_path, "2703-current")
+    hidden = tmp_path / "versions" / "2702-new"
+    hidden.mkdir(parents=True)
+    prior = write_file(hidden, "existing.md", "previous search")
+    loaded = load_store(tmp_path / "sessions")
+    text = search_report.compose(tmp_path, loaded, [], [], "Settings", None, None, "cli", strict())
+    assert "2701-old: superseded (successor unavailable)" in text
+    assert "### 2703-current (score:" in text and "2703-current@" in text
+    assert "2702-new" not in text and BETA not in text
+    assert list(hidden.iterdir()) == [prior] and prior.read_bytes() == b"previous search"
+    row = json.loads((tmp_path / "telemetry.jsonl").read_text(encoding="utf-8"))
+    assert set(row["surfaced"]) == {"2701-old", "2703-current"}
+
+
+def test_groups_and_unknown_names(tmp_path):
+    note(tmp_path, "2710-local")
+    note(tmp_path, "2711-both", f"{ALPHA}, {BETA}")
+    note(tmp_path, "2712-other", BETA)
+    docs = [replace(d, title="Settings") for d in load_store(tmp_path / "sessions").docs]
+    before = [(d.id, list(d.repos or [])) for d in docs]
+    result = search_report.render_result(docs, "Settings", None, strict(ALPHA, "unseen"))
+    assert result.n_searched == 2 and result.text.startswith("scope: strict repos ")
+    assert "### 2710-local" in result.text and "### 2711-both" in result.text
+    assert "2712-other" not in result.text and BETA not in result.text
+    miss = search_report.render_result(docs, "Settings", None, strict("unseen"))
+    assert miss.n_searched == 0 and "none found" in miss.text
+    assert [(d.id, d.repos) for d in docs] == before
