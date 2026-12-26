@@ -1,0 +1,58 @@
+import pytest
+
+from engmem import output, scoring
+from engmem.spine import load_store
+from support.docs import write_file
+from test_repo_scope import ALPHA, BETA, _doc
+
+
+def note(root, key, repo=ALPHA, *, status="active", successor="", word="Settings",
+         heading="Decision Log", related=(), entities=None):
+    sessions = root / "sessions"
+    sessions.mkdir(exist_ok=True)
+    text = _doc(
+        key, f"## {heading}\n\n{word}.\n",
+        repos=f"[{repo}]" if repo else None, status=status,
+        entities=entities if entities is not None else f"[{word}]",
+    )
+    text = text.replace("superseded_by:", f"superseded_by: {successor}")
+    text = text.replace("related: []", f"related: [{', '.join(related)}]")
+    return write_file(sessions, key + ".md", text)
+
+
+def strict(*names):
+    return scoring.Scope(repos=names or (ALPHA,), strict_repo=True)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_stop_before_beta(tmp_path, exact):
+    note(tmp_path, "2701-old", status="superseded", successor="2702-new")
+    note(tmp_path, "2702-new", BETA, status="superseded", successor="2703-current")
+    note(tmp_path, "2703-current", word="Other")
+    docs = load_store(tmp_path / "sessions").docs
+    result = scoring.search(docs, "Settings", strict(), exact=exact)
+    redirect, = result.superseded_notes
+    assert redirect.successor is None and not redirect.onward
+    assert not result.hits and result.n_searched == 2
+    assert result.strict_scope == strict()
+    assert output.surfaced_ids(result) == ["2701-old"]
+    ordinary = scoring.search(docs, "Settings", scoring.Scope(repos=(ALPHA,)), exact=exact)
+    assert ordinary.superseded_notes[0].onward[0].id == "2703-current"
+    assert ordinary.strict_scope is None
+
+
+@pytest.mark.parametrize("mode", [{"unscoped": True}, {"all_repos": True}, {}])
+def test_strict_requires_names(mode):
+    with pytest.raises(ValueError):
+        scoring.Scope(strict_repo=True, **mode)
+
+
+def test_draft_links(tmp_path):
+    note(tmp_path, "2711-alpha", status="draft")
+    note(tmp_path, "2712-beta", BETA, status="draft")
+    note(tmp_path, "2713-free", None, status="draft")
+    docs = load_store(tmp_path / "sessions").docs
+    assert {d.id for d in scoring.matching_drafts(docs, "Settings", strict())} == {"2711-alpha"}
+    assert {d.id for d in scoring.matching_drafts(
+        docs, "Settings", scoring.Scope(repos=(ALPHA,))
+    )} == {"2711-alpha", "2713-free"}
