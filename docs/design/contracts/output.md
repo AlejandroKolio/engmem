@@ -173,6 +173,42 @@ whole is not bounded. The caps are far above real use and the marks are additive
   `weak_only` and the context counts, `read_session_rows` reads `session_id` and `ts`, and
   neither reads `query` or `scope`.
 
+## Search load warnings
+
+For each search, `spine.load_store` records one `empty_entities` warning per
+accepted document whose parsed entity list is empty. Duplicate IDs rejected
+during loading do not contribute. The count covers the loaded store, including
+drafts and documents outside the requested repository or ranked results.
+
+`search_report.warning_messages` groups by that category alone. Zero occurrences
+produce no line for this category. One keeps the original message. With two or more,
+the first occurrence becomes a summary and later occurrences disappear, even
+when another warning separates them. The example uses the first file's basename
+with control characters escaped. Load errors still come first. Other warnings keep
+their text and relative order, and the scoreboard still counts failed loads.
+
+For 100 affected files starting with `5000-item.md`, the CLI writes this to stderr.
+
+```text
+warning: entities is empty in 100 files (e.g. 5000-item.md). Use --all-warnings.
+```
+
+Both MCP search tools write this to server stderr, including in read-only mode.
+
+```text
+engmem-mcp: entities is empty in 100 files (e.g. 5000-item.md). Use CLI --all-warnings.
+```
+
+Each request counts anew, even when the server reuses parsed documents. Neither
+line enters the ranked text, the JSON-RPC response or the recorded delivery size.
+The summary does not impose a byte limit on stderr.
+
+For the full list, repeat the CLI search with `--all-warnings` against the same
+store. This runs a fresh search with the usual side effects and prints the current
+warnings in load order. The flag is independent of scope and ranking options.
+Other commands and MCP tools retain their existing diagnostics. The loader keeps
+the full list in `LoadResult.warnings` in every mode.
+
 ## One composed result for both channels
 
 `search_report.compose` builds the whole stdout of a search once: the unlistable-`sessions/` line,

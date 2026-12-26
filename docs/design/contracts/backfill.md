@@ -207,14 +207,14 @@ found none", and `spine.stated` counts it as answered: the document would go
 complete", and the note's advice could not be followed. The exit the note names is the author
 writing `entities: []` themselves — the answer `backfill` will not give on their behalf.
 Until then the document stays in `degraded_fields`, is listed by every `--all` run, and is
-counted in the search footer's `N partial spine`; the `entities is empty` warning `load_store`
-prints is on emptiness, not statedness, and is paid either way.
+counted in the search footer's `N partial spine`. The loader records `entities is empty`
+for both an omitted field and an explicit empty list. To see every affected filename,
+run a search with [`--all-warnings`](output.md#search-load-warnings).
 
-Known gap: documents written `entities: []` before this rule are `spine_complete` and are
-never offered again. The `entities is empty` warnings name exactly that set, plus every
-document whose author wrote `[]` deliberately — indistinguishable, which is the reason for the
-rule — so the remedy is manual: delete the `entities:` line and re-run. Treating `[]` on a
-`backfilled: true` document as unset would overrule the deliberate author, so it is not done.
+Documents written with `entities: []` before this rule can already be
+`spine_complete`. Backfill skips those documents. Check each one before editing it,
+since the list may be empty by choice. To have backfill reconsider a document,
+remove its `entities:` line and run backfill again.
 
 ### Why `tags` does not follow the same rule
 

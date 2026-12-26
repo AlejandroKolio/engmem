@@ -606,7 +606,15 @@ instead of a human pasting `engmem search` output across the paste-bridge.
    carries protocol frames only, so the note travels inside the tool result text — the
    same reader, that reader's own channel — and never through `print()`.
 
-### `engmem search "<query>" [--exact] [--session ID] [--repo NAME ... | --unscoped | --all-repos] [--store PATH]`
+### `engmem search "<query>" [--exact] [--session ID] [--repo NAME ... | --unscoped | --all-repos] [--all-warnings] [--store PATH]`
+
+**Load warnings.** When two or more loaded files have empty `entities`, search writes
+one summary to stderr with the file count and the first filename. The count covers
+the whole store before repository filtering, including documents outside the results.
+A single warning stays unchanged. Add `--all-warnings` to a CLI search, including
+`--semantic`, to print every warning in order. Errors and other warning types keep
+their existing behavior. Both MCP search tools use the summary on server stderr,
+including in read-only mode. See the [output contract](docs/design/contracts/output.md#search-load-warnings).
 
 **CLI exception — `engmem search "<query>" --semantic MODEL_DIR`.** For cross-language
 discovery, rank up to three candidate IDs by maximum passage cosine similarity
