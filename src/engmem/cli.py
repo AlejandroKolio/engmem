@@ -224,6 +224,12 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
         help="show every load warning on stderr, including each file with empty entities",
     )
     _add_store_option(search_parser)
+    search_parser.add_argument(
+        "--strict-repo", action="store_true",
+        help="keep links and generated metadata within the selected --repo names",
+    )
+    options = search_parser._option_string_actions
+    options["--st"] = options["--store"]
     search_parser.set_defaults(func=cmd_search)
 
     roles_parser = subparsers.add_parser(
