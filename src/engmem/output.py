@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from engmem.provenance import (
@@ -192,11 +192,13 @@ def _related_line(doc: Doc, docs_by_id: dict[str, Doc], strict: bool = False) ->
     return "related: " + ", ".join(parts)
 
 
-def _repos_line(doc: Doc) -> str:
-    """Every link as written, so a record shared by two repositories shows both (AC-09.2)."""
+def _repos_line(doc: Doc, strict_scope: Scope | None = None) -> str:
+    """Show every link as written (AC-09.2) unless strict search limits the visible links."""
     if doc.repos is None:
         return "repos: unreadable (see the load warning)"
     names = linked_repos(doc)
+    if strict_scope is not None:
+        names = [name for name in names if repo_key(name) in strict_scope.repo_keys]
     return "repos: " + (", ".join(_escape_controls(name) for name in names) or "none")
 
 
@@ -257,11 +259,24 @@ def _covered_part(covered: CoveredCheck | None) -> str:
     return f"{label}: {listed}, re-check"
 
 
-def _snapshot_line(doc: Doc, checkout: SessionCheckout | None) -> str:
+def _snapshot_line(
+    doc: Doc, checkout: SessionCheckout | None, strict_scope: Scope | None = None,
+) -> str:
     """A part per repository or per run of neighbours unknown for one reason (AC-11.4); nothing
     for a record that names no repository and carries no anchor."""
     groups: list[list[RepoSnapshot]] = []
     for snapshot in snapshots(doc, checkout):
+        if strict_scope is not None:
+            if repo_key(snapshot.repo) not in strict_scope.repo_keys:
+                continue
+            if snapshot.state is SnapshotState.UNKNOWN:
+                anchor = snapshot.anchor
+                if not anchor or not is_commit_id(anchor):
+                    anchor = None
+                snapshot = replace(snapshot, anchor=anchor, reason="verification unavailable")
+            if snapshot.covered and snapshot.covered.state is CoveredState.UNKNOWN:
+                covered = replace(snapshot.covered, reason="verification unavailable")
+                snapshot = replace(snapshot, covered=covered)
         if groups and _unknown_alike(groups[-1][0], snapshot):
             groups[-1].append(snapshot)
         else:
@@ -374,8 +389,8 @@ def _hit_block(
 ) -> str:
     lines = [header, f"path: {_escape_controls(doc.path)}"]
     if show_repos:
-        lines.append(_repos_line(doc))
-    snapshot = _snapshot_line(doc, checkout)
+        lines.append(_repos_line(doc, strict_scope))
+    snapshot = _snapshot_line(doc, checkout, strict_scope)
     if snapshot:
         lines.append(snapshot)
     if why:
@@ -675,6 +690,7 @@ def _role_hit_block(
     role: str,
     show_repos: bool = False,
     checkout: SessionCheckout | None = None,
+    strict_scope: Scope | None = None,
 ) -> str:
     # tagged on the header itself so a lone block (after a 4 KB trim) still
     # can't be mistaken for an ordinary best-word-match result
@@ -687,8 +703,8 @@ def _role_hit_block(
     section_hit = SectionHit(section=role_hit.section, score=0.0, matched_tokens=[])
     lines = [header, f"path: {_escape_controls(role_hit.doc.path)}"]
     if show_repos:
-        lines.append(_repos_line(role_hit.doc))
-    snapshot = _snapshot_line(role_hit.doc, checkout)
+        lines.append(_repos_line(role_hit.doc, strict_scope))
+    snapshot = _snapshot_line(role_hit.doc, checkout, strict_scope)
     if snapshot:
         lines.append(snapshot)
     if role_hit.weak:
@@ -722,7 +738,10 @@ def render_role_search_results(
 
     if all(rh.weak for rh in kept):
         lead += f"\n{NO_RELIABLE_MATCH}"
-    blocks = [lead] + [_role_hit_block(rh, role, show_repos, checkout) for rh in kept]
+    blocks = [lead] + [
+        _role_hit_block(rh, role, show_repos, checkout, outcome.strict_scope)
+        for rh in kept
+    ]
     withheld = n_with_role - len(kept)
     withheld_line = (
         f"({withheld} more document(s) have a '{role}' section but rank below the "

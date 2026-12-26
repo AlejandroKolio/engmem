@@ -1,8 +1,11 @@
 import json
+from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 
 from engmem import output, scoring, search_report
+from engmem.provenance import Checkout
 from engmem.spine import load_store
 from support.docs import write_file
 from test_repo_scope import ALPHA, BETA, _doc
@@ -111,3 +114,37 @@ def test_related_versions(tmp_path, writable):
     assert ("2706-last@" in text) == writable
     assert ("cite as" in text) == writable
     assert (tmp_path / "cost.jsonl").exists() == writable
+
+
+@pytest.mark.parametrize("role", [None, "decisions"])
+def test_shared_snapshot(tmp_path, role):
+    note(tmp_path, "2707-shared", f"{ALPHA}, {BETA}")
+    original, = load_store(tmp_path / "sessions").docs
+    doc = replace(original, verified_at={ALPHA: "a" * 40, BETA: "b" * 40})
+    checkout = Mock()
+    checkout.lookup.return_value = Checkout(name=BETA, head="b" * 40, path="/work/svc-beta")
+    text = search_report.render_result([doc], "Settings", role, strict(), checkout).text
+    assert text.count("### 2707-shared") == 1
+    assert "repos: svc-alpha\n" in text and "snapshot: svc-alpha" in text
+    assert BETA not in text and "bbbbbbb" not in text
+    both = strict(ALPHA, ALPHA.upper(), " svc-beta ")
+    for scope in (both, scoring.Scope(repos=(ALPHA,))):
+        ordinary = search_report.render_result([doc], "Settings", role, scope, checkout)
+        assert "repos: svc-alpha, svc-beta" in ordinary.text
+        assert ordinary.text.count("### 2707-shared") == 1
+    assert doc.repos == [ALPHA, BETA]
+    assert doc.verified_at == {ALPHA: "a" * 40, BETA: "b" * 40}
+
+
+def test_original_ownership(tmp_path):
+    note(tmp_path, "2707-shared", f"{ALPHA}, {BETA}")
+    original, = load_store(tmp_path / "sessions").docs
+    legacy = replace(original, verified_at_commit="c" * 40)
+    text = search_report.render_result([legacy], "Settings", None, strict()).text
+    assert "ccccccc" not in text and BETA not in text
+    shared = replace(original, verified_at={ALPHA: "a" * 40}, covers_files=["private.py"])
+    checkout = Mock()
+    checkout.lookup.return_value = Checkout(name=ALPHA, head="d" * 40)
+    text = search_report.render_result([shared], "Settings", None, strict(), checkout).text
+    assert "covered files not checked" in text and "private.py" not in text
+    checkout.covered.assert_not_called()
