@@ -34,7 +34,7 @@ from engmem.read_report import ReadError, compose_read
 from engmem.settings import Mode, ModeSettingError, mode_setting_file, saved_mode
 from engmem.scoring import Scope
 from engmem.tokens import valid_exact_query
-from engmem.search_report import compose
+from engmem.search_report import compose, warning_messages
 from engmem.sections import CANONICAL_ROLES
 from engmem.spine import (
     Doc,
@@ -130,7 +130,7 @@ class _StoreLoadError(Exception):
 _KEPT_DOCS: KeptByPath[Doc] = KeptByPath()
 
 
-def _load_store_for_tool(store: Path) -> LoadResult:
+def _load_store_for_tool(store: Path, *, summarize: bool = False) -> LoadResult:
     """Loads `sessions/`, raising `_StoreLoadError` rather than returning on a broken store."""
     sessions_dir = store / "sessions"
 
@@ -147,8 +147,8 @@ def _load_store_for_tool(store: Path) -> LoadResult:
     result = load_store(sessions_dir, _KEPT_DOCS)
     for problem in result.errors:
         print(f"engmem-mcp: {problem.message}", file=sys.stderr)
-    for problem in result.warnings:
-        print(f"engmem-mcp: {problem.message}", file=sys.stderr)
+    for message in warning_messages(result.warnings, "mcp" if summarize else None):
+        print(f"engmem-mcp: {message}", file=sys.stderr)
 
     return result
 
@@ -164,7 +164,7 @@ def _run_search_for_tool(
 ) -> tuple[str, bool]:
     """`(text, is_error)`: the composed result the CLI prints, carried in the tool result."""
     try:
-        result = _load_store_for_tool(store)
+        result = _load_store_for_tool(store, summarize=True)
     except _StoreLoadError as exc:
         return str(exc), True
     try:

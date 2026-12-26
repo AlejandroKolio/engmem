@@ -8,6 +8,7 @@ import re
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import yaml
 
@@ -138,6 +139,7 @@ def linked_repos(doc: Doc) -> list[str]:
 class Problem:
     path: Path
     message: str
+    category: Literal["empty_entities"] | None = None
 
 
 @dataclass
@@ -690,7 +692,10 @@ def _load_once(sessions_dir: Path, kept: KeptByPath[Doc] | None) -> tuple[LoadRe
                 )
             if not doc.entities:
                 result.warnings.append(
-                    Problem(path=path, message=f"{path.name}: entities is empty")
+                    Problem(
+                        path=path, message=f"{path.name}: entities is empty",
+                        category="empty_entities",
+                    )
                 )
             if doc.id != path.stem:
                 result.warnings.append(

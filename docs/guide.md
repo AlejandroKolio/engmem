@@ -902,6 +902,17 @@ search never inherits the previous one's scope. The MCP search tools take the sa
 `repo`, `repos` (a list), `unscoped` and `all_repos`. It narrows a search; it does not restrict
 access.
 
+If several files have empty `entities`, search reports their count and one filename
+on stderr. The count covers the whole store, even with `--repo`. To list every
+affected file, repeat the search with `--all-warnings`.
+
+```bash
+engmem search "Settings" --repo platform-core --all-warnings
+```
+
+This runs the search again. MCP users can run the same CLI command against the
+server's store to see details. The summary goes to the server's stderr.
+
 A save can record `verified_at: {platform-core: <sha>}` when the agent has evidence that
 all decisions for that repository were checked against that commit. Search compares the
 recorded commit with the `HEAD` of the checkout you run it in.

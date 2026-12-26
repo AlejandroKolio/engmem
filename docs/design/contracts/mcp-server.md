@@ -146,6 +146,8 @@ Every tool call loads the store through `_load_store_for_tool`, which passes the
 `_KEPT_DOCS`: a document whose file reads exactly as on the last call is not parsed again, and
 its section entries are not rebuilt. Every file is still read on every call, so each answer is
 the one a fresh server would give (`contracts/cache.md`, "Kept between searches").
+Both search tools summarize [repeated warnings about empty `entities`](output.md#search-load-warnings)
+per call on server stderr. The CLI flag `--all-warnings` is available only on `engmem search`.
 
 ## Transport and the stdout-purity rule
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -32,7 +33,7 @@ from engmem.scoring import (
     search_with_role_sections,
 )
 from engmem.settings import Mode, ModeSettingError, effective_mode
-from engmem.spine import Doc, LoadResult
+from engmem.spine import Doc, LoadResult, Problem
 from engmem.telemetry import (
     UNATTRIBUTED_CLI_NOTE,
     UNATTRIBUTED_MCP_NOTE,
@@ -45,6 +46,19 @@ from engmem.versions import VERSION_SEPARATOR, RetentionError, retain
 Channel = Literal["cli", "mcp"]
 
 _UNATTRIBUTED_NOTES = {"cli": UNATTRIBUTED_CLI_NOTE, "mcp": UNATTRIBUTED_MCP_NOTE}
+
+
+def warning_messages(warnings: list[Problem], channel: Channel | None) -> Iterator[str]:
+    count = sum(w.category == "empty_entities" for w in warnings) if channel else 0
+    emitted = False
+    for warning in warnings:
+        if count < 2 or warning.category != "empty_entities":
+            yield warning.message
+        elif not emitted:
+            example = _escape_controls(warning.path.name)
+            flag = "CLI --all-warnings" if channel == "mcp" else "--all-warnings"
+            yield f"entities is empty in {count} files (e.g. {example}). Use {flag}."
+            emitted = True
 
 
 def unattributed_trailer(
