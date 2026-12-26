@@ -1055,6 +1055,12 @@ use the same store. What the client's own sandbox allows is never marked `ok`, s
 outside it: it is `unverified`, or a `warning` when Codex's sandbox settings would block writes
 to the store. The exit code is 1 when any line is an `error`.
 
+To try search without setting up an agent, run `engmem walkthrough retry` from any
+directory with a development build. On 0.5.0, use the [checkout example](../README.md#try-the-demo).
+The example searches for an order retry policy, follows the old decision to its
+replacement and reads the reason for reusing a request ID. It removes its temporary
+store and cache on exit. Only the two agent walkthroughs below use `--dir` and `--verify`.
+
 To see the whole cycle once before loading your own history, `engmem walkthrough codex --dir
 ~/engmem-demo` builds a demo store, a demo Codex config and a small workspace, checks them with
 doctor, and prints each step to type in Codex. It uses the skills `engmem install --agent codex`

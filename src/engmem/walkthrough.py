@@ -1,5 +1,5 @@
-"""`engmem walkthrough` — demos of the capture -> recall cycle in real agent sessions, against a
-store, client settings and workspaces of their own. `codex` walks one cycle in Codex; `handoff`
+"""`engmem walkthrough` — retry searches a temporary store. Agent demos use their own store,
+client settings and workspaces. `codex` walks one cycle in Codex; `handoff`
 (engmem.handoff) passes a task between Codex and Claude Code. Why they are shaped this way:
 docs/walkthrough-codex.md, docs/walkthrough-handoff.md and contracts/install.md, "Walkthrough"."""
 
@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from engmem import handoff
+from engmem import handoff, retry_demo
 from engmem.demo import (
     ORDER_BOOK,
     SESSION_1_DECISION,
@@ -140,12 +140,25 @@ class Layout:
 
 
 def cmd_walkthrough(args: argparse.Namespace) -> int:
+    if args.client == "retry":
+        if args.dir is not None or args.verify:
+            fail("engmem walkthrough retry: run without --dir or --verify")
+            return 2
+        try:
+            return retry_demo.run()
+        except OSError as exc:
+            fail(f"engmem walkthrough retry: {exc}")
+            return 2
+
     demo = DEMOS.get(args.client)
     if demo is None:
         fail(
             f"engmem walkthrough: no walkthrough for {args.client!r} — one of: "
-            f"{', '.join(DEMOS)}"
+            f"{', '.join(DEMO_NAMES)}"
         )
+        return 2
+    if not args.dir:
+        fail(f"engmem walkthrough {args.client}: --dir is required")
         return 2
     # resolved once, so every path the demo config names is the one the clients and doctor compare
     root = Path(os.path.realpath(os.path.expanduser(args.dir)))
@@ -360,3 +373,4 @@ DEMOS: dict[str, tuple[Callable[[Path], int], Callable[[Path], int]]] = {
     "codex": (_set_up_codex, _verify_codex),
     "handoff": (handoff.set_up, handoff.verify),
 }
+DEMO_NAMES = ("retry", *DEMOS)

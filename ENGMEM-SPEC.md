@@ -482,6 +482,14 @@ the CLI version and build, and the selected store key. Run no agent probes.
 Exit 0 on a complete match, 1 on a difference or unavailable identity,
 2 on invalid input. See `docs/design/contracts/doctor.md`.
 
+### `engmem walkthrough retry`
+
+Run a local search over two synthetic order decisions, then read the current decision
+and its source. Use a temporary store and parse cache for this invocation. Leave the
+user's store, cache and settings untouched. Remove temporary data on exit, including
+on failure. Stop before the read if the search fails or either sample cannot be loaded.
+Propagate a nonzero command result. Reject `--dir` and `--verify` with exit 2 before creating files.
+
 ### `engmem walkthrough codex --dir PATH [--verify]`
 
 *(US-17, owner decisions 2026-10-10: D1 the subcommand is approved; D2 the demo has its own
