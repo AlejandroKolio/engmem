@@ -543,24 +543,33 @@ def _many_names(count: int, width: int) -> list[str]:
     return [f"{n:04d}-" + "r" * (width - 5) for n in range(count)]
 
 
-def test_many_long_names_cannot_inflate_a_miss(store, capsys):
+REPO_MODES = [
+    pytest.param([], "scope: repos ", id="ordinary"),
+    pytest.param(["--strict-repo"], "scope: strict repos ", id="strict"),
+]
+
+
+@pytest.mark.parametrize("options, prefix", REPO_MODES)
+def test_many_long_names_cannot_inflate_a_miss(store, capsys, options, prefix):
     names = _many_names(400, 3 * SCOPE_NAME_DISPLAY_MAX)
-    out = _cli(store, capsys, *[arg for name in names for arg in ("--repo", name)])
+    out = _cli(store, capsys, *options, *[arg for name in names for arg in ("--repo", name)])
 
     lead = out.splitlines()[0]
-    listed = lead.removeprefix("scope: repos ").split(" (0 linked")[0]
+    assert lead.startswith(prefix)
+    listed = lead.removeprefix(prefix).split(" (0 linked")[0]
     assert len(listed) <= SCOPE_NAMES_DISPLAY_MAX + len(" and 400 more")
     assert listed.endswith(" more")
     assert "prior context: none found" in out
     assert len(out.encode("utf-8")) <= MAX_OUTPUT_BYTES
 
 
-def test_the_first_name_is_always_shown_even_at_full_width(store, capsys):
+@pytest.mark.parametrize("options, prefix", REPO_MODES)
+def test_the_first_name_is_always_shown_even_at_full_width(store, capsys, options, prefix):
     long_name = "x" * 5000
-    out = _cli(store, capsys, "--repo", long_name, "--repo", BETA)
+    out = _cli(store, capsys, *options, "--repo", long_name, "--repo", BETA)
 
     assert out.splitlines()[0].startswith(
-        "scope: repos " + "x" * (SCOPE_NAME_DISPLAY_MAX - 1) + "…, "
+        prefix + "x" * (SCOPE_NAME_DISPLAY_MAX - 1) + "…, "
     )
 
 
@@ -570,7 +579,8 @@ def test_a_list_that_fits_is_shown_whole(store, capsys):
     assert out.splitlines()[0].startswith(f"scope: repos {ALPHA}, {BETA}, {GAMMA} (4 linked")
 
 
-def test_a_wide_multi_repository_result_stays_inside_the_budget(tmp_path):
+@pytest.mark.parametrize("strict_repo", [False, True])
+def test_a_wide_multi_repository_result_stays_inside_the_budget(tmp_path, strict_repo):
     sessions = tmp_path / "sessions"
     sessions.mkdir()
     names = _many_names(60, 80)
@@ -581,9 +591,9 @@ def test_a_wide_multi_repository_result_stays_inside_the_budget(tmp_path):
             repos=f"[{wide}]", entities="[Retry]"))
 
     rendered = render_result(
-        load_store(sessions).docs, "Retry", None, Scope(repos=tuple(names))
+        load_store(sessions).docs, "Retry", None, Scope(repos=tuple(names), strict_repo=strict_repo)
     )
 
     assert TRIM_MARKER in rendered.text, "the scenario must overflow the budget"
     assert len(rendered.text.encode("utf-8")) <= MAX_OUTPUT_BYTES - SCOREBOARD_RESERVE
-    assert rendered.text.startswith("scope: repos ")
+    assert rendered.text.startswith("scope: strict repos " if strict_repo else "scope: repos ")

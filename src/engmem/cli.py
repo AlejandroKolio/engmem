@@ -196,11 +196,10 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
         default=None,
         metavar="NAME",
         help=(
-            "search only the records whose `repos` front matter names this repository "
-            "(case-insensitive); repeat it to search several, a record linked to any of them "
-            "counting once. Title and tags never stand in for that link, so a record with no "
-            "`repos` is left out; find those with --unscoped. Without a scope flag the whole "
-            "store is searched."
+            "rank records linked to NAME in `repos`, ignoring case. Mentions in titles or "
+            "tags alone never qualify. Repeat --repo to include other repositories. Shared "
+            "records count once. By default links can lead outside the selection. Without "
+            "a scope flag, search covers the whole store."
         ),
     )
     scope_options.add_argument(
@@ -221,12 +220,18 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     search_parser.add_argument(
         "--all-warnings",
         action="store_true",
-        help="show every load warning on stderr, including each file with empty entities",
+        help=(
+            "show every load warning on stderr, including each file with empty entities. "
+            "With --strict-repo, only warnings for selected records are expanded."
+        ),
     )
     _add_store_option(search_parser)
     search_parser.add_argument(
         "--strict-repo", action="store_true",
-        help="keep links and generated metadata within the selected --repo names",
+        help=(
+            "requires --repo NAME. Limit links, generated metadata, warnings and citations "
+            "to the selected repositories for this search. Note text and direct reads stay unchanged."
+        ),
     )
     options = search_parser._option_string_actions
     options["--st"] = options["--store"]

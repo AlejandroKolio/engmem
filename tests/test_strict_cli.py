@@ -4,6 +4,36 @@ from engmem.cli import main
 from test_strict_repo import ALPHA, BETA, note
 
 
+def test_search_help_explains_strict_scope_and_warning_limit(capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    with pytest.raises(SystemExit) as exc:
+        main(["search", "--help"])
+    assert exc.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "requires --repo" in help_text
+    assert "With --strict-repo, only warnings for selected records" in help_text
+
+
+def test_strict_search_preserves_note_text_and_leaves_direct_reads_available(tmp_path, capsys):
+    note(tmp_path, "2701-old", status="superseded", successor="2702-new")
+    note(tmp_path, "2702-new", BETA, word="BetaOnly")
+    visible = note(tmp_path, "2703-alpha", word=f"Settings also affect {BETA}",
+                   heading="Cold-start primer", entities="[Settings]")
+    assert main(["search", "Settings", "--store", str(tmp_path),
+                 "--repo", ALPHA, "--strict-repo"]) == 0
+    out, err = capsys.readouterr()
+    assert f"Settings also affect {BETA}." in out
+    assert "2701-old: superseded (successor unavailable)" in out
+    assert "2702-new" not in out + err and "BetaOnly" not in out + err
+    assert not (tmp_path / "versions" / "2702-new").exists()
+    retained, = (tmp_path / "versions" / "2703-alpha").glob("*.md")
+    assert retained.read_bytes() == visible.read_bytes()
+    assert f"2703-alpha@{retained.stem}" in out
+
+    assert main(["read", "2702-new", "--store", str(tmp_path)]) == 0
+    assert "BetaOnly" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("detail", [[], ["--all-warnings"]])
 def test_strict_cli(tmp_path, capsys, detail):
     note(tmp_path, "2701-old", status="superseded", successor="2702-new")
