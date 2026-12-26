@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from engmem import output, scoring, search_report
@@ -83,3 +85,29 @@ def test_visible_prefix(tmp_path, end, marker):
     text = search_report.render_result(docs, "Settings", None, strict()).text
     assert "2701-old: superseded by 2704-mid" in text
     assert marker in text and "2709-missing" not in text
+
+
+@pytest.mark.parametrize("writable", [True, False])
+def test_related_versions(tmp_path, writable):
+    links = ("2702-new", "2709-missing", "2704-mid", "2705-first", "2706-last")
+    note(tmp_path, "2701-hit", related=links)
+    note(tmp_path, "2702-new", BETA, word="BetaOnly")
+    note(tmp_path, "2704-mid", status="superseded", successor="2702-new", word="Other")
+    for key in links[-2:]:
+        note(tmp_path, key, word="Other")
+    loaded = load_store(tmp_path / "sessions")
+    text = search_report.compose(
+        tmp_path, loaded, [], [], "Settings", None, None, "mcp", strict(),
+        retain_versions=writable, record_cost=writable, name_drafts=writable,
+    )
+    row = json.loads((tmp_path / "telemetry.jsonl").read_text(encoding="utf-8"))
+    assert "2704-mid (superseded)" in text and "2706-last.md" in text
+    assert "+2 more" not in text
+    for value in ("2702-new", BETA, "BetaOnly", "2709-missing"):
+        assert value not in text and value not in json.dumps(row)
+    assert row["scope"] == {"repos": [ALPHA], "n_searched": 4, "strict_repo": True}
+    versions = {p.parent.name for p in (tmp_path / "versions").glob("*/*.md")}
+    assert versions == ({"2701-hit", "2705-first", "2706-last"} if writable else set())
+    assert ("2706-last@" in text) == writable
+    assert ("cite as" in text) == writable
+    assert (tmp_path / "cost.jsonl").exists() == writable

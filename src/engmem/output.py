@@ -24,6 +24,7 @@ from engmem.scoring import (
     SectionHit,
     Strength,
     SupersededNote,
+    link_documents,
     repo_key,
 )
 from engmem.sections import Section, split_sections
@@ -157,11 +158,18 @@ def _related_part(safe_rid: str, notes: list[str], target: Doc, doc: Doc) -> str
     return f"{safe_rid} ({', '.join(notes)})" if notes else safe_rid
 
 
-def _related_line(doc: Doc, docs_by_id: dict[str, Doc]) -> str:
-    if not doc.related:
+def related_ids(doc: Doc, by_id: dict[str, Doc], strict: bool) -> list[str]:
+    if not strict:
+        return doc.related
+    return [key for key in doc.related if key in by_id]
+
+
+def _related_line(doc: Doc, docs_by_id: dict[str, Doc], strict: bool = False) -> str:
+    ids = related_ids(doc, docs_by_id, strict)
+    if not ids:
         return ""
     parts = []
-    for rid in doc.related[:RELATED_MAX]:
+    for rid in ids[:RELATED_MAX]:
         related_doc = docs_by_id.get(rid)
         safe_rid = _escape_controls(rid)
         if related_doc is None:
@@ -179,8 +187,8 @@ def _related_line(doc: Doc, docs_by_id: dict[str, Doc]) -> str:
             parts.append(_related_part(safe_rid, ["draft"], related_doc, doc))
         else:
             parts.append(_related_part(safe_rid, [], related_doc, doc))
-    if len(doc.related) > RELATED_MAX:
-        parts.append(f"+{len(doc.related) - RELATED_MAX} more")
+    if len(ids) > RELATED_MAX:
+        parts.append(f"+{len(ids) - RELATED_MAX} more")
     return "related: " + ", ".join(parts)
 
 
@@ -362,6 +370,7 @@ def _hit_block(
     show_repos: bool = False,
     checkout: SessionCheckout | None = None,
     strength: Strength | None = None,
+    strict_scope: Scope | None = None,
 ) -> str:
     lines = [header, f"path: {_escape_controls(doc.path)}"]
     if show_repos:
@@ -378,7 +387,7 @@ def _hit_block(
         lines.append(_section_line(section_hit, _primer_for(doc, section_hit, primer)))
     if primer:
         lines.append(_escape_controls(primer))
-    related = _related_line(doc, docs_by_id)
+    related = _related_line(doc, docs_by_id, strict_scope is not None)
     if related:
         lines.append(related)
     return "\n".join(lines)
@@ -503,7 +512,8 @@ def render_search_results(
 ) -> str:
     """`scope_lead` is set for a scoped search: it leads the result, and every block then names
     its repository links. `checkout` is what each block's snapshot line compares against."""
-    docs_by_id = {d.id: d for d in docs}
+    strict_scope = outcome.strict_scope
+    docs_by_id = {d.id: d for d in link_documents(docs, strict_scope)}
     blocks: list[str] = [scope_lead] if scope_lead else []
     show_repos = bool(scope_lead)
 
@@ -526,7 +536,7 @@ def render_search_results(
         blocks.append(
             _hit_block(
                 hit.doc, docs_by_id, header, _why_matched(hit), hit.section_hits, show_repos,
-                checkout, hit.strength,
+                checkout, hit.strength, strict_scope=strict_scope,
             )
         )
 
@@ -580,7 +590,10 @@ def render_search_results(
             rendered.add(current.id)
             header = f"### {_escape_controls(current.id)} (successor)"
             blocks.append(
-                _hit_block(current, docs_by_id, header, show_repos=show_repos, checkout=checkout)
+                _hit_block(
+                    current, docs_by_id, header, show_repos=show_repos, checkout=checkout,
+                    strict_scope=strict_scope,
+                )
             )
 
     # names how many were left out, so a tie cut mid-list doesn't look decisive

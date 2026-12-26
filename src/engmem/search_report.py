@@ -16,6 +16,7 @@ from engmem.output import (
     _selected,
     _escape_controls,
     older_ids,
+    related_ids,
     render_no_match,
     render_role_search_results,
     render_scoreboard,
@@ -28,6 +29,7 @@ from engmem.provenance import SessionCheckout
 from engmem.scoring import (
     Scope,
     SearchOutcome,
+    link_documents,
     matching_drafts,
     search,
     search_with_role_sections,
@@ -142,10 +144,10 @@ def stray_note(count: int) -> str:
     )
 
 
-def _related_paths_shown(doc: Doc, by_id: dict[str, Doc]) -> list[str]:
+def _related_paths_shown(doc: Doc, by_id: dict[str, Doc], strict: bool) -> list[str]:
     """The ids a hit block's `related:` line gives a path for, which `/engmem` loads next."""
     shown: list[str] = []
-    for related_id in doc.related[:RELATED_MAX]:
+    for related_id in related_ids(doc, by_id, strict)[:RELATED_MAX]:
         related = by_id.get(related_id)
         if related is not None and related.status == "superseded":
             related = by_id.get(related.superseded_by or "")
@@ -157,7 +159,8 @@ def _related_paths_shown(doc: Doc, by_id: dict[str, Doc]) -> list[str]:
 def _shown_docs(docs: list[Doc], rendered: RenderedResult) -> list[Doc]:
     """The documents whose text this result showed or gave a path for, in render order: never a
     draft, a superseded note a redirect line only names, or a near-duplicate it hides."""
-    by_id = {doc.id: doc for doc in docs}
+    scope = rendered.outcome.strict_scope
+    by_id = {doc.id: doc for doc in link_documents(docs, scope)}
     if rendered.role_hits is not None:
         ids = [role_hit.doc.id for role_hit in rendered.role_hits]
     else:
@@ -170,7 +173,7 @@ def _shown_docs(docs: list[Doc], rendered: RenderedResult) -> list[Doc]:
             ids.append(doc_id)
             doc = by_id.get(doc_id)
             if doc is not None and doc.status == "active":
-                ids += _related_paths_shown(doc, by_id)
+                ids += _related_paths_shown(doc, by_id, scope is not None)
     unique = list(dict.fromkeys(ids))
     return [
         by_id[i] for i in unique if i in by_id and by_id[i].status not in ("draft", "superseded")

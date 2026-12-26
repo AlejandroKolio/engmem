@@ -74,7 +74,10 @@ def scope_row(scope: Scope | None, n_searched: int) -> dict | None:
         return {"unscoped": True, "n_searched": n_searched}
     if scope.all_repos:
         return {"all_repos": True, "n_searched": n_searched}
-    return _repos_fields(scope.repos, n_searched)
+    fields = _repos_fields(scope.repos, n_searched)
+    if scope.strict_repo:
+        fields["strict_repo"] = True
+    return fields
 
 
 UNATTRIBUTED_CLI_NOTE = "note: unattributed search — pass --session <draft-id>"
