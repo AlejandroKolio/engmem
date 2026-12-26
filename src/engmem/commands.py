@@ -43,7 +43,7 @@ from engmem.runtime import (
 )
 from engmem.scoring import Scope, role_coverage
 from engmem.tokens import valid_exact_query
-from engmem.search_report import compose
+from engmem.search_report import compose, warning_messages
 from engmem.sections import CANONICAL_ROLES
 from engmem.settings import Mode, mode_setting_file, save_mode, saved_mode
 from engmem.spine import Doc, LoadResult, load_store, sessions_dir_unreadable, stray_documents
@@ -66,7 +66,7 @@ def _load_sessions(store: Path) -> tuple[LoadResult | None, int]:
     return result, failure
 
 
-def _read_sessions(store: Path) -> tuple[LoadResult | None, int]:
+def _read_sessions(store: Path, *, summarize: bool = False) -> tuple[LoadResult | None, int]:
     """Loads `sessions/`, reporting every error to stderr; returns `(result, 0)` or `(None, 2)`."""
     sessions_dir = store / "sessions"
     unreadable = sessions_dir_unreadable(sessions_dir)
@@ -83,8 +83,8 @@ def _read_sessions(store: Path) -> tuple[LoadResult | None, int]:
     result = load_store(sessions_dir)
     for problem in result.errors:
         print(f"error: {problem.message}", file=sys.stderr)
-    for problem in result.warnings:
-        print(f"warning: {problem.message}", file=sys.stderr)
+    for message in warning_messages(result.warnings, "cli" if summarize else None):
+        print(f"warning: {message}", file=sys.stderr)
     return result, 0
 
 
@@ -146,7 +146,7 @@ def cmd_search(args: argparse.Namespace, *, required_ids: frozenset[str] = froze
         return failure
 
     store = resolve_store(args.store)
-    result, failure = _read_sessions(store)
+    result, failure = _read_sessions(store, summarize=not args.all_warnings)
     if failure:
         return failure
 

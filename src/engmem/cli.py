@@ -208,13 +208,20 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
         action="store_true",
         help="search only the records linked to no repository (no readable `repos` value)",
     )
-    scope_options.add_argument(
+    all_repos = scope_options.add_argument(
         "--all-repos",
         action="store_true",
         help=(
             "search the whole store, as without a scope flag, but say so in a `scope:` line and "
             "show each result's `repos:` links"
         ),
+    )
+    for abbreviation in ("--a", "--al", "--all", "--all-"):
+        search_parser._option_string_actions[abbreviation] = all_repos
+    search_parser.add_argument(
+        "--all-warnings",
+        action="store_true",
+        help="show every load warning on stderr, including each file with empty entities",
     )
     _add_store_option(search_parser)
     search_parser.set_defaults(func=cmd_search)
