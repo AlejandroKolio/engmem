@@ -12,6 +12,21 @@
 
 ## A4.3 · Align the contract and enforce it in rendered instructions
 
-- [ ] Add tests/test_publication_consent.py and observe failure on the old instructions with `python -m pytest -q tests/test_publication_consent.py`. Check daily, research and combined copies with and without MCP. Assert the order of preview, request, decline and writes. Keep the quick-save contract. Guard the documentation boundary.
-- [ ] Update src/engmem/templates/engmem.save.md, its research render fixtures and README.md, docs/guide.md, ENGMEM-SPEC.md and relevant contracts together. Show the final document after preparing publication fields. Request an explicit yes before daily creation or research completion. On refusal or ambiguity stop. If the proposed text changes, seek new approval. Keep separate replacement checks, sensitive input refusals, version handling and template size limits.
-- [ ] Run template, managed write, docs, installation and end-to-end checks. Review the change against the requirements and then for quality. Repeat synthetic probes, run the full suite, verify the packaged instructions and restore from a local bundle.
+- [x] Add tests/test_publication_consent.py and observe failure on the old instructions with `python -m pytest -q tests/test_publication_consent.py`. Check daily, research and combined copies with and without MCP. Assert the order of preview, request, decline and writes. Keep the quick-save contract. Guard the documentation boundary.
+- [x] Update src/engmem/templates/engmem.save.md, its research render fixtures and README.md, docs/guide.md, ENGMEM-SPEC.md and relevant contracts together. Show the final document after preparing publication fields. Request an explicit yes before daily creation or research completion. On refusal or ambiguity stop. If the proposed text changes, seek new approval. Keep separate replacement checks, sensitive input refusals, version handling and template size limits.
+- [x] Run template, managed write, docs, installation and end-to-end checks. Review the change against the requirements and then for quality. Repeat synthetic probes, run the full suite, verify the packaged instructions and restore from a local bundle.
+
+## Local verification at 4d5d4ee
+
+On macOS, 5,073 tests passed on Python 3.11 with the 3,000-document
+scenario enabled. Two Windows-only tests skipped. All 763 focused
+tests passed on each of Python 3.11, 3.12 and 3.13.
+
+CLI and MCP stdio probes matched 1a72019, including version conflicts,
+read-only calls, checkpoint revisions and capture events. In two separate
+stores the same draft version permitted different valid final documents.
+
+Checked packaged full and quick instructions in daily and research mode
+for Claude, Codex, shared skills, Copilot CLI, Copilot IDE and MCP prompts.
+These checks inspect instructions. An agent's compliance and an independent
+authorization mechanism remain outside this verification.
