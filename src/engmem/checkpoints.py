@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from engmem import confined, staging
+from engmem import confined, sensitive, staging
 from engmem.output import _escape_controls
 from engmem.runtime import fail, resolve_store
 from engmem.worktree import Snapshot, snapshot, worktree_root, worktree_scope
@@ -88,6 +88,8 @@ def _save(root: Path, folder: Path, scope: str, task: str, expected: str | None)
     if sys.stdin.isatty():
         raise ValueError("pipe Markdown with ## Task and ## Next step on stdin")
     body, _ = _note(sys.stdin.buffer.read(NOTE_LIMIT + 1))
+    if finding := sensitive.check(note=body):
+        raise ValueError(finding.refusal)
     state = snapshot(root)
     folder.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     with staging.document_lock(folder.parent / f"checkpoint-{scope}-{task}"):
@@ -256,6 +258,8 @@ def probe_checkpoint_write(explicit: str | None) -> Path:
 def cmd_checkpoint(args: argparse.Namespace) -> int:
     try:
         task = getattr(args, "task_id", None)
+        if args.command == "checkpoint" and (finding := sensitive.check(task_id=task)):
+            raise ValueError(finding.refusal)
         if task is not None and not re.fullmatch(TASK, task):
             raise ValueError(f"invalid task id, expected {TASK}")
         root = worktree_root()

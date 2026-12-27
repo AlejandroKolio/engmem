@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from engmem import confined, conflicts, cost, feedback, gate1, links
+from engmem import confined, conflicts, cost, feedback, gate1, links, sensitive
 from engmem.cache import identity_for
 from engmem.output import _escape_controls
 from engmem.settings import Mode, ModeSettingError, effective_mode, mode_setting_file
@@ -105,8 +105,13 @@ def _resolve_sessions_dir(store: Path) -> Path:
     return resolved_sessions
 
 
+def check_write_input(doc_id: object, **fields: str | None) -> None:
+    if finding := sensitive.check(id=doc_id if isinstance(doc_id, str) else None, **fields):
+        raise WriteRefused(finding.refusal)
+
+
 def resolve_write_target(store: Path, doc_id: object) -> Path:
-    """The chokepoint every write tool calls first; never returns a path outside `sessions/`."""
+    """The chokepoint every write tool calls; never returns a path outside `sessions/`."""
     reason = validate_doc_id(doc_id)
     if reason is not None:
         raise WriteRefused(f"invalid document id {doc_id!r}: {reason}")
@@ -222,6 +227,7 @@ def _check_publication(content: str, doc: Doc) -> None:
 def create_draft(store: Path, doc_id: object, content: str, surface: Surface) -> str:
     """Publishes a new draft, never over an existing name; the message names its version and
     how `surface` passes it back. Raises `WriteRefused`."""
+    check_write_input(doc_id, content=content)
     target = resolve_write_target(store, doc_id)
 
     if target.exists():
@@ -345,6 +351,7 @@ def complete_draft(
 ) -> str:
     """Publishes a finished draft as active; the message carries the capture notes. Raises
     `WriteRefused`."""
+    check_write_input(doc_id, content=content, expected_version=expected_version)
     target = resolve_write_target(store, doc_id)
     # held from the first look at the document to the replace: two completions of one
     # draft can no longer both see `status: draft` and both commit

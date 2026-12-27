@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from engmem import __version__, confined
+from engmem import __version__, confined, sensitive
 from engmem.output import _escape_controls
 from engmem.telemetry import (
     BYTES_PER_TOKEN_ESTIMATE,
@@ -117,6 +117,8 @@ def record_baseline(
 ) -> Baseline:
     """Appends what the client reported for the baseline call of `session_id`, or raises
     `CostError`."""
+    if finding := sensitive.check(session_id=session_id, call_id=call_id):
+        raise CostError(finding.refusal)
     session_id = session_id.strip()
     checked_tokens = _positive_tokens(tokens)
     checked_seconds = _positive_seconds(seconds)
