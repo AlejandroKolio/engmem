@@ -4,9 +4,10 @@ import pytest
 
 from engmem import confined, sensitive
 from engmem.cli import main
+from engmem.scoring import Scope
 from engmem.telemetry import QUERY_RECORD_MAX
 from support import rpc
-from test_semantic import indexes, vector
+from test_semantic import encoded, indexes, vector
 from test_strict_repo import ALPHA, BETA, note
 
 MARKER = "LanternProbe731"
@@ -164,3 +165,28 @@ def test_unavailable_check_keeps_local_scope_and_read(store, records, capsys, mo
     for result in (text, cli(store, capsys, "read", DOC)):
         warning(result)
         assert "check unavailable" in result and DOC in result
+
+
+@pytest.mark.parametrize("channel", ["cli", "mcp", "semantic"])
+def test_case_variant_checked_before_scope_deduplication(
+    store, records, capsys, channel, encoded, no_logging
+):
+    token = "ghp_" + "Z" * 36
+    first = token.upper()
+    names = (first, token, ALPHA)
+    scope = Scope(repos=names)
+    original = Scope(repos=(first, ALPHA))
+    assert scope == original and hash(scope) == hash(original) and repr(scope) == repr(original)
+    if channel == "mcp":
+        result, error = rpc.call(store, name="engmem_search", arguments={
+            "query": "Settings", "repo": first, "repos": [token, ALPHA], "strict_repo": True,
+        })
+        assert not error
+        text = rpc.text(result)
+    else:
+        query = ["скрытый запрос", "--semantic", "model"] if channel == "semantic" else ["Settings"]
+        text = cli(store, capsys, "search", *query, "--strict-repo",
+                   "--repo", first, "--repo", token, "--repo", ALPHA)
+    warning(text)
+    assert "scope: strict repos" in text and DOC in text and OTHER not in text
+    assert token not in text and first not in text

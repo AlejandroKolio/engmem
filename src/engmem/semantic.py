@@ -13,7 +13,6 @@ from engmem import cache, confined, sensitive
 from engmem.e5 import MODEL, TOKENIZER, Encoder, SemanticError, Vector
 from engmem.output import scope_line
 from engmem.scoring import Scope, ranking_corpus
-from engmem.search_report import check_scope
 from engmem.spine import Doc, validate_doc_id
 
 _FORMAT = f"e5-v1/{MODEL}/{TOKENIZER}"
@@ -69,7 +68,7 @@ def _save(path: Path, index: Index) -> bool:
 
 
 def search(store: Path, docs: list[Doc], scope: Scope | None, query: str, directory: Path) -> str:
-    scope_finding = check_scope(scope)
+    scope_finding = scope.repo_finding if scope else None
     finding = scope_finding or sensitive.check(query=query)
     active = [doc for doc in ranking_corpus(docs, scope) if doc.status == "active"]
     if any(validate_doc_id(doc.id) for doc in active):
@@ -90,9 +89,7 @@ def search(store: Path, docs: list[Doc], scope: Scope | None, query: str, direct
             score = max(sum(a * b for a, b in zip(target, v, strict=True)) for v in vectors)
             scores.append((-score, doc.id))
 
-    lines = []
-    if scope:
-        lines.append(scope_line(scope, len(active), hide_names=scope_finding is not None))
+    lines = [scope_line(scope, len(active))] if scope else []
     lines.append("Semantic candidates (cosine similarity, verify with engmem read):")
     lines.extend(f"{doc_id}  {-score:.4f}" for score, doc_id in sorted(scores)[:3])
     if not scores:

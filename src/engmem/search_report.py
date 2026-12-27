@@ -51,15 +51,6 @@ Channel = Literal["cli", "mcp"]
 _UNATTRIBUTED_NOTES = {"cli": UNATTRIBUTED_CLI_NOTE, "mcp": UNATTRIBUTED_MCP_NOTE}
 
 
-def check_scope(scope: Scope | None) -> sensitive.Finding | None:
-    if scope is None:
-        return None
-    for name in scope.repos:
-        if finding := sensitive.check(repo=name):
-            return finding
-    return None
-
-
 def search_diagnostics(loaded: LoadResult, scope: Scope | None) -> LoadResult:
     if scope is None or not scope.strict_repo:
         return loaded
@@ -127,7 +118,7 @@ def render_result(
     role: str | None,
     scope: Scope | None = None,
     checkout: SessionCheckout | None = None,
-    *, exact: bool = False, hide_names: bool = False,
+    *, exact: bool = False,
 ) -> RenderedResult:
     """The ranked result for one query, before any store note. Its one I/O is `checkout`'s git
     lookup, made only when a shown record has an anchor to compare (contracts/provenance.md)."""
@@ -136,7 +127,7 @@ def render_result(
     else:
         outcome = search(docs, query, scope, exact=exact)
     n_searched = outcome.n_searched
-    lead = scope_line(scope, n_searched, hide_names=hide_names) if scope is not None else None
+    lead = scope_line(scope, n_searched) if scope is not None else None
     if role is not None:
         selected = select_role_hits(outcome, role_map, role)
         role_hits, _ = selected
@@ -310,7 +301,7 @@ def compose(
     *, exact: bool = False,
 ) -> str:
     """Compose the search response for either channel and log only checked, clean input."""
-    scope_finding = check_scope(scope)
+    scope_finding = scope.repo_finding if scope else None
     finding = scope_finding or sensitive.check(query=query, session_id=session_id)
     before: list[str] = []
     # "found nothing" and "could not look" must never read the same, on either channel
@@ -319,10 +310,7 @@ def compose(
     before += [f"warning: {scan_error}" for scan_error in stray_scan_errors]
 
     # a new lookup per search: an MCP server outlives a checkout's HEAD moving
-    rendered = render_result(
-        loaded.docs, query, role, scope, SessionCheckout(),
-        exact=exact, hide_names=scope_finding is not None,
-    )
+    rendered = render_result(loaded.docs, query, role, scope, SessionCheckout(), exact=exact)
     before.append(rendered.text)
     # store housekeeping, deliberately outside `rendered.text` and so outside `context_bytes`
     if not rendered.surfaced_anything and strays:

@@ -6,7 +6,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass, field
 
-from engmem import cache, section_index
+from engmem import cache, section_index, sensitive
 from engmem.inflections import WordForms
 from engmem.section_index import SectionEntry
 from engmem.sections import (
@@ -446,6 +446,7 @@ class Scope:
     strict_repo: bool = False
     # derived from `repos`, so it stays out of `==`, the hash and the repr (contracts/scoring.md)
     repo_keys: frozenset[str] = field(init=False, repr=False, compare=False)
+    repo_finding: sensitive.Finding | None = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if isinstance(self.repos, str):
@@ -461,6 +462,7 @@ class Scope:
             raise ValueError(
                 "a scope is repositories, the unscoped records or all repositories, exactly one"
             )
+        object.__setattr__(self, "repo_finding", _check_repos(names))
         object.__setattr__(self, "repos", _distinct_repos(names))
         object.__setattr__(self, "repo_keys", frozenset(repo_key(name) for name in self.repos))
 
@@ -468,6 +470,13 @@ class Scope:
 def repo_key(name: str) -> str:
     """What two repository names are compared by: case and surrounding space do not count."""
     return name.strip().casefold()
+
+
+def _check_repos(names: tuple[str, ...]) -> sensitive.Finding | None:
+    for name in names:
+        if finding := sensitive.check(repo=name):
+            return finding
+    return None
 
 
 def _distinct_repos(names: tuple[str, ...]) -> tuple[str, ...]:
