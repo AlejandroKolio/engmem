@@ -7,6 +7,8 @@ from engmem.cli import main
 from engmem.scoring import Scope
 from engmem.telemetry import QUERY_RECORD_MAX
 from support import rpc
+from support.docs import write_file
+from test_repo_scope import _doc
 from test_semantic import encoded, indexes, vector
 from test_strict_repo import ALPHA, BETA, note
 
@@ -190,3 +192,40 @@ def test_case_variant_checked_before_scope_deduplication(
     warning(text)
     assert "scope: strict repos" in text and DOC in text and OTHER not in text
     assert token not in text and first not in text
+
+
+@pytest.mark.parametrize("role", [None, "decisions"])
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_private_match_diagnostics_never_echo_query_tokens(
+    store, capsys, monkeypatch, no_logging, role, unavailable
+):
+    doc = _doc(DOC, "## Decision Log\n\nLantern.\n", title="Lantern", repos=None)
+    write_file(store / "sessions", f"{DOC}.md", doc)
+    marker = "LanternProbe"
+    query = f"password={marker}"
+    if unavailable:
+        def fail(line):
+            raise RuntimeError(marker)
+
+        monkeypatch.setattr(sensitive, "_detect", fail)
+    options = ["--role", role] if role else []
+    text = cli(store, capsys, "search", query, *options)
+    name = "engmem_search_by_role" if role else "engmem_search"
+    args = {"query": query, "role": role} if role else {"query": query}
+    result, error = rpc.call(store, name=name, arguments=args)
+    assert not error
+    for response in (text, rpc.text(result)):
+        warning(response)
+        assert DOC in response and "[weak candidate]" in response
+        assert marker.casefold() not in response.casefold()
+        assert "matched:" not in response
+        assert ("check unavailable" in response) == unavailable
+
+
+def test_private_search_omits_matched_field_tokens_even_for_reliable_hits(
+    records, store, capsys, no_logging
+):
+    text = cli(store, capsys, "search", "Settings", "--exact", "--session", PRIVATE)
+    warning(text)
+    assert DOC in text and "[weak candidate]" not in text
+    assert "matched:" not in text
