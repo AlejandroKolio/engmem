@@ -48,7 +48,10 @@ _CONTEXT = re.compile(
     r"|secret[_-]?(?:access[_-]?)?key|(?:access|refresh|auth)?token|api[ _-]?key))"
     r"""['"]?\s*(?:=(?!=)|:(?![:/]))\s*)"""
 )
-_VALUE = re.compile(r"""'[^']*'|"[^"]*"|\$?\{\{[^{}]+\}\}|[^\s,;&'"`]+""")
+_VALUE = re.compile(
+    r"""'[^']*'|"[^"]*"|`[^`]*`|\$?\{\{[^{}]+\}\}"""
+    r"""|<[^<>\s]+>(?=\.(?:\s|$))|[^\s,;&'"`]+"""
+)
 _BEARER_PROSE = {"authentication", "credentials", "token", "tokens"}
 _PLACEHOLDER = re.compile(
     r"\$\{[^{}]+\}|\$\w+|\$?\{\{[^{}]+\}\}|<[^<>]+>"
@@ -71,7 +74,9 @@ def _detect(line: str) -> str | None:
             literal = _VALUE.match(line, match.end())
             if not literal:
                 continue
-            value = literal[0].strip("'\"").strip()
+            value = literal[0]
+            if value[0] in "'\"`":
+                value = value[1:-1].strip()
             if kind == "bearer" and value.rstrip(".!?:)").lower() in _BEARER_PROSE:
                 continue
         if value and not _PLACEHOLDER.fullmatch(value):
