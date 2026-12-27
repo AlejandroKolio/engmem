@@ -128,10 +128,10 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    `engmem draft complete <id> --expected-version <version>` (MCP: `engmem_complete_draft`)
    finishes it later.
 
-   **Other failures only.** Replace a taken id. After a fix,
-   show it again and publish only after a new confirmation. If blocked, explain why
-   and keep the text in your reply. Write by hand only on explicit request in the store
-   `engmem store show` names. Disclose skipped checks. The daily save ends here.
+   **Other failures only.** If you can do neither, say why and keep the text in your reply.
+   Write by hand only on explicit request in the store `engmem store show` names.
+   Disclose skipped checks. Replace a taken id. After a fix,
+   show it again and publish only after a new confirmation. The daily save ends here.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: research -->
@@ -198,7 +198,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    document again and call with that version. If the published result warns that the Reuse Log says
    none while this session read documents, tell the user, and do not edit the published file.
 
-   **Other failures only.** If neither channel works or no edit fixes the failure,
+   **Other failures only.** If you can do neither or no edit fixes the failure,
    publish nothing and tell the user it was not saved and why. Keep the confirmed document in
    your reply, and say the draft stays a draft that `/engmem.save.quick` can finish once
    engmem can write. Only if the user then explicitly asks, write `sessions/<id>.md`

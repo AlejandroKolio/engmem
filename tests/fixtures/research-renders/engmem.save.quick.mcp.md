@@ -147,7 +147,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    document again and call with that version. If the published result warns that the Reuse Log says
    none while this session read documents, tell the user, and do not edit the published file.
 
-   **Other failures only.** If neither channel works or no edit fixes the failure,
+   **Other failures only.** If you can do neither or no edit fixes the failure,
    publish nothing and tell the user it was not saved and why. Keep the confirmed document in
    your reply, and say the draft stays a draft that `/engmem.save.quick` can finish once
    engmem can write. Only if the user then explicitly asks, write `sessions/<id>.md`
