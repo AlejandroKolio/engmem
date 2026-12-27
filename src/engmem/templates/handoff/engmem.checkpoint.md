@@ -19,6 +19,8 @@ specifies another. For a new task without an ID, omit it and let engmem generate
 Write a concise UTF-8 Markdown note under 32 KiB. Use the headings below with plain text
 under each. Use the conversation and observed results. Mark unknowns explicitly.
 Omit secrets, credentials, raw logs, transcripts and file contents.
+On `sensitive input` (including `check unavailable`), stop that write.
+Never echo or retry the rejected input. Never save it by hand.
 
 ## Task
 State the request, constraints and acceptance criteria.

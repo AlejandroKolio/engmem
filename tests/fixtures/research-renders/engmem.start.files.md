@@ -7,10 +7,14 @@ argument-hint: <task description>
 
 Task description: "$ARGUMENTS"
 
-Follow these steps in order. **Never make the user wait on the ritual**: they asked for
-something, and steps 0–5 exist to serve that request, not to gate it. If any step cannot
-be completed, record what happened and keep going — never withhold the answer or the plan
-because a step did not work out.
+Follow these steps in order. Never delay the user's request. Remember that
+steps 0–5 exist to serve that request. If any step fails, record what happened
+and continue to the answer or plan.
+
+Keep credentials out of prompts and queries.
+On `sensitive input` (including `check unavailable`), stop that write.
+Never echo or retry the rejected input. Never save it by hand.
+On `logging skipped`, omit the input from reports and notes.
 
 ## Scope
 
@@ -26,8 +30,7 @@ Find this session's mode before anything else.
 With a shell, run `engmem mode show`: its first line is `mode: daily` or `mode: research`.
 Otherwise read the one word in `$XDG_CONFIG_HOME/engmem/mode` (default `~/.config/engmem/mode`;
 `%APPDATA%\engmem\mode` on Windows); when that file does not exist, the mode is `daily`.
-If the mode cannot be read (an `error:` line), tell the user and continue as `daily`: a daily
-session is never counted in the experiment, so it cannot corrupt it.
+On a mode `error:`, tell the user and continue as `daily` to protect the experiment.
 
 - **daily** — skip step 1: no Pre-reg, no baseline sub-agent. The draft records `mode: daily`
   and has no `## Pre-reg` section.
@@ -174,7 +177,7 @@ the found documents first. Then take their `related` documents at depth 1, in th
 found documents list them; do not follow related-of-related. "Load" means read enough of each
 document to actually use it — at minimum its Cold-start primer and Decision Log.
 
-Read them through engmem, so the read is counted toward this session's cost: run
+Read through engmem to let it record the session's cost. Run
 `engmem read <id> --role <role> --session <the draft id from step 2>` (for example
 `--role primer`, then `--role decisions`; leave `--role` out for the whole document), or call
 the `engmem_read` MCP tool with `id`, `role` and `session_id`. If step 2 could not create the
@@ -189,8 +192,9 @@ document edited between the search and the read has a different version.
 **Read sections, not whole files.** A whole file is the biggest way engmem can cost more
 context than it saves.
 
-engmem measures the bytes each search and read delivers; do not count them. Note two numbers
-for `/engmem.save` yourself:
+For logged calls, engmem measures the bytes each search and read delivers; do not count them.
+Calls with `logging skipped` contribute nothing to the cost summary.
+Note two numbers for `/engmem.save` yourself:
 
 - `answer_steps: <n>` — how many tool calls you needed **after** the search to reach the
   answer.

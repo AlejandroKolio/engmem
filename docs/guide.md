@@ -6,6 +6,7 @@ in [privacy.md](privacy.md); the rules behind each behaviour are in
 [design/contracts/](design/contracts/).
 
 - [The loop, and why it is measured](#the-loop-and-why-it-is-measured)
+- [Sensitive input](#sensitive-input)
 - [Install and connect an agent](#install-and-connect-an-agent)
 - [Uninstall](#uninstall)
 - [The store](#the-store)
@@ -26,11 +27,10 @@ contaminated by what the store already told you. It never asks you for it and ne
 on it. This step runs in research mode only; in daily mode, the default, it is skipped
 (see "Daily or research mode" below).
 
-**2. Search, on the record.** `engmem search` is a bounded channel, not a better grep: its
-output is capped at 4 KB and every call writes a row to `telemetry.jsonl` — the query, what
-surfaced, hit or miss, bytes of context spent. An agent grepping around freely may well
-find the same document; what it cannot do is leave a measurable trace, or promise the
-context it pulls in has any ceiling at all.
+**2. Search, on the record.** `engmem search` limits ranked results to 4 KB.
+Unless [logging is skipped](#sensitive-input), a lexical search writes a row to
+`telemetry.jsonl` with the query, results, hit or miss and bytes of context spent.
+This lets you audit what the agent found and how much context it used.
 
 **3. Work.**
 
@@ -55,6 +55,24 @@ Whether it genuinely changed a decision is a human column, filled in by hand.
   repositories and outlives the session that wrote it.
 - **Not a search engine competing with grep.** The engine is the sensor: bounded output so
   the cost is known, logged calls so the retrieval can be audited afterwards.
+
+## Sensitive input
+
+Remove credentials before asking an agent to prepare a note or running a command.
+Shell history and agent previews can already contain the input by the time engmem
+checks it. For examples, use `API_KEY=<placeholder>` or `password=${DB_PASSWORD}`.
+
+If a save reports `sensitive input`, use the field and line number to find the
+problem. Remove the credential or replace the example value with `<placeholder>`.
+Submit only the corrected text. For an ID or version, supply the actual safe
+identifier. If the check is unavailable, wait until it works. Keep rejected text
+out of replies and files. A failed completion leaves the original draft in place.
+
+On a search or read, `logging skipped` means the request still runs locally
+and contributes no telemetry or cost row. This also applies to read-only MCP
+searches. A result from that search alone cannot establish eligibility for
+feedback. Normal scope, version retention and caching still apply. Review
+[what the check covers and what can remain on disk](privacy.md#sensitive-input).
 
 ## Install and connect an agent
 
@@ -122,7 +140,7 @@ bridge: OpenAI checks who may reach it, and engmem does not verify that, so inst
 ChatGPT connects it without authentication, so it is not protected. Running the server behind
 it as `engmem mcp --read-only` keeps a leaked URL from changing a document, but it is not
 privacy: whoever holds the URL reads the store's documents, titles and search snippets, and
-adds search rows to its log. [remote-access.md](remote-access.md) has both bridges
+can add search rows to its log. [remote-access.md](remote-access.md) has both bridges
 and the steps to check the tunnel's access control yourself.
 
 The full MCP server offers nine tools. Search with `engmem_search` or
@@ -132,7 +150,7 @@ Use `engmem_record_feedback` and `engmem_record_baseline` for measurements and
 `engmem_runtime_info` to check a running server. The server also serves three
 prompts, one per template. With `--read-only` it offers the two search tools only.
 Those searches keep no version copy, print no `cite as` line and record no cost row.
-Each still writes its telemetry row.
+Each normally writes a telemetry row unless [logging is skipped](#sensitive-input).
 
 `install` is idempotent — re-running it brings unedited templates up to date and never duplicates
 the trigger rule or touches existing store content. A template or skill you edited is never
@@ -734,7 +752,7 @@ The trigger, start prompt and MCP tools share a limit of two searches per lookup
 and five distinct documents to read, including related documents.
 
 A useful result, an error, an exact request or manual copy and paste ends this
-lookup. Running one CLI command yourself still makes one search. Each call
+lookup. Running one CLI command yourself still makes one search. Each logged call
 records its own query in local telemetry. Engmem calls no translation service.
 After upgrading, rerun `engmem install` with the original options and start a
 new agent session to refresh the instructions. Restart MCP clients that cache
@@ -1150,8 +1168,9 @@ are your assessments, not a causal measurement, and the Gate 1 count does not re
 report prints the same summary at the end.
 
 `engmem cost summary --session <session-id>` shows what one session's work with memory cost,
-as far as engmem saw it. It counts the bytes of every response engmem delivered: each search
-and each document read through `engmem read <doc-id> [--role decisions] --session <session-id>`
+as far as engmem saw it. Only logged deliveries count. A [logging warning](#sensitive-input)
+can explain a missing response. The report counts bytes for searches and for
+documents read through `engmem read <doc-id> [--role decisions] --session <session-id>`
 (MCP: `engmem_read`), apart and in total. Reading the same text twice counts twice. A document
 opened as a file is not observed, and the report says so. Tokens are only estimated from bytes
 (`ceil(bytes / 3.5)`) and labelled as an estimate. The baseline call's tokens or duration appear

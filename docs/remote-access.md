@@ -99,7 +99,9 @@ If zebracanary appears in a client that was not authorized, the bridge let it re
 5. In ChatGPT, create the app with Connection: Tunnel, as `install` printed, and make it
    available to A and B.
 
-Every search engmem serves adds one line to `~/engmem-remote-check/telemetry.jsonl`. Count the
+A successful test search with clean input normally adds one line to
+`~/engmem-remote-check/telemetry.jsonl`. Check for a [logging warning](guide.md#sensitive-input)
+before drawing conclusions from a missing row. Count the
 lines (`wc -l`) before and after each step: a request that never reached engmem adds none. Keep
 `tunnel-client run` going for every step below.
 

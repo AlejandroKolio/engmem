@@ -14,6 +14,20 @@ through ngrok or similar: a listening socket in a tool whose contract is "no ser
 network calls" (`tests/test_no_network.py`), with the write tools open to whoever holds the
 URL. The tunnel keeps both outside engmem.
 
+## Sensitive input
+
+Protocol validation still applies. On valid calls, the CLI and server share
+the [same field checks](../../privacy.md#sensitive-input). A finding or unavailable
+check returns `isError` on a draft, supersession, feedback or baseline write.
+The refusal omits the value and takes precedence over stale-version replay.
+A clean stale call can still return current document text. Supersession checks
+the two supplied IDs and expected version, leaving stored content unscanned.
+
+Both search tools in either server mode and `engmem_read` on the full server
+follow the [retrieval exceptions](output.md#sensitive-input). A warning in the
+tool text replaces logging for that call. The warning alone never sets `isError`.
+A later clean request logs normally in the same server.
+
 ## `--read-only`: a server someone else can reach
 
 A ChatGPT plan without Secure MCP Tunnel can only reach the server through a public bridge
@@ -25,12 +39,11 @@ message so a caller can tell the cause. It is a dispatch-table swap (`_READ_ONLY
 two handlers both allow `_SEARCH_TOOL_NAMES` rather than deny the write tools, so a tool added
 later is unreachable here until it is named there.
 
-What it does not stop: a search still appends a row to `telemetry.jsonl`, because the row is the
-measurement engmem exists for, so a URL holder can grow that file; and the documents themselves
-are readable. A read-only search writes nothing else (owner decision D2, 2026-10-09): it keeps no
+A URL holder can still read document excerpts and grow `telemetry.jsonl` with
+searches that pass the input check. A read-only search keeps no
 copy under `versions/` and prints no `cite as` line, because a client behind a bridge cannot save
 a Reuse Log. For the same reason it records no delivery in `cost.jsonl`, and offers neither
-`engmem_read` nor `engmem_record_baseline`, so its searches show up in `engmem cost summary` as
+`engmem_read` nor `engmem_record_baseline`, so its logged searches show up in `engmem cost summary` as
 telemetry rows with no delivery record (US-16; `contracts/output.md`, "Observed cost"). Offering
 `engmem_read` there would hand a URL holder every published document whole, not the excerpts a
 search shows. `_handle_read_only_tools_call` passes `read_only=True`, which reaches
@@ -316,7 +329,7 @@ Use the [strict selection](scoring.md#strict-repository-search) for word and
 exact searches, including role projection. Keep redirects out of role results.
 Both server modes record `scope.strict_repo` as `true` only when enabled.
 The full server follows the CLI's [citation rules](output.md#one-composed-result-for-both-channels).
-Read-only searches record only telemetry and omit draft suggestions, citations,
+Read-only searches can record only telemetry and omit draft suggestions, citations,
 retained versions and cost rows. The scope leaves direct reads and file access
 unchanged.
 
@@ -584,7 +597,7 @@ It writes no document. It appends one line to `<store>/feedback.jsonl` through
 `feedback.record`, the function the CLI calls, with `channel: "mcp"`, so both channels write
 the same line except for `channel`. The path is fixed by the store and never taken from the
 caller, so the `sessions/` containment rules above have nothing to contain. The file is
-appended like `telemetry.jsonl`, which every search already writes. A refusal (an assessment
+appended like `telemetry.jsonl`. A refusal (an assessment
 outside the three, a session with no document, a document no search of that session showed,
 unreadable telemetry, text over `feedback.TEXT_MAX`) is `isError` and writes nothing. The
 description asks for the user's assessment only, never the agent's: the line is marked
@@ -689,7 +702,7 @@ differs (surrounding whitespace ignored). The refusal says nothing was written, 
 current version, tells the client to re-read, and carries the current draft's text — that
 is how a client with no file access gets the newer version. No read tool was added for it:
 the refusal is the one place the text is needed, and a read tool would be new surface for
-`--read-only` to decide about. The status check runs first, so a document that is already
+`--read-only` to decide about. After the input check, status precedes version. A document that is already
 `active` or `superseded` is refused as not a draft whatever version is named.
 
 **The version is required (US-25).** Until US-25 `expected_version` was optional, so that a

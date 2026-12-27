@@ -4,7 +4,10 @@ description: Save a decision, reason, rejected alternative, source and context
 
 # /engmem.save.quick — save the useful core
 
-Close `/engmem` with one record.
+Close `/engmem` with one record. Omit credentials before preview.
+On `sensitive input` (including `check unavailable`), stop that write.
+Never echo or retry the rejected input. Never save it by hand.
+Use `<placeholder>` and reconfirm any corrected document.
 
 ## The five components
 
@@ -137,19 +140,19 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    the command. Never write `sessions/<id>.md` yourself, and never under a second name.
 
    Publish only the document the user confirmed. If the call refuses, whatever the reason, and
-   what fixes it changes the document — a Reuse Log row, the mode, a field — show the changed
-   document to the user again and publish only after a new confirmation: it is a different
-   document from the one confirmed. A refusal because the draft changed since you read it
+   a safe correction changes the document, show the changed document to the user again and
+   publish only after a new confirmation because it is a different document from the one confirmed.
+   A refusal because the draft changed since you read it
    carries the current draft and its version. Apply changes under the evidence rule, show the
    document again and call with that version. If the published result warns that the Reuse Log says
    none while this session read documents, tell the user, and do not edit the published file.
 
-   If you can do neither, or the call fails for a reason no change to the document fixes,
+   **Other failures only.** If neither channel works or no edit fixes the failure,
    publish nothing and tell the user it was not saved and why. Keep the confirmed document in
    your reply, and say the draft stays a draft that `/engmem.save.quick` can finish once
-   engmem can write. Write the file by hand only if the user then explicitly asks: as
-   `sessions/<id>.md` in the store `engmem store show` names (without a shell, the order
-   `/engmem.save` gives), and tell them it was saved outside engmem's checks.
+   engmem can write. Only if the user then explicitly asks, write `sessions/<id>.md`
+   by hand in the store `engmem store show` names. Without a shell or if resolution
+   fails, never write by hand. Tell them it was saved outside engmem's checks.
 
 ## Example
 

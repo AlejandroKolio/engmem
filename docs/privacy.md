@@ -18,6 +18,44 @@ That store commonly holds notes about proprietary code — it lives outside this
 and should stay that way. There is no encryption at rest; protect it the way you protect
 the source it describes.
 
+## Sensitive input
+
+Keep credentials out of notes and commands. Before a managed write, engmem
+checks new text locally for common PEM private key headers, GitHub and Slack
+tokens, AWS access key IDs, Bearer credentials, passwords in URLs and literal
+password, secret, token or API key assignments. This includes examples in code
+blocks. The check can reject a realistic fake and miss unfamiliar formats,
+encoded or split values. It does not classify personal data.
+
+| Operation | New input checked |
+| --- | --- |
+| Draft creation and completion | Full document, ID and supplied version |
+| Supersession | Both IDs and expected version |
+| Checkpoint, including automatic capture | Supplied task ID and normalized note |
+| Feedback | Session and document IDs, assessment, decision and source |
+| Baseline | Session and call IDs |
+| Search | Full query, session ID and requested repository names |
+| Read | Requested document reference and session ID |
+
+A match or an unavailable check blocks these writes before staging or appending.
+See [how to correct a refusal](guide.md#sensitive-input). Search and read still
+run locally with the requested scope. The warning `logging skipped` means this
+request adds no telemetry or cost row, even on a search-only MCP bridge. The
+next clean request follows the usual logging rules. A normal search log can
+include your query, repository names and session ID in plain text.
+
+Existing records stay as they are. Search results, reads, checkpoint resumes,
+exports, backfills and supersession can still expose or copy old credentials.
+A clean request with a stale version can return the entire current document.
+Version retention and cache updates still apply. The lexical cache can contain
+plain text from notes. Deleting a note alone may leave copies behind.
+
+The check cannot protect shell history, command arguments, client transcripts
+or agent previews. Git metadata in checkpoints, configuration, setup paths,
+transport metadata, manual edits and other imports are outside its scope.
+
+## Other local data and access
+
 **Runtime checks.** The full MCP server returns a caller-supplied nonce, version,
 package build and store key. The key is a stable hash of the resolved path, so
 clients can correlate repeated use of that path. Treat it as private. Use a
@@ -118,10 +156,11 @@ the absolute paths of Codex profiles that use the files. It contains no task
 or store data. Any client with access to that directory may discover the skills.
 
 **Two more logs beside `telemetry.jsonl`.** `feedback.jsonl` holds your assessments, and
-`cost.jsonl` one line per search or `engmem read` response (its byte count, never its text) and
+`cost.jsonl` one line per logged search or `engmem read` response (its byte count, never its text) and
 per baseline figure your client reported. A read, like a search, keeps a copy of the version it
 showed under `versions/` and prints the `cite as` reference for it. A `--read-only` MCP server
-writes no version copy and neither log; its searches still write telemetry rows.
+keeps no version copy and writes neither log. Its searches normally write telemetry
+unless the [sensitive input check](#sensitive-input) skips logging.
 
 One thing to know: `engmem search` prints matched document text to stdout. In a shared
 terminal or a logged CI job, that text goes wherever the output goes.
@@ -141,7 +180,8 @@ shortened to 240 characters. Entries with full paths can include fingerprints of
 file or index version to identify repeated edits. Leave credentials and sensitive content out of the note.
 Closing a task adds a private `.done` marker beside that version with only its filename.
 The Markdown history stays on disk. Completion does not publish any of it to search.
-There is no transcript capture, automatic expiration or secret detection. Keep this
+The [check](#sensitive-input) applies only to new notes and task IDs. There is
+no transcript capture or automatic expiration. Keep this
 directory private along with the rest of the store. A client reading a note may send
 its contents to the model provider. MCP tools do not expose checkpoints.
 

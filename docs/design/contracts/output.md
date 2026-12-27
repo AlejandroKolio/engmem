@@ -5,6 +5,27 @@ here, and every value it renders — a path, an id, a heading, a body snippet, a
 value — comes out of a markdown file engmem did not write and validated only as far as its
 spine. The renderer is the last place that can be true about it.
 
+## Sensitive input
+
+Check the full query or read reference, session ID and each requested repository
+name before clipping for output or logging. Check names before case-insensitive
+deduplication. On detection or checker failure, preserve local retrieval, scope,
+scores and stored text. The following exceptions apply throughout this contract.
+
+- Append a value-free warning ending in `logging skipped.` Omit both the telemetry
+  and cost rows and any unattributed reminder for this request, including on the
+  read-only bridge. A failed read uses a generic error without the reference.
+- Omit query-derived `matched:` lines and weak-match explanations even if only
+  the session or scope triggered the warning. Keep the `[weak candidate]` tag.
+- Replace the entire requested name list in `scope:` with `[hidden]` only when
+  at least one requested name triggered a finding or could not be checked.
+  Keep the strict marker and document count. Document metadata may independently
+  contain the same names. CLI semantic search follows the same scope and warning
+  rules and always skips delivery logging.
+
+Normal caching and version retention still apply. The [privacy guide](../../privacy.md#sensitive-input)
+lists other copies outside the check.
+
 ## Nothing untrusted may forge a line
 
 The output has structure a reader acts on: `### <id> (score: N)` opens a hit block, `path:`
@@ -113,7 +134,7 @@ still prints neither, so its output and its telemetry history stay comparable.
 The names are typed by the caller, and a miss is never trimmed, so the list is bounded twice:
 each name to `SCOPE_NAME_DISPLAY_MAX` characters (US-09), and the names listed stop before the
 joined list passes `SCOPE_NAMES_DISPLAY_MAX` characters, the rest counted as `and <k> more`
-(`_scope_names`). The first name is always shown, so the line never lists nothing. With both
+(`_scope_names`). For a checked, clean list the first name is always shown, so the line never lists nothing. With both
 caps the lead stays a few hundred characters whatever the caller passes, well inside the
 budget left after `SCOREBOARD_RESERVE`. The telemetry row keeps more, but not without bound:
 up to `SCOPE_NAMES_RECORD_MAX` names, each to `SCOPE_NAME_RECORD_MAX` characters, and the query
@@ -244,6 +265,7 @@ the full list in `LoadResult.warnings` in every mode.
 
 ## One composed result for both channels
 
+For searches that pass the [input check](#sensitive-input),
 `search_report.compose` builds the whole stdout of a search once: the unlistable-`sessions/` line,
 stray-scan warnings, the ranked result, the stray note, the `cite as` line and any
 `version ... not retained` notes (US-13, `contracts/gate1.md`, "Versioned citations"), the
@@ -263,7 +285,7 @@ Selection precedes the final byte trim, so a citation can survive a cut block.
 Cite each retained version once. Its ID and version refer to the original document
 bytes even when strict search shows only some repository links. A strict search
 never retains an excluded target or removes copies from earlier calls.
-Read-only MCP writes only telemetry and omits the `cite as` line.
+Read-only MCP omits the `cite as` line. Only telemetry is eligible for logging.
 
 Both channels use the same selection for result text and recording. Only eligible
 IDs enter strict telemetry `hits` and `surfaced`. A related path alone adds no

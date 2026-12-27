@@ -585,7 +585,8 @@ it.** `## Search Trace` records `shell` / `paste` / `miss` (`ENGMEM-SPEC.md` §4
 `templates/engmem.start.md`, "5. Record the Search Trace"); `shell`/`paste` mean a search happened,
 `miss` means it never did. A document whose trace is in `TRACE_RAN` with zero telemetry rows
 carrying its id as `session_id` (within the window) is one whose retrieval provenance cannot be
-reconstructed: the search never ran, or ran without `--session`. `TRACE_RAN` excludes `miss`,
+reconstructed. The search may never have run, run without `--session`, or run with
+[logging skipped](output.md#sensitive-input). `TRACE_RAN` excludes `miss`,
 which has nothing to reconstruct.
 
 Recorded reversal, the population. An earlier draft narrowed this figure to `ritual_docs` on the

@@ -312,10 +312,15 @@ start draft records the working repository in `repos` next to `id` and `mode`. I
 the full save does, the checkout's top-level directory name, since `engmem search --repo` filters
 on that spelling and the agent has seen no document yet to copy one from.
 
-When neither channel is there, or a write fails for a reason the document cannot fix, there is
-no silent fallback:
-- start creates no draft and says so;
-- save tells the user the document was not saved and why, and keeps the text in the reply.
+A `sensitive input` refusal, including an unavailable check, overrides all fallback
+instructions. Start, both saves and checkpoint stop that write and never echo,
+resubmit or manually persist the rejected input. Remove credentials before preview.
+Use a placeholder for an example and obtain fresh confirmation for a corrected
+quick save. A retrieval warning also keeps the flagged input out of later notes.
+
+For other failures, when neither channel works or no edit can fix the problem,
+start creates no draft and says so. Save tells the user the document was not saved
+and why, and keeps the text in the reply.
 
 Only an explicit request from the user makes the agent write the file by hand, and the agent
 then says it was saved outside engmem's checks. The full save spells out how the store path
@@ -581,7 +586,7 @@ can derive, and writes what only the agent knows only while the agent still has 
 
 Derived, with a shell, from `engmem cost summary --session <id>` at save:
 
-- **`context_bytes`** is the bytes on its `total:` line: what this session's searches and reads
+- **`context_bytes`** is the bytes on its `total:` line: what this session's logged searches and reads
   through engmem delivered. A file opened directly is not in it, and the report says so.
 - **`baseline_tokens`** is the sum of the tokens on the lines under its `baseline call` line,
   as the client reported them to `engmem cost record-baseline`. Each line is one call the
@@ -593,10 +598,10 @@ Derived, with a shell, from `engmem cost summary --session <id>` at save:
   front-matter field is a copy for a reader of the document. `/engmem` names only that one way
   to record it.
 - **The Search Trace** is `shell` when its `search responses` count is above 0, or `paste`
-  when the user pasted the output. A search, hit or miss, writes one delivery attributed to the
+  when the user pasted the output. A logged search, hit or miss, can leave one delivery attributed to the
   session (`search_report.compose`), so a count above 0 proves a search ran. A count of 0 proves
   nothing: a search leaves no attributed delivery when it ran without `--session` because no
-  draft existed, when `record_delivery` failed (the output says `note: cost not recorded`), or
+  draft existed, on `logging skipped`, when `record_delivery` failed (the output says `note: cost not recorded`), or
   on a `--read-only` MCP server, which records no cost (`mcp_server.py`). At 0 the agent writes
   the value it still knows, else the absence marker below; it never infers `miss` from the
   count. A remembered `shell` with no telemetry row then still reaches `gate1_audit`'s
@@ -683,6 +688,8 @@ Reasons the templates no longer spell out:
   cannot see, or a ranking gap, where it matched and lost to the documents shown. Embeddings
   are parked (`ENGMEM-SPEC.md` §9), and a bare count cannot say which gap these entries show.
   An invented entry corrupts that evidence as much as a missing one.
+  Omit the entire entry if `logging skipped` appeared, even on checker failure.
+  Recording the exact query here would otherwise bypass the logging decision.
 - **The cost fields answer two questions.** *Did memory help?* is the Pre-reg against the
   final plan: secondary, and read only from `pre-reg source: sub-agent` sessions (above). *Did
   memory pay for itself in context?* is `context_bytes` against `answer_steps`. A few kilobytes
