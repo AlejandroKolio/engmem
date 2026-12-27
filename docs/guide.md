@@ -424,19 +424,51 @@ visible to apps launched outside the terminal too.
 The daily loop runs through three agent slash commands, installed by `engmem install`:
 
 - `/engmem <task>` — start a task: searches the store for relevant prior work and reports what
-  it found before proposing any plan. In daily mode it writes nothing. In research mode it first
+  it found before proposing any plan. In daily mode it creates no draft. In research mode it first
   records a naive baseline (pre-reg) **before** searching and creates a draft session document.
-- `/engmem.save` — finish a task: drafts the full document metadata from the diff and
-  conversation for one-round approval, fills in decisions, rejected alternatives and lessons
-  learned, and lists the prior documents it used in `related`; in research mode, a Reuse Log of
-  which prior documents actually influenced the work.
-- `/engmem.save.quick` — save the useful core of a decision: one preview with the decision, its
-  reason, the rejected alternative, the source and a short context for the next task. Anything
-  the session did not contain is marked as absent, never invented. A single `ok` publishes one
-  valid, searchable document; declining publishes nothing (in research mode the draft stays,
-  out of search results; a search still names a draft with a Decision Log that matches it). No
-  YAML check, no supersede question, no quote review with the user (in research mode the MCP
-  path still refuses a Reuse Log row without a quote).
+- `/engmem.save` — review the YAML in one round. The agent fills in decisions, rejected
+  alternatives, lessons and links to prior work. Research mode adds a Reuse Log. Confirm any
+  replacement separately. Then the agent asks whether to publish the final document, showing
+  you the complete text. Only an explicit yes authorizes that version. Any change, even to
+  the ID during a retry, requires a new preview and a fresh yes.
+- `/engmem.save.quick` — review the decision, reason, rejected alternative, source and short
+  context. The agent marks missing facts as absent. Approve with `ok` or give explicit edits
+  to publish with those edits in one round. The agent skips the YAML and replacement questions.
+  If a failed write requires changing the ID or text, review and approve the correction.
+  The research Reuse Log still requires quotes for cited documents.
+
+In either workflow a refusal or unclear answer stops publication. Declining the initial
+preview leaves no daily draft. The research draft stays in place. A matching draft can
+still appear in a search reminder. If completion fails after creation, the draft remains
+available to finish later.
+
+### Who can write
+
+The agent follows the save instructions to obtain consent. Anyone with suitable file
+permissions can use the CLI directly. A writable MCP server uses its own process permissions.
+Both paths can publish without checking consent.
+
+The CLI flag `--expected-version` and MCP argument `expected_version` identify the current
+draft. A missing, blank or stale version blocks completion. Two clients can start from the
+same draft and propose different decisions. The version cannot prove approval of either
+proposal.
+
+| Operation and channel | Who acts | What engmem checks | Effect on success |
+| --- | --- | --- | --- |
+| `capture show` or `set` · CLI only | You choose a mode. The agent checks the store at milestones. | Store key and mode | Reports the setting or saves a per-store preference |
+| `capture event` · CLI only | In `manual` the agent waits. In `suggest` it can offer a save once. | Event and any supplied store key | May print a suggestion. Writes no document. |
+| `auto-checkpoint` event · CLI only | The agent sends a note on stdin or closes the task. | Git worktree, store and current revision for updates. Closing requires the original store key and revision. | Adds a checkpoint revision or marks it done. Cannot reopen a task. |
+| `checkpoint` or `checkpoint TASK_ID --complete REVISION` · CLI only | You or an agent save or close a handoff. | Git worktree and note on save. Only closure requires a current revision. | A new revision can reopen a task. Closing adds a completion marker. |
+| `draft create` or `engmem_create_draft` | Agent after daily approval or at research start. Direct callers can act independently. | New ID, draft status, format and mode | Creates `sessions/<id>.md` and returns its version |
+| `draft complete` or `engmem_complete_draft` | Agent after approval, or a direct caller | Current draft version, ID, status, mode and applicable Reuse Log rules | Replaces the draft with the active document |
+
+Use the original store key for automatic events. A save also accepts an explicit
+`--store` path alone. Closing requires the key even with that path.
+Capture and checkpoints never publish decisions.
+
+An MCP server with `--read-only` offers only the two search tools and rejects direct calls
+to the writers. Searches can still record [search telemetry](#sensitive-input).
+Other processes retain their CLI and filesystem access.
 
 ### Replace a decision
 
@@ -612,9 +644,9 @@ taking any further action. Never retry automatically with a newer revision.
 At completion the agent can offer to save a reusable decision once. Skip routine
 work and previously declined offers. The agent tracks prior offers.
 
-Capture never publishes a session document. Review the decision and explicitly
-choose a save command to publish it. Switching to manual leaves earlier checkpoints
-on disk. Keep secrets, logs, file contents and transcripts out of the note.
+Capture never publishes a session document. Use a [save command](#the-agent-commands)
+to review and publish a decision. Switching to manual leaves earlier checkpoints on disk.
+Keep secrets, logs, file contents and transcripts out of the note.
 See [privacy and limits](privacy.md#local-checkpoints).
 
 ## Continue unfinished work
@@ -1042,10 +1074,9 @@ existing file and never inside the store. Drafts are not exported.
 Nothing in the store changes, and nothing is sent anywhere: the file stays where you put it. The
 rules: [design/contracts/export.md](design/contracts/export.md).
 
-The templates start and finish a session document through engmem, never by writing the file
-themselves: over MCP with the `engmem_create_draft` and `engmem_complete_draft` tools, and
-otherwise by piping the document to `engmem draft create` and `engmem draft complete`. The
-delimiter is quoted, so nothing in the document is expanded or run:
+The [save workflows](#who-can-write) use the MCP tools `engmem_create_draft` and
+`engmem_complete_draft` or pipe the text to the CLI. Quote the delimiter to prevent the
+shell from expanding or running anything in the document.
 
 ```bash
 engmem draft create <id> <<'EOF'                     # never overwrites; prints the version

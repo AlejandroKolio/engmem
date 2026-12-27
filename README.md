@@ -165,7 +165,10 @@ with any text editor. engmem runs locally without a database or background servi
 public repositories and protect it like the source code it describes.
 
 Saving is manual by default. Optional [capture modes](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#capture-at-milestones)
-can suggest a save or checkpoint work in progress. Publishing a decision still requires approval.
+can suggest a save or checkpoint unfinished work. Neither publishes a decision.
+In a full save the agent asks whether to publish the final document. A quick save also accepts
+your edits as approval. [Direct CLI and writable MCP calls](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#who-can-write)
+can publish without checking consent.
 [Workspaces](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#workspaces) route projects to separate stores.
 They cannot restrict what an agent with shell access can read. There is no built-in sync.
 
