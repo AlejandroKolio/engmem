@@ -66,13 +66,17 @@ def test_quick_save_still_accepts_user_edits_in_one_round(mode, mcp):
     "README.md", "docs/guide.md", "ENGMEM-SPEC.md", "docs/design/contracts/prompt-templates.md",
 ])
 def test_docs_distinguish_agent_consent_from_direct_writes(path):
-    text = " ".join((REPO_ROOT / path).read_text(encoding="utf-8").split())
-    assert "Publishing a decision still requires approval." not in text
-    assert "agent asks" in text and "publish the final document" in text
-    assert "CLI" in text and "writable MCP" in text and "without checking consent" in text
+    text = (REPO_ROOT / path).read_text(encoding="utf-8")
+    paragraphs = [" ".join(block.split()) for block in text.split("\n\n")]
+    assert "Publishing a decision still requires approval." not in " ".join(paragraphs)
+    groups = [
+        ("agent asks", "publish the final document"),
+        ("CLI", "writable MCP", "without checking consent"),
+    ]
     if path != "README.md":
-        assert "`expected_version`" in text and "current draft" in text
-        assert "cannot prove approval" in text
+        groups.append(("`expected_version`", "current draft", "cannot prove approval"))
+    for terms in groups:
+        assert any(all(term in paragraph for term in terms) for paragraph in paragraphs), terms
 
 
 def test_guide_distinguishes_checkpoint_writes_from_publication_and_search_logging():
