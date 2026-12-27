@@ -29,6 +29,10 @@
           },
           "all_repos": {
             "type": "boolean"
+          },
+          "strict_repo": {
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -89,6 +93,10 @@
           },
           "all_repos": {
             "type": "boolean"
+          },
+          "strict_repo": {
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [

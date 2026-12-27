@@ -80,7 +80,7 @@ It does not constrain the location of the match.
   `qt.restricted` by `_spine_score` and `_bm25_entry_score` alike; it is never re-derived.
 - `_NEVER_PRIMARY` (`draft`, `superseded`; data-model.md "State transitions") never appears as
   a primary result. A draft is outside the ranking corpus altogether (below); a superseded
-  document becomes a `SupersededNote`, with its successor when the store holds it and, past a
+  document becomes a `SupersededNote`, with its successor when visible to this search and, past a
   successor that is itself superseded, the rest of the chain (`onward`, `loops`;
   `contracts/output.md`, "A redirect follows the chain").
 
@@ -181,8 +181,9 @@ hit and contributes nothing to any score, so excluding it from statistics loses 
 `superseded` stays in the corpus. It is not hidden: a match emits its redirect, so it is ranked
 like any other result, and its terms are terms a published document once used.
 
-The successor lookup still sees the whole store (`_search_core`'s `store_docs`): a superseded
-document's `superseded_by` may name a draft, which `output.md` names but does not render.
+The successor lookup includes drafts in `_search_core`'s `store_docs` for status checks.
+Ordinary search looks across the store. Strict search checks only eligible drafts.
+A redirect ending in a visible draft names it and omits its body.
 Once published (`draft -> active`) a document joins the corpus on the next search and is ranked
 exactly as one that was born active.
 
@@ -197,8 +198,8 @@ plus the candidate drafts, so a draft's score means what a published document's 
 the ids of the drafts it finds are kept, and the line is
 `unsaved drafts also match (not reviewed at save, not ranked, not citable): <ids> -- read one
 with ...`, the same text on CLI and MCP (AC-09.4), at most five ids and then `+N more`. A
-read-only MCP server prints no such line (`contracts/mcp-server.md`, "read-only"). The published pass never sees a draft, so
-everything above holds; the line sits outside the rendered result, like the stray-file note, so
+read-only MCP server prints no such line (`contracts/mcp-server.md`, "read-only").
+For writable searches, the line sits outside the rendered result, like the stray-file note, so
 `context_bytes` and the telemetry row do not count it, and the delivery's bytes do.
 
 A candidate is a draft that:
@@ -208,9 +209,9 @@ A candidate is a draft that:
   on every search would be noise;
 - is not the searching session's own draft (`--session` / `session_id`), which would otherwise
   match its own query every time;
-- is in the search's scope or links no repository yet. A draft is written before its repository
-  link is settled (`contracts/install.md`), so a scoped search that dropped every unlinked
-  draft would never name one.
+- matches the scope. Ordinary searches also admit drafts with no readable link yet,
+  since a draft can precede its repository assignment (`contracts/install.md`).
+  Strict searches require a readable link to a selected repository.
 
 The pass reuses the section entries the ranked search already loaded (`SearchOutcome.entries`,
 passed as `published`) and loads only the candidates', so each document's entry is loaded once
@@ -253,9 +254,8 @@ applies an access or tenant filter at query time over one shared index usually k
 frequencies from the whole index: there the filter is a view of one shared corpus, and a score
 does not change with how much of it one reader may see. A repository scope stands for a store
 that holds only those records (the first paragraph of this section), and with
-`DF_CEILING_RATIO` the difference can decide whether a record is found at all, not only how it
-ranks: the `flag` case above. A scope does not limit what a reader may see ("A search filter is
-not an access control", below); if it ever does, this choice is the one to revisit.
+`DF_CEILING_RATIO` the difference can decide whether a record is found at all, as
+the `flag` case above shows.
 
 The link is the `repos` front-matter field and nothing else (`in_scope`). The repo name also
 sits in `tags` by convention (data-model.md), and a title often names it; neither counts, or a
@@ -269,14 +269,26 @@ remote URL, a `.git` suffix or a path is a different name, and the hit's `repos:
 `repos` is read once, by `spine.parse_document` (`Doc.repos`). A record whose `repos` is
 absent, empty or only blank names has no link; one whose value is neither a list nor a string
 (`repos: {a: b}`) has `Doc.repos = None` — its links are unknown — and loads with a warning,
-never dropped. Both are left out of every repository scope and found under `unscoped`.
+never dropped. Both qualify for `unscoped` and `all_repos`. Neither qualifies for a
+named repository.
 
-The successor of a superseded hit and a hit's `related` documents are still looked up in the
-whole store: they are pointers named by a record inside the scope, and the successor's own
-`repos:` line shows when it lives elsewhere.
+### Strict repository search
 
-A search filter is not an access control: the tools, the store and every other repository's
-records stay readable, and `--repo` narrows only what one search ranks.
+Ordinary `--repo` searches resolve successors and `related` links across the whole
+store. With `--strict-repo` (MCP `strict_repo: true`), require a named scope.
+`Scope(repos=("svc-alpha",), strict_repo=True)` ranks the same published records
+with the same scores as `Scope(repos=("svc-alpha",))`. For link lookup,
+`link_documents` applies `in_scope` to all loaded records, including drafts.
+`SearchOutcome.strict_scope` carries that choice into rendering and recording.
+The selection leaves documents and cached parses intact.
+
+For a chain from `svc-alpha` through `svc-beta` back to `svc-alpha`, selecting only
+alpha stops the walk before beta. The final alpha record can still match on its
+own. Keep the visible prefix, detect loops among visible records and treat a
+missing target like an excluded one. This applies to word and exact searches.
+Role projection still returns only active hits with the requested role.
+See [redirects](output.md#a-redirect-follows-the-chain) for display rules.
+The scope applies to one search. Direct reads and file permissions stay unchanged.
 
 ## Several repositories are a union, and every record counts once (US-10)
 
@@ -299,8 +311,8 @@ an empty part of the union.
 links against a ready set. Keying them inside `in_scope` cost one `repo_key` per chosen name per
 document on every search: 10,000 names over 3,000 records took 1.5–3 s, now about 1 ms.
 `repo_keys` is derived from `repos`, so it is left out of `==`, the hash and the repr
-(`compare=False`, `repr=False`): two scopes are equal when their names are, as before, and the
-repr shows only what the caller chose. It is not an `__init__` argument (`init=False`), so a
+(`compare=False`, `repr=False`). Equality compares the names and flags, including
+`strict_repo`. The derived set stays out of `__init__` (`init=False`), so a
 caller cannot hand in keys that disagree with the names, and `dataclasses.replace` recomputes
 it.
 
@@ -314,10 +326,9 @@ difference is that it is a scope — the result names the mode and every block s
 (`output.md`). It is opt-in because the default stays byte-identical to the output before
 US-09 (an owner decision recorded there).
 
-A scope belongs to one search. It is an argument of `search`, `compose` and the tool call,
-never stored: the section cache is keyed by a document's path and body, not by a scope, and
-the MCP server keeps no state between calls, so the next search without a scope argument
-searches the whole store again (AC-10.4).
+The MCP server passes each call's scope to `compose` and `search`. The next call
+without a scope searches the whole store again, even when it reuses parsed
+documents from the previous call (AC-10.4).
 
 ## `ID_SLUG_WEIGHT`
 

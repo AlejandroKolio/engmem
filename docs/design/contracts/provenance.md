@@ -218,13 +218,20 @@ someone re-checks the decision and writes the new commit into `verified_at`, whi
 
 ## Where it is shown
 
-One `snapshot:` line per block, after `path:` (and after `repos:` in a scoped search), in every
-hit, successor and `--role` block, on both channels through `search_report.compose`. The parts
-are joined by ` | `, one per repository, or one per run of neighbours unknown for one reason
-(below), in `repos` order, then repositories named only in `verified_at`, then an unattributed
-old anchor. One line per block, not one per repository:
-a record linked to two repositories costs one line, and the two states still read separately
-(AC-11.4).
+On both channels, a hit, successor or role block with repository evidence
+shows one `snapshot:` line after `path:` and any `repos:` line. Ordinary search
+shows repositories in `repos` order, then those named only in `verified_at`,
+then any unattributed old anchor. Separate parts with ` | ` (AC-11.4).
+
+**Strict repository search.** Determine anchor and file ownership from the
+original record. For example, selecting only `svc-alpha` on a record linked
+to both `svc-alpha` and `svc-beta` leaves a legacy `verified_at_commit`
+unattributed and `covers_files` shared. An explicit `verified_at` entry for
+`svc-alpha` still belongs to it. After computing snapshots, `_snapshot_line`
+keeps only selected repository keys and omits unattributed anchors. For
+unknown snapshots and unknown covered-file checks it gives the generic reason
+`verification unavailable` and suppresses invalid anchor text. Group neighbours
+after this selection. The detailed reasons above describe ordinary output.
 
 **Neighbours unknown for one reason share a part.** When repositories next to each other on the
 line are both `unknown` for the same reason, the reason is printed once:

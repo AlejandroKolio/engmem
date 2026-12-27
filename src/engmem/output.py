@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from engmem.provenance import (
@@ -24,6 +24,7 @@ from engmem.scoring import (
     SectionHit,
     Strength,
     SupersededNote,
+    link_documents,
     repo_key,
 )
 from engmem.sections import Section, split_sections
@@ -157,11 +158,18 @@ def _related_part(safe_rid: str, notes: list[str], target: Doc, doc: Doc) -> str
     return f"{safe_rid} ({', '.join(notes)})" if notes else safe_rid
 
 
-def _related_line(doc: Doc, docs_by_id: dict[str, Doc]) -> str:
-    if not doc.related:
+def related_ids(doc: Doc, by_id: dict[str, Doc], strict: bool) -> list[str]:
+    if not strict:
+        return doc.related
+    return [key for key in doc.related if key in by_id]
+
+
+def _related_line(doc: Doc, docs_by_id: dict[str, Doc], strict: bool = False) -> str:
+    ids = related_ids(doc, docs_by_id, strict)
+    if not ids:
         return ""
     parts = []
-    for rid in doc.related[:RELATED_MAX]:
+    for rid in ids[:RELATED_MAX]:
         related_doc = docs_by_id.get(rid)
         safe_rid = _escape_controls(rid)
         if related_doc is None:
@@ -179,16 +187,18 @@ def _related_line(doc: Doc, docs_by_id: dict[str, Doc]) -> str:
             parts.append(_related_part(safe_rid, ["draft"], related_doc, doc))
         else:
             parts.append(_related_part(safe_rid, [], related_doc, doc))
-    if len(doc.related) > RELATED_MAX:
-        parts.append(f"+{len(doc.related) - RELATED_MAX} more")
+    if len(ids) > RELATED_MAX:
+        parts.append(f"+{len(ids) - RELATED_MAX} more")
     return "related: " + ", ".join(parts)
 
 
-def _repos_line(doc: Doc) -> str:
-    """Every link as written, so a record shared by two repositories shows both (AC-09.2)."""
+def _repos_line(doc: Doc, strict_scope: Scope | None = None) -> str:
+    """Show every link as written (AC-09.2) unless strict search limits the visible links."""
     if doc.repos is None:
         return "repos: unreadable (see the load warning)"
     names = linked_repos(doc)
+    if strict_scope is not None:
+        names = [name for name in names if repo_key(name) in strict_scope.repo_keys]
     return "repos: " + (", ".join(_escape_controls(name) for name in names) or "none")
 
 
@@ -249,11 +259,24 @@ def _covered_part(covered: CoveredCheck | None) -> str:
     return f"{label}: {listed}, re-check"
 
 
-def _snapshot_line(doc: Doc, checkout: SessionCheckout | None) -> str:
+def _snapshot_line(
+    doc: Doc, checkout: SessionCheckout | None, strict_scope: Scope | None = None,
+) -> str:
     """A part per repository or per run of neighbours unknown for one reason (AC-11.4); nothing
     for a record that names no repository and carries no anchor."""
     groups: list[list[RepoSnapshot]] = []
     for snapshot in snapshots(doc, checkout):
+        if strict_scope is not None:
+            if repo_key(snapshot.repo) not in strict_scope.repo_keys:
+                continue
+            if snapshot.state is SnapshotState.UNKNOWN:
+                anchor = snapshot.anchor
+                if not anchor or not is_commit_id(anchor):
+                    anchor = None
+                snapshot = replace(snapshot, anchor=anchor, reason="verification unavailable")
+            if snapshot.covered and snapshot.covered.state is CoveredState.UNKNOWN:
+                covered = replace(snapshot.covered, reason="verification unavailable")
+                snapshot = replace(snapshot, covered=covered)
         if groups and _unknown_alike(groups[-1][0], snapshot):
             groups[-1].append(snapshot)
         else:
@@ -299,6 +322,8 @@ def scope_line(scope: Scope, n_searched: int) -> str:
             f"records linked to no repository included)"
         )
     label = "repo" if len(scope.repos) == 1 else "repos"
+    if scope.strict_repo:
+        label = "strict " + label
     return (
         f"scope: {label} {_scope_names(scope.repos)} ({n_searched} linked document(s) "
         f"searched; records linked to no repository are left out)"
@@ -360,11 +385,12 @@ def _hit_block(
     show_repos: bool = False,
     checkout: SessionCheckout | None = None,
     strength: Strength | None = None,
+    strict_scope: Scope | None = None,
 ) -> str:
     lines = [header, f"path: {_escape_controls(doc.path)}"]
     if show_repos:
-        lines.append(_repos_line(doc))
-    snapshot = _snapshot_line(doc, checkout)
+        lines.append(_repos_line(doc, strict_scope))
+    snapshot = _snapshot_line(doc, checkout, strict_scope)
     if snapshot:
         lines.append(snapshot)
     if why:
@@ -376,7 +402,7 @@ def _hit_block(
         lines.append(_section_line(section_hit, _primer_for(doc, section_hit, primer)))
     if primer:
         lines.append(_escape_controls(primer))
-    related = _related_line(doc, docs_by_id)
+    related = _related_line(doc, docs_by_id, strict_scope is not None)
     if related:
         lines.append(related)
     return "\n".join(lines)
@@ -501,7 +527,8 @@ def render_search_results(
 ) -> str:
     """`scope_lead` is set for a scoped search: it leads the result, and every block then names
     its repository links. `checkout` is what each block's snapshot line compares against."""
-    docs_by_id = {d.id: d for d in docs}
+    strict_scope = outcome.strict_scope
+    docs_by_id = {d.id: d for d in link_documents(docs, strict_scope)}
     blocks: list[str] = [scope_lead] if scope_lead else []
     show_repos = bool(scope_lead)
 
@@ -524,7 +551,7 @@ def render_search_results(
         blocks.append(
             _hit_block(
                 hit.doc, docs_by_id, header, _why_matched(hit), hit.section_hits, show_repos,
-                checkout, hit.strength,
+                checkout, hit.strength, strict_scope=strict_scope,
             )
         )
 
@@ -535,6 +562,9 @@ def render_search_results(
         safe_id = _escape_controls(note.doc.id) + (WEAK_TAG if note.weak else "")
         if not note.doc.superseded_by:
             blocks.append(f"{safe_id}: superseded (no successor recorded)")
+            continue
+        if note.successor is None and outcome.strict_scope is not None:
+            blocks.append(f"{safe_id}: superseded (successor unavailable)")
             continue
         # only past the guard above: an absent id must never render as the string "None",
         # which is what `_escape_controls(None)` gives
@@ -554,6 +584,8 @@ def render_search_results(
                 tail = f" (the chain loops back to {_escape_controls(next_id)})"
             elif not next_id:
                 tail = " (itself superseded, no successor recorded)"
+            elif outcome.strict_scope is not None:
+                tail = " (itself superseded, successor unavailable)"
             else:
                 tail = f" → {_escape_controls(next_id)} (successor not in store)"
             blocks.append(f"{safe_id}: superseded by {chain}{tail}")
@@ -573,7 +605,10 @@ def render_search_results(
             rendered.add(current.id)
             header = f"### {_escape_controls(current.id)} (successor)"
             blocks.append(
-                _hit_block(current, docs_by_id, header, show_repos=show_repos, checkout=checkout)
+                _hit_block(
+                    current, docs_by_id, header, show_repos=show_repos, checkout=checkout,
+                    strict_scope=strict_scope,
+                )
             )
 
     # names how many were left out, so a tie cut mid-list doesn't look decisive
@@ -655,6 +690,7 @@ def _role_hit_block(
     role: str,
     show_repos: bool = False,
     checkout: SessionCheckout | None = None,
+    strict_scope: Scope | None = None,
 ) -> str:
     # tagged on the header itself so a lone block (after a 4 KB trim) still
     # can't be mistaken for an ordinary best-word-match result
@@ -667,8 +703,8 @@ def _role_hit_block(
     section_hit = SectionHit(section=role_hit.section, score=0.0, matched_tokens=[])
     lines = [header, f"path: {_escape_controls(role_hit.doc.path)}"]
     if show_repos:
-        lines.append(_repos_line(role_hit.doc))
-    snapshot = _snapshot_line(role_hit.doc, checkout)
+        lines.append(_repos_line(role_hit.doc, strict_scope))
+    snapshot = _snapshot_line(role_hit.doc, checkout, strict_scope)
     if snapshot:
         lines.append(snapshot)
     if role_hit.weak:
@@ -702,7 +738,10 @@ def render_role_search_results(
 
     if all(rh.weak for rh in kept):
         lead += f"\n{NO_RELIABLE_MATCH}"
-    blocks = [lead] + [_role_hit_block(rh, role, show_repos, checkout) for rh in kept]
+    blocks = [lead] + [
+        _role_hit_block(rh, role, show_repos, checkout, outcome.strict_scope)
+        for rh in kept
+    ]
     withheld = n_with_role - len(kept)
     withheld_line = (
         f"({withheld} more document(s) have a '{role}' section but rank below the "

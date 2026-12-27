@@ -104,36 +104,30 @@ RUNTIME_INFO_TOOL_DESCRIPTION = (
 
 _SESSION_ID_SCHEMA = {
     "type": "string",
-    "description": "Pass this task's draft id to avoid an unattributed search.",
+    "description": "Pass draft ID or search is unattributed.",
 }
 
 _REPO_SCHEMA = {
     "type": "string",
-    "description": "Filter by `repos` (case-insensitive).",
+    "description": "Filter by repos, ignoring case.",
 }
 _REPOS_SCHEMA = {
     "type": "array",
     "items": {"type": "string"},
     "minItems": 1,
-    "description": (
-        "As `repo` for several, only on user request."
-    ),
+    "description": "Several repos only on user request.",
 }
 _UNSCOPED_SCHEMA = {
     "type": "boolean",
-    "description": (
-        "Only records with no `repos`. Use no other scope option."
-    ),
+    "description": "Only records without repos. Use alone.",
 }
 _ALL_REPOS_SCHEMA = {
     "type": "boolean",
-    "description": (
-        "Search the whole store and show `repos:`. Use no other scope option."
-    ),
+    "description": "Show repos for all records. Use alone.",
 }
 _EXACT_SCHEMA = {
     "type": "boolean",
-    "description": "Match the whole phrase or identifier, ignoring case and whitespace differences.",
+    "description": "Whole phrase or ID, ignoring case and whitespace differences.",
 }
 
 _SCOPE_PROPERTIES = {
@@ -141,6 +135,11 @@ _SCOPE_PROPERTIES = {
     "repos": _REPOS_SCHEMA,
     "unscoped": _UNSCOPED_SCHEMA,
     "all_repos": _ALL_REPOS_SCHEMA,
+    "strict_repo": {
+        "type": "boolean",
+        "default": False,
+        "description": "Keep links within `repo` or `repos`.",
+    },
 }
 
 

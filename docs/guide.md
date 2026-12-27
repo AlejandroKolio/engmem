@@ -884,34 +884,70 @@ the answer. Role addressing does, by resolving section headings across their spe
 variants, and it returns the section instead of the document: a few hundred bytes rather
 than tens of kilobytes.
 
-Limit a search to one repository, or bring in others on purpose:
+### Search by repository
+
+By default, search covers the whole store. Use `--repo` to rank records linked
+to a repository in the `repos` front matter. Names match regardless of case
+and surrounding whitespace. A mention in a title or tag alone never qualifies.
+Repeat `--repo` to search records linked to any selected name in one ranking.
 
 ```bash
-engmem search "Settings" --repo platform-core   # only records whose repos names platform-core
-engmem search "Settings" --repo platform-core --repo widget-cache-client   # either of the two
-engmem search "Settings" --unscoped             # only records linked to no repository
-engmem search "Settings" --all-repos            # the whole store, saying so, with each origin
+engmem search Settings --repo svc-alpha
+engmem search Settings --repo svc-alpha --repo svc-beta
+engmem search Settings --unscoped
+engmem search Settings --all-repos
 ```
 
-The link is the `repos` front-matter field; a repository's name in the title or the tags does
-not count. Names match regardless of case. A scoped result starts with a `scope:` line, and
-each hit shows all of its `repos:`, so a story shared by two repositories appears once with
-both. `--all-repos` searches the same records as no flag at all, but shows the mode and where
-each result comes from. Without a flag the whole store is searched, as before, and the next
-search never inherits the previous one's scope. The MCP search tools take the same scope as
-`repo`, `repos` (a list), `unscoped` and `all_repos`. It narrows a search; it does not restrict
-access.
+Each flag adds a `scope:` line and shows each hit's repository links.
+`--unscoped` finds records without a readable repository link. `--all-repos`
+includes those records in a whole-store search. Scope lasts one call.
 
-If several files have empty `entities`, search reports their count and one filename
-on stderr. The count covers the whole store, even with `--repo`. To list every
-affected file, repeat the search with `--all-warnings`.
+With `--repo svc-alpha` alone, a shared record appears once with all its links.
+Suppose `2701-old` in `svc-alpha` was superseded by `2702-new`, a note linked
+only to `svc-beta`. Search can show and cite that successor. To keep links
+and citations within the selection, add `--strict-repo`.
 
 ```bash
-engmem search "Settings" --repo platform-core --all-warnings
+engmem search Settings --repo svc-alpha --strict-repo
 ```
 
-This runs the search again. MCP users can run the same CLI command against the
-server's store to see details. The summary goes to the server's stderr.
+Strict search requires at least one `--repo` and rejects `--unscoped` and
+`--all-repos`. In this example the old decision appears as
+`2701-old: superseded (successor unavailable)`. Search stops at that link
+and skips the successor when retaining versions. A shared record still
+appears once. Its generated `repos:` and `snapshot:` lines show only
+`svc-alpha`. Select both names to see both.
+
+An eligible record can still mention `svc-beta` in its title, path or body.
+Search preserves the original text and any retained copy. Anyone with access
+to the store can still run `engmem read 2702-new` to read the successor
+directly. For isolation, use separate stores and OS permissions.
+
+**Warnings.** When several files have empty `entities`, search reports a count
+and one filename on stderr. Ordinary searches count the whole store, even
+with `--repo`. Strict searches count only selected records. Add `--all-warnings`
+to list individual files within the same scope. In strict mode, unreadable
+files and incomplete scans produce generic diagnostics. MCP summaries go to
+the server's stderr. For details, run the CLI against the same store with the
+same scope and `--all-warnings`.
+
+**MCP clients.** Both `engmem_search` and `engmem_search_by_role` accept
+`repo`, `repos` (a nonempty list), `unscoped` and `all_repos`. The boolean
+`strict_repo` defaults to `false`. For strict searches, pass `repo`, `repos`
+or both. Their names form one selection. For example, use these arguments
+with `engmem_search`.
+
+```json
+{"query":"Settings","repo":"svc-alpha","strict_repo":true}
+```
+
+Older servers may silently ignore `strict_repo`. When strict scope is required,
+check `tools/list` **before sending the query**. Stop unless the chosen tool
+declares `strict_repo` as a boolean in `inputSchema.properties`. Check the
+scope line for `scope: strict repo` or `scope: strict repos`, even on a miss.
+Reject a result without that marker. Never retry with a broader scope.
+
+### Repository snapshots
 
 A save can record `verified_at: {platform-core: <sha>}` when the agent has evidence that
 all decisions for that repository were checked against that commit. Search compares the

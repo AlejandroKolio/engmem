@@ -606,23 +606,45 @@ instead of a human pasting `engmem search` output across the paste-bridge.
    carries protocol frames only, so the note travels inside the tool result text — the
    same reader, that reader's own channel — and never through `print()`.
 
-### `engmem search "<query>" [--exact] [--session ID] [--repo NAME ... | --unscoped | --all-repos] [--all-warnings] [--store PATH]`
+### `engmem search "<query>" [--exact] [--role ROLE] [--session ID] [--repo NAME ... [--strict-repo] | --unscoped | --all-repos] [--all-warnings] [--store PATH]`
+
+**Strict repository scope.** By default, `--repo` limits ranking. Successors and
+related records can come from the whole store, including for citations and retained
+versions. Add `--strict-repo` to apply the same repository selection to links,
+generated metadata, diagnostics and recording for one search. For example,
+`engmem search Settings --repo svc-alpha --strict-repo` selects records with a
+readable `repos` link to `svc-alpha`. Repeated flags follow the union rules in 2b.
+A valid name with no linked records contributes zero matches. Reject a blank
+name, a missing `--repo`, `--unscoped` or `--all-repos` in strict mode with
+exit 2 before loading the store or recording a search.
+
+Both MCP search tools in full and read-only mode accept the optional boolean
+`strict_repo` (default `false`). With `true`, require `repo`, a nonempty `repos`
+array or both. Invalid scopes and non-boolean `strict_repo` values including
+`null` fail with Invalid params (`-32602`) before loading or recording.
+Older servers may ignore the field. Clients requiring strict scope must verify
+the chosen tool's boolean in `tools/list` before sending the query and reject
+a result without the `scope: strict repo` or `scope: strict repos` marker,
+even on a miss. Never retry with a broader scope. See the
+[MCP contract](docs/design/contracts/mcp-server.md#strict-repository-search).
 
 **Load warnings.** When two or more loaded files have empty `entities`, search writes
-one summary to stderr with the file count and the first filename. The count covers
-the whole store before repository filtering, including documents outside the results.
-A single warning stays unchanged. Add `--all-warnings` to a CLI search, including
-`--semantic`, to print every warning in order. Errors and other warning types keep
-their existing behavior. Both MCP search tools use the summary on server stderr,
-including in read-only mode. See the [output contract](docs/design/contracts/output.md#search-load-warnings).
+one summary to stderr with the file count and the first filename. Ordinary search
+counts the whole store. Strict search counts only eligible files, including drafts,
+and replaces other warning details with `document warning`. CLI `--all-warnings`
+expands the same selection in load order, including for `--semantic`. Both MCP
+search tools use the summary on server stderr, including in read-only mode.
+See the [output contract](docs/design/contracts/output.md#search-load-warnings).
 
 **CLI exception — `engmem search "<query>" --semantic MODEL_DIR`.** For cross-language
 discovery, rank up to three candidate IDs by maximum passage cosine similarity
 using the pinned local multilingual-e5-small tokenizer and quantized ONNX model.
 Apply the selected store and repository scope before embedding. Only normalized
 active records qualify, including the usual active fallback for missing or
-unrecognized status. Reject load errors and invalid eligible IDs. Each window
-includes its E5 prefix and special tokens within 512 tokens. Reject oversized
+unrecognized status. Strict searches use the same scope marker with the active
+record count. Require a complete store scan even in strict mode. Reject load
+errors and invalid eligible IDs. Each window includes its E5 prefix and
+special tokens within 512 tokens. Reject oversized
 queries. Reuse vectors only for current inputs in a disposable per-store cache,
 replacing the last scope on successful write. See `docs/guide.md` for setup.
 
@@ -645,18 +667,17 @@ rules below apply when the option is absent.
    link or junction out of the store, refused without reading what it points at) → error
    on stderr, the run continues with the rest of the store. `read` and `export` of such an
    id say why it is missing. Incomplete spines load degraded
-   and are counted on stdout (§4). Markdown that engmem will never read — in the store
-   root, or nested under `sessions/` — is reported by name on stderr, and on stdout as
-   well when the search returns nothing. A missing `sessions/` directory is a terminal
-   failure (exit 2), named on both stdout and stderr — every terminal state of this
-   command puts at least one line on stdout, since the consumer reads only stdout. An
-   *existing* `sessions/` that cannot be listed (permission denied, e.g.) is a different
-   case, not a terminal failure and not a phantom-empty store: it is counted as a failed
-   load in the stdout scoreboard *and* named on its own stdout line spelling out that the
-   real document count is unknown, not zero — the terse scoreboard count alone reads like
-   one ordinary bad file. The same distinction applies to the stray-file scan below: a
-   subdirectory under `sessions/` (or the store root) that cannot be listed is reported by
-   name on both stdout and stderr, never silently counted as "no strays".
+   and are counted on stdout (§4). On a miss, report the count of stray Markdown
+   files at the store root or nested under `sessions/` on stdout. Ordinary CLI
+   searches also give examples on stderr. A missing `sessions/` directory is a
+   terminal failure (exit 2), named on both stdout and stderr. Every terminal
+   state of this command puts at least one line on stdout for consumers that
+   read only stdout. If an existing `sessions/` cannot be listed, count the
+   failed load in the scoreboard and state on a separate stdout line that the
+   document count is unknown. Report incomplete stray scans on both streams,
+   naming the affected directories in ordinary searches.
+   Strict searches keep the failure signals and omit
+   filenames, IDs and exception details from load errors and stray diagnostics.
 2. `status: draft` documents don't appear in results and take no part in ranking them —
    adding, editing or deleting a draft never changes a published result
    (`docs/design/contracts/scoring.md`, "Drafts are outside the ranking corpus"); they do
@@ -664,11 +685,14 @@ rules below apply when the option is absent.
    would match is named on one `unsaved drafts also match` line after the `cite as` line, at most
    five ids, and never the session's own draft (`scoring.md`, "Drafts that also match"). A
    `--read-only` MCP server prints no such line (owner decision 2026-10-12, `mcp-server.md`).
-   `status: superseded` documents don't appear either; if a superseded doc would have won,
-   its line is replaced with `superseded by <id>` plus the successor itself, if it exists.
-   *(2026-10-21, spec 002 US-4)* A successor that is itself superseded is followed to the
-   first document that is not, `superseded by <id> → <id>`, and that one is shown
-   (`contracts/output.md`, "A redirect follows the chain").
+   Ordinary searches can suggest unlinked drafts. Strict searches require a
+   selected link even for draft suggestions and draft status checks.
+   *(2026-10-21, spec 002 US-4)* For a winning `status: superseded` match, follow
+   `superseded_by` and show the chain plus the current decision when available.
+   Strict search stops at the first missing or excluded target, keeping the
+   visible prefix and reporting `successor unavailable`.
+   Keep `no successor recorded` for an absent link. Role results omit redirects.
+   See [redirects](docs/design/contracts/output.md#a-redirect-follows-the-chain).
 2a. *(US-09)* Without `--repo` or `--unscoped` the whole store is searched, exactly as above.
    `--repo NAME` ranks only the records whose `repos` front matter names `NAME` (surrounding
    space and case ignored, nothing else normalised); `--unscoped` ranks only the records linked
@@ -676,8 +700,8 @@ rules below apply when the option is absent.
    never stand in for the link. The scope narrows the corpus before any statistic is taken, the
    way a draft is left out (`docs/design/contracts/scoring.md`, "A repository scope narrows the
    corpus"). A scoped result opens with a `scope:` line naming the scope and how many documents
-   it searched, and every block in it carries a `repos:` line listing all of the record's links,
-   so a record shared by two repositories appears once with both (`contracts/output.md`). A
+   it searched. By default, each block lists all the record's links on its `repos:`
+   line, so a shared record appears once with both links (`contracts/output.md`). A
    blank name, or `--repo` with `--unscoped`, is a usage error (exit 2), never a silently wider
    search. `--role` combines with any scope. The scope is a search filter, not an access
    control. The MCP search tools take the same scope as `repo` / `unscoped`
@@ -694,6 +718,12 @@ rules below apply when the option is absent.
    nothing is remembered, so the next search without a flag is the whole-store default again.
    MCP: `repos` (a list of names, joined with `repo`) and `all_repos: true`
    (`contracts/scoring.md`, "Several repositories are a union").
+2c. Strict search shows only selected names in generated `repos:` and `snapshot:`
+   fields. Determine ownership of anchors and covered files from the original
+   record before filtering. Omit unattributed anchors. Filter `related` targets
+   before limiting or counting them and apply the same test to their successors.
+   The original text, path and retained bytes can still mention other repositories.
+   Direct reads remain available. Use separate stores and OS permissions for isolation.
 3. Scoring — §7. Output is the top 3 docs: id, path, score, why-matched (which tokens
    matched in which fields), the first 2 lines of the Cold-start primer, their related docs
    (id + path only; no path the block's own `path:` line already shows), plus the locator and
@@ -744,7 +774,9 @@ rules below apply when the option is absent.
    cannot be kept is named on a `note: version of ... not retained` line instead and its
    reference is not offered. The line sits outside the measured result, like the stray note, so
    `context_bytes` does not change. Drafts, and superseded documents a redirect line only names,
-   are never retained. `engmem mcp --read-only` keeps no copies and prints no such line (owner
+   are never retained. Strict searches cite and retain only eligible active records,
+   including those selected by related paths. Leave prior copies intact.
+   `engmem mcp --read-only` keeps no copies and prints no such line (owner
    decision, 2026-10-09). See `docs/design/contracts/gate1.md`, "Versioned citations".
 5. Scoreboard footer, always printed: `docs: N | drafts: N | last doc: Nd ago`. The count
    carries a parenthetical for anything the store is not fully serving —
@@ -766,8 +798,8 @@ rules below apply when the option is absent.
    `contracts/output.md`) plus each superseded redirect and every successor its line names. It is
    deliberately wider than `hits` — a redirect target reaches the agent without ever scoring,
    so omitting it would make an honest Reuse Log row look fabricated at review time.
-   `related` expansion is not listed: the search never printed it, and it is reconstructible
-   from front matter.
+   A `related` path alone adds no entry to `surfaced`. In strict mode only eligible
+   IDs enter `hits` and `surfaced`. The usual query and session attribution rules apply.
    A write failure here (store made read-only, `telemetry.jsonl` shadowed by a
    directory, *(US-23)* `telemetry.jsonl` a link or junction, which is never written
    through) does not crash the command — the search result already printed above is
@@ -812,12 +844,14 @@ rules below apply when the option is absent.
 6b. *(US-09)* `scope` rides the same line: `null` for a whole-store search — explicit, like
     `session_id`, so it differs from a row written before the field existed — else
     `{"repos": [NAME], "n_searched": N}` or `{"unscoped": true, "n_searched": N}`. `NAME` is
-    the name as passed; `n_searched` is the number of documents the scoped search ranked
+    the first spelling after trimming. `n_searched` counts the documents the scoped search ranked
     (drafts excluded), next to `n_docs`, which stays the whole store. `repos` is a list so a
     multi-repository scope can be recorded without a new row shape. *(US-10)* Several
     repositories record every name once, in the order given (`{"repos": [A, B], …}`), and
     `--all-repos` records `{"all_repos": true, "n_searched": N}`; a plain search stays `null`,
     so an explicit whole-store search and a default one can be told apart.
+    Only a strict search adds `"strict_repo": true` inside `scope`. The scoreboard
+    and `n_docs` stay store-wide, including drafts.
 
 6c. `query` and the scope's names are bounded in the row. `query` keeps its first 1000
     characters, and a cut query adds `"query_truncated": true` right after it. `scope.repos`

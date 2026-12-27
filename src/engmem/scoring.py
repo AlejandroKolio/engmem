@@ -189,6 +189,7 @@ class SearchOutcome:
     # the published corpus's section entries, so the draft pass does not load them again
     entries: list[SectionEntry] = field(default_factory=list, repr=False, compare=False)
     n_searched: int = field(default=0, repr=False, compare=False)
+    strict_scope: Scope | None = None
 
 
 def _id_field_weight(
@@ -442,6 +443,7 @@ class Scope:
     repos: tuple[str, ...] = ()
     unscoped: bool = False
     all_repos: bool = False
+    strict_repo: bool = False
     # derived from `repos`, so it stays out of `==`, the hash and the repr (contracts/scoring.md)
     repo_keys: frozenset[str] = field(init=False, repr=False, compare=False)
 
@@ -449,6 +451,10 @@ class Scope:
         if isinstance(self.repos, str):
             raise TypeError("repos is a tuple of repository names, not one name")
         names = tuple(name.strip() for name in self.repos)
+        if not isinstance(self.strict_repo, bool):
+            raise TypeError("strict_repo must be a boolean")
+        if self.strict_repo and not names:
+            raise ValueError("strict_repo requires a named repository")
         if not all(names):
             raise ValueError("a repository scope needs a name")
         if (bool(names), self.unscoped, self.all_repos).count(True) != 1:
@@ -482,6 +488,12 @@ def in_scope(doc: Doc, scope: Scope) -> bool:
     return not keys.isdisjoint(scope.repo_keys)
 
 
+def link_documents(docs: list[Doc], scope: Scope | None) -> list[Doc]:
+    if scope is None or not scope.strict_repo:
+        return docs
+    return [doc for doc in docs if in_scope(doc, scope)]
+
+
 def ranking_corpus(docs: list[Doc], scope: Scope | None = None) -> list[Doc]:
     """The documents a search ranks over: no draft, and only the scope's records when one is
     chosen (contracts/scoring.md)."""
@@ -496,7 +508,8 @@ def search(
 ) -> SearchOutcome:
     corpus = ranking_corpus(docs, scope)
     entries = _build_section_index(corpus, docs)
-    outcome = _search_core(corpus, docs, query, entries, exact=exact)
+    outcome = _search_core(corpus, link_documents(docs, scope), query, entries, exact=exact)
+    outcome.strict_scope = scope if scope is not None and scope.strict_repo else None
     outcome.entries = entries
     outcome.n_searched = len(corpus)
     if exact or outcome.hits or outcome.superseded_notes:
@@ -546,7 +559,7 @@ def _draft_candidate(doc: Doc, scope: Scope | None, exclude: str | None) -> bool
     "Drafts that also match")."""
     if doc.status != "draft" or doc.id == exclude:
         return False
-    if scope is not None and linked_repos(doc) and not in_scope(doc, scope):
+    if scope is not None and (scope.strict_repo or linked_repos(doc)) and not in_scope(doc, scope):
         return False
     return bool(sections_for_role(split_sections(doc.body), "decisions"))
 
@@ -578,7 +591,7 @@ def matching_drafts(
     entries = published_entries + [
         entry for doc in candidates for entry in section_index.entries_for_doc(doc)
     ]
-    outcome = _search_core(corpus, docs, query, entries, exact=exact)
+    outcome = _search_core(corpus, link_documents(docs, scope), query, entries, exact=exact)
     wanted = {doc.id for doc in candidates}
     return [hit.doc for hit in outcome.hits if hit.doc.id in wanted]
 

@@ -158,3 +158,16 @@ def test_unwritable_index_is_only_a_warning(store, encoded, capsys, monkeypatch,
     out = capsys.readouterr().out
     assert "signal-one" in out and "warning" in out
     assert blocked.read_bytes() == b"keep"
+
+
+def test_strict_semantic(store, encoded, capsys):
+    record(store, "signal-one", "lamp")
+    record(store, "signal-hidden", "beacon", repo="south")
+    assert search(store, "--repo", "north", "--strict-repo") == 0
+    out, err = capsys.readouterr()
+    assert "scope: strict repo north " in out and "signal-one" in out
+    assert "signal-hidden" not in out + err and len(encoded) == 1
+    (store / "sessions" / "unreadable.md").mkdir()
+    assert search(store, "--repo", "north", "--strict-repo") == 2
+    out, err = capsys.readouterr()
+    assert "complete store scan" in out and "unreadable.md" not in out + err
