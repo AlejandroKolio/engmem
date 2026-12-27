@@ -269,6 +269,26 @@ path spelled `mcp`, both keep the ordinary stdout mirror. Which options take a v
 read off the actions each parser owns — argument groups included, since a group shares its
 parser's action list — so a new one cannot silently reopen the gap.
 
+### Sensitive input
+
+Apply the [local checks](docs/privacy.md#sensitive-input) to new CLI and MCP
+fields before staging, locking a document or appending a log. The first
+finding names the category, field and one-based line without quoting a value.
+If detection fails, report `sensitive input check unavailable` without exception
+details. Protocol and argument validation still apply.
+
+- Refuse draft creation and completion, supersession, checkpoint saves, feedback
+  and baseline recording on either outcome (CLI exit 2 or MCP tool error).
+  Check both IDs and the supplied version for supersession. An input refusal
+  takes precedence over returning the current document on a version conflict.
+  A clean stale request can still return stored text. Never bypass an input
+  refusal by repeating the rejected text in a reply or writing it by hand.
+- Keep retrieval local with the same ranking and scope. On either outcome,
+  warn and skip telemetry and delivery cost for that request, including in
+  read-only MCP. The [output rules](docs/design/contracts/output.md#sensitive-input)
+  cover suppressed diagnostics. Existing content, caches and version copies
+  remain subject to the usual retention rules.
+
 ### `engmem capture`
 
 `engmem capture show` reports the selected store, mode and instructions.
@@ -597,7 +617,8 @@ instead of a human pasting `engmem search` output across the paste-bridge.
    `engmem_runtime_info` (live nonce, version, startup build and store key).
    There are three prompts, one per template. `--read-only` lists the two search
    tools only and refuses the other seven.
-4. A search tool call writes the same `telemetry.jsonl` line as `search`, with the same
+4. A search tool call follows the same [sensitive input](#sensitive-input) exception
+   as `search`. Otherwise it writes the same `telemetry.jsonl` line with the same
    `session_id` semantics (the tool takes an optional `session_id` argument alongside
    `query`). This path is inside the experiment, not beside it: a search that leaves no
    row makes its session invisible to the Gate 1 analysis, and "the MCP path is quieter"
@@ -784,7 +805,7 @@ rules below apply when the option is absent.
    `N` in `last doc: Nd ago` is clamped to `0` for a future-dated newest document (a typo,
    timezone skew, or a `task_date` copied forward) — the `Nd ago` shape cannot express a
    negative count.
-6. Writes a line to `telemetry.jsonl`:
+6. Unless [logging is skipped](#sensitive-input), writes a line to `telemetry.jsonl`:
    `{"ts": ISO, "query": raw, "session_id": ID|null, "n_docs": N, "hits": [{"id","score"}...],
    "surfaced": [id...], "result": "hit|miss|ambiguous"}`.
    `session_id` is the draft document id passed as `--session`, written as an explicit
@@ -973,8 +994,8 @@ writer as `engmem_create_draft` and `engmem_complete_draft` (`src/engmem/drafts.
 `create` prints the version to pass back. Messages name the CLI's own commands. A refusal, a
 terminal on stdin, bytes that are not UTF-8, or a failed write exits 2 and says nothing was
 written. A draft is never left half-published. When neither the CLI nor MCP can write, the
-templates do not fall back to a file write: the user is told the document was not saved, and
-only an explicit request from the user makes the agent write the file by hand, labelled as
+agent reports the failure. Only for failures unrelated to the [sensitive input
+check](#sensitive-input) may an explicit request authorize a hand edit, labelled as
 saved outside these checks. Rules: `docs/design/contracts/mcp-server.md`, "One writer for every
 surface", and `docs/design/contracts/prompt-templates.md`, "Writes go through engmem".
 
@@ -1049,7 +1070,8 @@ SessionStart hook".
 
 *(US-16, owner decision 2026-10-09)* Prints one document's body, or only its sections
 of `ROLE`, under a `document: <id> -- <title> (status: …)` header that names a successor for a
-superseded document, and appends one line to `cost.jsonl` with the bytes of the whole response.
+superseded document. Unless [logging is skipped](#sensitive-input), it appends one
+line to `cost.jsonl` with the bytes of the whole response.
 It refuses (exit 2, the cause on both streams, nothing delivered or recorded) an id with no
 document, an unknown role and a document with no section of that role. *(Owner decision
 2026-10-11)* `DOC_ID` may be the `<id>@<version>` a search or read cites: the current version
@@ -1071,7 +1093,7 @@ unobserved. Rules: `docs/design/contracts/output.md`, "Observed cost".
 
 *(US-16, owner decision 2026-10-09)* The 4 KB cap bounds one search result, not a task.
 `cost.jsonl` is an append-only log beside `telemetry.jsonl`, which it leaves unchanged: one line
-per search or read response engmem delivered (`op`, a fresh `op_id`, `session_id`, `channel`,
+per logged search or read response (`op`, a fresh `op_id`, `session_id`, `channel`,
 `bytes` — the UTF-8 size of the whole response text, transport excluded) and one per baseline
 figure the client reported (`tokens` and/or `seconds`, `call_id`, `"reported_by": "client"`).
 `record-baseline` refuses a figure not above zero or not finite, a call with neither figure, a
@@ -1121,6 +1143,10 @@ take a document out of the store. Rules: `docs/design/contracts/export.md`.
 
 ## 6. Prompt templates — behavior specification
 
+A `logging skipped` warning excludes that query from both reports and
+`navigation_miss`, including when the check was unavailable. Omit the whole
+entry. Only logged deliveries contribute to the cost summary.
+
 ### `/engmem <task description>` (start)
 
 **Scope, before step 0.** The owner narrowed engmem to engineering work. From the task
@@ -1169,8 +1195,8 @@ figure can see it (`docs/design/contracts/gate1.md`, "Modes"). Rules: `docs/desi
 
 **Daily mode** (the default) writes nothing when it starts: after the scope gate and step 0, up
 to two searches and up to five reads by role, with no session id, then `prior context: …` and
-the answer in the same message. No draft, no `store show`, no Search Trace, no cost notes. A
-daily `/engmem` that never saves leaves nothing behind. Rules and reasons:
+the answer in the same message. No draft, no `store show`, no Search Trace, no cost notes. Searches and reads
+can still leave logs, caches and retained versions. Rules and reasons:
 `docs/design/contracts/prompt-templates.md`, "Daily mode pays only for the product".
 
 ### `/engmem.save` (finish)

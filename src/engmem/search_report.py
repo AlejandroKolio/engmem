@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
+from engmem import sensitive
 from engmem.cost import OP_SEARCH, record_delivery
 from engmem.output import (
     RELATED_MAX,
@@ -117,7 +118,7 @@ def render_result(
     role: str | None,
     scope: Scope | None = None,
     checkout: SessionCheckout | None = None,
-    *, exact: bool = False,
+    *, exact: bool = False, show_query_terms: bool = True,
 ) -> RenderedResult:
     """The ranked result for one query, before any store note. Its one I/O is `checkout`'s git
     lookup, made only when a shown record has an anchor to compare (contracts/provenance.md)."""
@@ -130,13 +131,18 @@ def render_result(
     if role is not None:
         selected = select_role_hits(outcome, role_map, role)
         role_hits, _ = selected
-        text = render_role_search_results(outcome, role_map, role, lead, checkout, selected=selected)
+        text = render_role_search_results(
+            outcome, role_map, role, lead, checkout,
+            selected=selected, show_query_terms=show_query_terms,
+        )
         return RenderedResult(text, bool(role_hits), outcome, role_hits, n_searched)
 
     surfaced = bool(outcome.hits or outcome.superseded_notes)
     selection = _selected(outcome)
     text = (
-        render_search_results(outcome, docs, lead, checkout, selection=selection)
+        render_search_results(
+            outcome, docs, lead, checkout, selection=selection, show_query_terms=show_query_terms,
+        )
         if surfaced else render_no_match(lead)
     )
     return RenderedResult(text, surfaced, outcome, None, n_searched, selection)
@@ -299,8 +305,9 @@ def compose(
     name_drafts: bool = True,
     *, exact: bool = False,
 ) -> str:
-    """The whole stdout of one search, its one telemetry row and, with `record_cost`, its one
-    `cost.jsonl` row; the caller only transports it."""
+    """Compose the search response for either channel and log only checked, clean input."""
+    scope_finding = scope.repo_finding if scope else None
+    finding = scope_finding or sensitive.check(query=query, session_id=session_id)
     before: list[str] = []
     # "found nothing" and "could not look" must never read the same, on either channel
     if loaded.scan_error is not None:
@@ -308,7 +315,10 @@ def compose(
     before += [f"warning: {scan_error}" for scan_error in stray_scan_errors]
 
     # a new lookup per search: an MCP server outlives a checkout's HEAD moving
-    rendered = render_result(loaded.docs, query, role, scope, SessionCheckout(), exact=exact)
+    rendered = render_result(
+        loaded.docs, query, role, scope, SessionCheckout(),
+        exact=exact, show_query_terms=finding is None,
+    )
     before.append(rendered.text)
     # store housekeeping, deliberately outside `rendered.text` and so outside `context_bytes`
     if not rendered.surfaced_anything and strays:
@@ -326,6 +336,9 @@ def compose(
     if drafts:
         after.append(drafts_note(drafts))
     after.append(render_scoreboard(loaded.docs, failed=len(loaded.errors)))
+
+    if finding:
+        return _assemble(before, after, gaps, [f"warning: {finding.warning}"])
 
     telemetry_path = store / "telemetry.jsonl"
     context_bytes = len(rendered.text.encode("utf-8"))

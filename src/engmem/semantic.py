@@ -9,7 +9,7 @@ import struct
 import tempfile
 from pathlib import Path
 
-from engmem import cache, confined
+from engmem import cache, confined, sensitive
 from engmem.e5 import MODEL, TOKENIZER, Encoder, SemanticError, Vector
 from engmem.output import scope_line
 from engmem.scoring import Scope, ranking_corpus
@@ -68,6 +68,8 @@ def _save(path: Path, index: Index) -> bool:
 
 
 def search(store: Path, docs: list[Doc], scope: Scope | None, query: str, directory: Path) -> str:
+    scope_finding = scope.repo_finding if scope else None
+    finding = scope_finding or sensitive.check(query=query)
     active = [doc for doc in ranking_corpus(docs, scope) if doc.status == "active"]
     if any(validate_doc_id(doc.id) for doc in active):
         raise SemanticError("invalid document id in active records")
@@ -94,4 +96,6 @@ def search(store: Path, docs: list[Doc], scope: Scope | None, query: str, direct
         lines.append("none found")
     if current.keys() != previous.keys() and not _save(path, current):
         lines.append("warning: could not persist semantic index; results computed locally")
+    if finding:
+        lines.append(f"warning: {finding.warning}")
     return "\n".join(lines)

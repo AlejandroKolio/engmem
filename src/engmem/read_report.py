@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from engmem import confined
+from engmem import confined, sensitive
 from engmem.cost import OP_READ, record_delivery
 from engmem.output import _escape_control_char, _escape_controls
 from engmem.search_report import Channel, cite_lines, unattributed_trailer
@@ -115,11 +115,17 @@ def compose_read(
     channel: Channel,
     errors: list[Problem] | None = None,
 ) -> str:
-    """The whole delivered text of one read, and its one `cost.jsonl` row; raises `ReadError`."""
-    doc, version = _resolve(docs, doc_id.strip(), errors or [])
-    cited = version is not None and version != _current_version(doc)
-    body = _cited_body(store, doc, version) if cited else doc.body
-    text = body.strip("\n") if role is None else _role_text(doc, body, role)
+    """Deliver the requested text or raise ReadError. Record cost only for clean input."""
+    finding = sensitive.check(reference=doc_id, session_id=session_id)
+    try:
+        doc, version = _resolve(docs, doc_id.strip(), errors or [])
+        cited = version is not None and version != _current_version(doc)
+        body = _cited_body(store, doc, version) if cited else doc.body
+        text = body.strip("\n") if role is None else _role_text(doc, body, role)
+    except ReadError:
+        if not finding:
+            raise
+        raise ReadError(f"could not read the requested document\nwarning: {finding.warning}") from None
     lines = [_header(doc)]
     if cited:
         lines.append(
@@ -133,6 +139,8 @@ def compose_read(
     lines += ["", _escape_body(text)]
     if doc.status != "draft":
         lines += _cite(store, doc, version if cited else None)
+    if finding:
+        return "\n".join([*lines, f"warning: {finding.warning}"])
     trailer = unattributed_trailer(UNATTRIBUTED_READ_NOTES, channel, session_id)
     # the delivery is the whole text sent, so it is measured last, without only this note
     cost_error = record_delivery(

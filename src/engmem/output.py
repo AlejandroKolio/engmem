@@ -324,8 +324,9 @@ def scope_line(scope: Scope, n_searched: int) -> str:
     label = "repo" if len(scope.repos) == 1 else "repos"
     if scope.strict_repo:
         label = "strict " + label
+    names = "[hidden]" if scope.repo_finding else _scope_names(scope.repos)
     return (
-        f"scope: {label} {_scope_names(scope.repos)} ({n_searched} linked document(s) "
+        f"scope: {label} {names} ({n_searched} linked document(s) "
         f"searched; records linked to no repository are left out)"
     )
 
@@ -523,7 +524,7 @@ def render_search_results(
     docs: list[Doc],
     scope_lead: str | None = None,
     checkout: SessionCheckout | None = None,
-    *, selection: Selection | None = None,
+    *, selection: Selection | None = None, show_query_terms: bool = True,
 ) -> str:
     """`scope_lead` is set for a scoped search: it leads the result, and every block then names
     its repository links. `checkout` is what each block's snapshot line compares against."""
@@ -550,8 +551,9 @@ def render_search_results(
         hit_at[len(blocks)] = hit
         blocks.append(
             _hit_block(
-                hit.doc, docs_by_id, header, _why_matched(hit), hit.section_hits, show_repos,
-                checkout, hit.strength, strict_scope=strict_scope,
+                hit.doc, docs_by_id, header, _why_matched(hit) if show_query_terms else "",
+                hit.section_hits, show_repos, checkout,
+                strength=hit.strength if show_query_terms else None, strict_scope=strict_scope,
             )
         )
 
@@ -691,6 +693,7 @@ def _role_hit_block(
     show_repos: bool = False,
     checkout: SessionCheckout | None = None,
     strict_scope: Scope | None = None,
+    *, show_query_terms: bool = True,
 ) -> str:
     # tagged on the header itself so a lone block (after a 4 KB trim) still
     # can't be mistaken for an ordinary best-word-match result
@@ -707,7 +710,7 @@ def _role_hit_block(
     snapshot = _snapshot_line(role_hit.doc, checkout, strict_scope)
     if snapshot:
         lines.append(snapshot)
-    if role_hit.weak:
+    if show_query_terms and role_hit.weak:
         lines.append(_weak_line(role_hit.strength))
     lines.append(_section_line(section_hit))
     return "\n".join(lines)
@@ -719,7 +722,7 @@ def render_role_search_results(
     role: str,
     scope_lead: str | None = None,
     checkout: SessionCheckout | None = None,
-    *, selected: tuple[list[RoleHit], int] | None = None,
+    *, selected: tuple[list[RoleHit], int] | None = None, show_query_terms: bool = True,
 ) -> str:
     """A `--role` result: "nothing matched" and "matched, but none has this role" stay distinct."""
     if selected is None:
@@ -739,7 +742,9 @@ def render_role_search_results(
     if all(rh.weak for rh in kept):
         lead += f"\n{NO_RELIABLE_MATCH}"
     blocks = [lead] + [
-        _role_hit_block(rh, role, show_repos, checkout, outcome.strict_scope)
+        _role_hit_block(
+            rh, role, show_repos, checkout, outcome.strict_scope, show_query_terms=show_query_terms,
+        )
         for rh in kept
     ]
     withheld = n_with_role - len(kept)

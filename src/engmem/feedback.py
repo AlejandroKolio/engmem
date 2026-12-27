@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from engmem import confined
+from engmem import confined, sensitive
 from engmem.output import _escape_controls
 from engmem.spine import Doc
 from engmem.telemetry import SessionRow, _load_json_object, read_session_rows
@@ -122,6 +122,10 @@ def record(
     channel: str,
 ) -> Feedback:
     """Appends one user assessment of a find of `session_id`, or raises `FeedbackError`."""
+    if finding := sensitive.check(
+        session_id=session_id, doc_id=doc_id, assessment=assessment, decision=decision, source=source,
+    ):
+        raise FeedbackError(finding.refusal)
     chosen = parse_assessment(assessment)
     session_id, doc_id = session_id.strip(), doc_id.strip()
     decision_text = _optional_text("decision", decision)

@@ -56,6 +56,7 @@ def mark_superseded(
     store: Path, doc_id: str, superseded_by: str, expected_version: str | None,
     surface: drafts.Surface,
 ) -> str:
+    drafts.check_write_input(doc_id, superseded_by=superseded_by, expected_version=expected_version)
     target = drafts.resolve_write_target(store, doc_id)
     reason = validate_doc_id(superseded_by)
     if reason is not None:

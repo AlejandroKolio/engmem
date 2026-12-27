@@ -303,8 +303,8 @@ store, where every later read would trust them.
 
 `telemetry.jsonl`, `cost.jsonl` and `feedback.jsonl` are appended through
 `confined.append_line` and read through `confined.read_log_lines`, with the same boundary as a
-document: the file itself must not be a link or junction. A plain search appends telemetry, and
-a read appends cost. Before this, a link at one of these names made every search write into a
+document: the file itself must not be a link or junction. When [input checks](output.md#sensitive-input)
+pass, a plain search appends telemetry and a read appends cost. Before this, a link at one of these names made every search write into a
 file outside the store, and that file could be any file the user can write. The readers are
 covered too. A feedback line carries the user's decision text, so `feedback summary` read
 through a link would print whatever the outside file says. Telemetry decides which finds a

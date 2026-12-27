@@ -22,6 +22,12 @@ engmem reads and writes markdown on the machine it runs on. It has two runtime
 dependencies (`pyyaml` and `markdown-it-py`), no server, and makes no network calls — `tests/conftest.py` blocks
 sockets for the whole suite so a new call cannot be added unnoticed.
 
+The [sensitive input check](docs/privacy.md#sensitive-input) is a local safeguard
+for common credential formats in new input. A finding or a checker failure blocks
+covered writes and suppresses retrieval logs. It cannot guarantee that a store is
+free of secrets. Protect notes, versions, local logs and caches as private data.
+Use synthetic examples in reports about missed detections or disclosure.
+
 That shapes what counts as a vulnerability here. Anything that moves store content
 off the machine, or reaches outside the configured store directory, is in scope:
 

@@ -4,6 +4,11 @@ description: Finish an engmem task — save what was learned as a complete sessi
 
 # /engmem.save — finish a task
 
+Omit credentials before preview.
+On `sensitive input` (including `check unavailable`), stop that write.
+Never echo or retry the rejected input. Never save it by hand.
+Report only the refusal. Use `<placeholder>` in a corrected draft.
+
 <!-- engmem-branch: research -->
 Finish the draft `/engmem` started (`sessions/<id>.md`, `status: draft`). Reuse the text
 sent to `engmem draft create` or `engmem_create_draft` and the returned `version`. For a
@@ -267,17 +272,16 @@ Daily mode: set `status: active`. Write through engmem in two calls, never as a 
    named as `expected_version`, or pipe it to
    `engmem draft complete <id> --expected-version <version>`.
 
-Pipe with a quoted delimiter, so nothing in the text is expanded or run: `<<'EOF'` … `EOF` in a
-POSIX shell, with a delimiter no line of the text is; in PowerShell, first
-`$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`, since Windows PowerShell 5.1
-otherwise sends every non-ASCII character as `?`, then `@'` … `'@ |` the command. If a call
-refuses, fix what it names and call again. If complete fails after create succeeded, the draft
-`<id>` stays: `engmem draft complete <id> --expected-version <version>` (MCP:
-`engmem_complete_draft` with that `expected_version`) finishes it later. If you can do neither,
-or a call fails for a reason the document cannot fix, publish nothing: tell the user why and keep
-the text in your reply. Write `sessions/<id>.md` by hand only if the user then asks, in the store
-the first line of `engmem store show` names, and say it was saved outside engmem's checks.
-Without a shell or if resolution fails, never write by hand.
+Pipe with a quoted delimiter absent from the text. In POSIX use `<<'EOF'` … `EOF`.
+In PowerShell set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`, then
+`@'` … `'@ |` the command. If complete fails after create, draft `<id>` stays.
+`engmem draft complete <id> --expected-version <version>` (MCP: `engmem_complete_draft`)
+finishes it later.
+
+**Other failures only.** Fix correctable errors and call again. If blocked or neither
+channel works, say why, keep the text in your reply and publish nothing. Write by hand
+only on explicit request in the store on line one of `engmem store show`. Disclose skipped
+checks. Without a shell or if resolution fails, never write by hand.
 In daily mode skip the research steps below and go to **Finish the replacement**.
 
 <!-- engmem-branch: end -->
@@ -292,14 +296,11 @@ In daily mode skip the research steps below and go to **Finish the replacement**
   - If your runtime exposes the `engmem_complete_draft` MCP tool: call it with `id` set to
     `<id>`, `content` set to the document, and `expected_version` set to the version create
     gave. Prefer it to the shell when you have both.
-  - Otherwise, with a shell: pipe it to
-    `engmem draft complete <id> --expected-version <the version create gave>` with a quoted
-    delimiter, so nothing in the text is expanded or run. In a POSIX shell:
-    `engmem draft complete <id> --expected-version <version> <<'EOF'` … `EOF`, with a
-    delimiter no line of the text is. In PowerShell, first
-    `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`, since Windows PowerShell 5.1
-    otherwise sends every non-ASCII character as `?`, then
-    `@'` … `'@ | engmem draft complete <id> --expected-version <version>`.
+  - Otherwise, pipe it with a quoted delimiter absent from the document.
+    In POSIX use `engmem draft complete <id> --expected-version <the version create gave> <<'EOF'` … `EOF`.
+    In PowerShell, preserve UTF-8 with `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`,
+    then `@'` … `'@ | engmem draft complete <id> --expected-version <version>`.
+    Do not write `sessions/<id>.md` yourself.
   - Either way, it performs the `draft -> active` transition. It refuses unless the document
     on disk is still `status: draft` and your content states `status: active`. If the draft
     changed since you read it, the refusal carries the current draft and its version: read
@@ -308,14 +309,12 @@ In daily mode skip the research steps below and go to **Finish the replacement**
     what changed. If you no longer have the version, pass an empty `expected_version` (or
     `--expected-version ""`): nothing is written, and the refusal carries the current draft
     and its version.
-  - If you can do neither, or it fails for a reason you cannot fix in the document: do not
-    write `sessions/<id>.md` yourself. Tell the user the document was not saved and why, and
-    keep the finished text in your reply; the draft stays a draft, out of search. Only if the
-    user then explicitly asks, write it by hand as `sessions/<id>.md` in the store, and tell
-    them it was saved outside engmem's checks: no version check, no Reuse Log check, no lock.
-    Use the first line of `engmem store show`. Without a shell or if resolution fails,
-    never write by hand. Never infer a workspace from `$ENGMEM_HOME`, `~/.config/engmem/store`
-    or `~/Developer/engmem`.
+  - **Other failures only.** If blocked or neither channel works, tell the user why the
+    document was not saved. Keep the text in your reply. The draft stays out of search.
+    Only if the user explicitly asks, write `sessions/<id>.md` by hand. Say it was saved
+    outside engmem's checks (version, Reuse Log, lock). Use line one of `engmem store show`.
+    Without a shell or if resolution fails, never write by hand. Never infer a workspace from
+    `$ENGMEM_HOME`, `~/.config/engmem/store` or `~/Developer/engmem`.
 
 <!-- engmem-branch: end -->
 ### Finish the replacement
@@ -351,7 +350,8 @@ the Reuse Log.
 
 If you used a store document that `engmem search` did **not** surface (found by grep, by
 memory, or through `related` of a document the search never showed), record it as optional
-front matter, one entry per document:
+front matter, one entry per document.
+Omit the entry on `logging skipped`, including `check unavailable`.
 
 ```yaml
 navigation_miss:
