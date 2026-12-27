@@ -117,18 +117,19 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 4. **The preview.** Show the document and ask once whether to save it.
    Publish as confirmed. Apply requested edits without a second preview.
    Declined, or a reply you cannot read as either: publish nothing.
-5. **Publish** in two calls, never by writing `sessions/<id>.md` yourself. First the front
-   matter alone with `status: draft`: `engmem_create_draft` with `id` and it as `content`
-   (preferred), or pipe it to `engmem draft create <id>`. Then the whole document:
-   `engmem_complete_draft` with `id`, `content` and the version create named as
-   `expected_version`, or pipe it to `engmem draft complete <id> --expected-version <version>`.
+5. **Publish** in two calls. Never write `sessions/<id>.md` yourself.
+   Prefer MCP. Send only front matter with `status: draft` to `engmem_create_draft`
+   (`id`, `content`) or pipe to `engmem draft create <id>`. Send the full text to
+   `engmem_complete_draft` (`id`, `content`, returned version as `expected_version`)
+   or pipe to `engmem draft complete <id> --expected-version <version>`.
    Use a quoted delimiter absent from the text. POSIX uses `<<'EOF'` … `EOF`.
    In PowerShell set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`, then
    `@'` … `'@ |` the command. If complete fails after create, draft `<id>` stays.
    `engmem draft complete <id> --expected-version <version>` (MCP: `engmem_complete_draft`)
    finishes it later.
 
-   **Other failures only.** If you can do neither, say why and keep the text in your reply.
+   **Other failures only.** If you can do neither or no edit fixes the failure,
+   publish nothing, say why and keep the text in your reply.
    Write by hand only on explicit request in the store `engmem store show` names.
    Disclose skipped checks. Replace a taken id. After a fix,
    show it again and publish only after a new confirmation. The daily save ends here.

@@ -34,3 +34,11 @@ def test_unlogged_queries_stay_out_of_navigation_misses(mode, mcp):
     text = render(templates.source("engmem.save.md"), mode=mode, mcp=mcp)
     before_example = text.split("## 5. Navigation misses")[1].split("navigation_miss:")[0]
     assert "Omit the entry on `logging skipped`, including `check unavailable`." in before_example
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+@pytest.mark.parametrize("mcp", [False, True])
+def test_quick_save_stops_when_neither_channel_works_or_no_edit_can_fix_the_failure(mode, mcp):
+    text = render(templates.source("engmem.save.quick.md"), mode=mode, mcp=mcp)
+    fallback = " ".join(text.split("**Other failures only.**")[1].split())
+    assert fallback.startswith("If you can do neither or no edit fixes the failure, publish nothing")
