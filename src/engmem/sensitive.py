@@ -48,7 +48,7 @@ _CONTEXT = re.compile(
     r"|secret[_-]?(?:access[_-]?)?key|(?:access|refresh|auth)?token|api[ _-]?key))"
     r"""['"]?\s*(?:=(?!=)|:(?![:/]))\s*)"""
 )
-_VALUE = re.compile(r"""'[^']*'|"[^"]*"|\$?\{\{[^{}]+\}\}|(?!#)[^\s,;&'"`]+""")
+_VALUE = re.compile(r"""'[^']*'|"[^"]*"|\$?\{\{[^{}]+\}\}|[^\s,;&'"`]+""")
 _BEARER_PROSE = {"authentication", "credentials", "token", "tokens"}
 _PLACEHOLDER = re.compile(
     r"\$\{[^{}]+\}|\$\w+|\$?\{\{[^{}]+\}\}|<[^<>]+>"
@@ -66,6 +66,8 @@ def _detect(line: str) -> str | None:
         if kind == "uri":
             value = match["uri"]
         else:
+            if line.startswith("#", match.end()) and not match[0].endswith("="):
+                continue
             literal = _VALUE.match(line, match.end())
             if not literal:
                 continue

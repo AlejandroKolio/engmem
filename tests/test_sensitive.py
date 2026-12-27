@@ -43,6 +43,14 @@ def test_first_finding_has_only_safe_metadata(token, category):
         assert token not in result and "second" not in result
 
 
+@pytest.mark.parametrize("prefix", ["", "export "])
+def test_hash_adjacent_to_equals_is_part_of_the_shell_value(prefix):
+    assert sensitive.check(document=prefix + "DB_PASSWORD=#Probe731") == sensitive.Finding(
+        "document", 1, "credential assignment"
+    )
+    assert sensitive.check(document=prefix + "DB_PASSWORD= # comment") is None
+
+
 def test_messages_and_input_order():
     finding = sensitive.check(query="token=<placeholder> password=canary123", repo="secret=later")
     assert finding == sensitive.Finding("query", 1, "credential assignment")
