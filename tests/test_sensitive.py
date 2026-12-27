@@ -13,6 +13,7 @@ def test_private_key_openings_in_code_blocks(kind):
 
 @pytest.mark.parametrize(("token", "category"), [
     ("ghp_" + "Ab3" * 12, "GitHub token"),
+    ("https://ghp_" + "Ab3" * 12 + ":<placeholder>@host", "GitHub token"),
     ("github_pat_" + "B" * 22 + "_" + "z" * 59, "GitHub token"),
     ("xoxb-" + "1" * 11 + "-" + "2" * 13 + "-" + "A" * 24, "Slack token"),
     ("AKIA" + "B2" * 8, "AWS access key ID"),
@@ -58,7 +59,7 @@ def test_messages_and_input_order():
     "-----END RSA PRIVATE KEY-----", "ghp_" + "a" * 8, "AKIA" + "Z" * 10,
     "xoxb-12345", "github_pat_" + "Z" * 20,
     "Rotate the password and refresh the API token.",
-    "Bearer credentials in headers", "token=${{ secrets.TOKEN }}",
+    "Use a Bearer token.", "Bearer credentials in headers", "token=${{ secrets.TOKEN }}",
     "Bearer authentication", "Bearer tokens", "token_count=128", "notasecret=hello",
     "token == 'old'", "password: ", 'TOKEN=""', "API_KEY=  # set later", "secret: null",
     "https://api.test/?token=<placeholder>&q=foo",

@@ -35,12 +35,14 @@ _CATEGORIES = {
     "bearer": "Bearer credential",
     "assignment": "credential assignment",
 }
-_CANDIDATE = re.compile(
+_MARKER = re.compile(
     r"(?P<pem>-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----)"
     r"|(?P<github>\b(?:gh[pousr]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{82})\b)"
     r"|(?P<slack>\bxoxb-\d{10,13}-\d{10,13}-[a-zA-Z0-9]{24}\b)"
     r"|(?P<aws>\b(?:AKIA|ASIA)[A-Z0-9]{16}\b)"
-    r"|\b[a-zA-Z][a-zA-Z0-9+.-]{0,31}://[^:/@?#\s]*:(?P<uri>[^/@?#\s]+)@"
+)
+_CONTEXT = re.compile(
+    r"\b[a-zA-Z][a-zA-Z0-9+.-]{0,31}://[^:/@?#\s]*:(?P<uri>[^/@?#\s]+)@"
     r"|(?P<bearer>(?i:\bbearer)\s+)"
     r"|(?P<assignment>(?i:(?:\b|_)(?:(?:pg)?password|passwd|(?:client)?secret"
     r"|secret[_-]?(?:access[_-]?)?key|(?:access|refresh|auth)?token|api[ _-]?key))"
@@ -56,22 +58,23 @@ _PLACEHOLDER = re.compile(
 
 
 def _detect(line: str) -> str | None:
-    for match in _CANDIDATE.finditer(line):
+    marker = _MARKER.search(line)
+    for match in _CONTEXT.finditer(line):
+        if marker and marker.start() <= match.start():
+            break
         kind = match.lastgroup
         if kind == "uri":
             value = match["uri"]
-        elif kind in ("assignment", "bearer"):
+        else:
             literal = _VALUE.match(line, match.end())
             if not literal:
                 continue
             value = literal[0].strip("'\"").strip()
-            if kind == "bearer" and value.lower() in _BEARER_PROSE:
+            if kind == "bearer" and value.rstrip(".!?:)").lower() in _BEARER_PROSE:
                 continue
-        else:
-            return _CATEGORIES[kind]
         if value and not _PLACEHOLDER.fullmatch(value):
             return _CATEGORIES[kind]
-    return None
+    return _CATEGORIES[marker.lastgroup] if marker else None
 
 
 def check(**fields: str | None) -> Finding | None:
