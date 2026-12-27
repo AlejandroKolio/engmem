@@ -179,8 +179,6 @@ def _run_search_for_tool(
     stray_scan_errors = stray_errors(stray_scan_errors, scope)
     for scan_error in stray_scan_errors:
         print(f"engmem-mcp: {scan_error}", file=sys.stderr)
-    # channel="mcp" keeps a Desktop search and a terminal search distinguishable in
-    # telemetry.jsonl; compose writes the row, so the MCP path is never invisible to Gate 1
     text = compose(
         store, result, strays, stray_scan_errors, query, role, session_id, "mcp", scope,
         retain_versions=not read_only, record_cost=not read_only, name_drafts=not read_only,

@@ -312,7 +312,7 @@ def _scope_names(names: tuple[str, ...]) -> str:
     return ", ".join(shown) + (f" and {rest} more" if rest else "")
 
 
-def scope_line(scope: Scope, n_searched: int) -> str:
+def scope_line(scope: Scope, n_searched: int, *, hide_names: bool = False) -> str:
     """The first line of a scoped result: a miss inside a scope is not a miss in the store."""
     if scope.unscoped:
         return f"scope: unscoped ({n_searched} document(s) linked to no repository searched)"
@@ -324,8 +324,9 @@ def scope_line(scope: Scope, n_searched: int) -> str:
     label = "repo" if len(scope.repos) == 1 else "repos"
     if scope.strict_repo:
         label = "strict " + label
+    names = "[hidden]" if hide_names else _scope_names(scope.repos)
     return (
-        f"scope: {label} {_scope_names(scope.repos)} ({n_searched} linked document(s) "
+        f"scope: {label} {names} ({n_searched} linked document(s) "
         f"searched; records linked to no repository are left out)"
     )
 

@@ -1,0 +1,166 @@
+import json
+
+import pytest
+
+from engmem import confined, sensitive
+from engmem.cli import main
+from engmem.telemetry import QUERY_RECORD_MAX
+from support import rpc
+from test_semantic import indexes, vector
+from test_strict_repo import ALPHA, BETA, note
+
+MARKER = "LanternProbe731"
+PRIVATE = f"password={MARKER}"
+DOC = "2701-found"
+OTHER = "2702-unrelated"
+
+
+@pytest.fixture
+def records(store):
+    path = note(store, DOC)
+    note(store, OTHER, BETA)
+    return path
+
+
+@pytest.fixture
+def no_logging(monkeypatch, store):
+    def unexpected(*args, **kwargs):
+        pytest.fail("attempted to append a journal row")
+
+    monkeypatch.setattr(confined, "append_line", unexpected)
+    yield
+    assert not (store / "telemetry.jsonl").exists()
+    assert not (store / "cost.jsonl").exists()
+
+
+def cli(store, capsys, *args, error=False):
+    code = main([*args, "--store", str(store)])
+    out, err = capsys.readouterr()
+    assert code == (2 if error else 0)
+    assert MARKER not in out + err
+    return out
+
+
+def warning(text):
+    assert "warning: sensitive input" in text and "logging skipped" in text
+    assert MARKER not in text
+
+
+@pytest.mark.parametrize("options", [[], ["--exact"], ["--role", "decisions"]])
+def test_query_checked_before_truncation_and_versions_retained(
+    store, records, capsys, options, no_logging
+):
+    query = "Settings" + " " * QUERY_RECORD_MAX + PRIVATE
+    text = cli(store, capsys, "search", query, "--strict-repo", "--repo", ALPHA, *options)
+    warning(text)
+    assert OTHER not in text and f"scope: strict repo {ALPHA}" in text
+    if "--exact" in options:
+        assert DOC not in text and "none found" in text
+        assert not (store / "versions").exists()
+        return
+    assert DOC in text
+    retained, = (store / "versions" / DOC).glob("*.md")
+    assert retained.read_bytes() == records.read_bytes()
+
+
+@pytest.mark.parametrize("options", [[], ["--strict-repo"]])
+def test_private_scope_miss_stays_scoped(store, records, capsys, options, no_logging):
+    text = cli(store, capsys, "search", "Settings", "--repo", PRIVATE, *options)
+    warning(text)
+    assert "0 linked document(s)" in text and DOC not in text and OTHER not in text
+    assert ("scope: strict repo" if options else "scope: repo") in text
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+@pytest.mark.parametrize("tool, arguments", [
+    ("search", {"query": f"Settings {PRIVATE}"}),
+    ("search_by_role", {"query": "Settings", "role": "decisions", "exact": True,
+                        "session_id": PRIVATE}),
+    ("search", {"query": "Settings", "repos": [PRIVATE]}),
+    ("search", {"query": f"Settings {PRIVATE}", "repos": [PRIVATE]}),
+])
+def test_private_mcp_search_then_clean_call_in_one_server(
+    store, records, capsys, tool, arguments, read_only
+):
+    private = rpc.tools_call_msg(1, name=f"engmem_{tool}", arguments={
+        "repo": ALPHA, "strict_repo": True, **arguments,
+    })
+    clean_query = "Settings   résumé"
+    clean = rpc.tools_call_msg(2, arguments={"query": clean_query, "session_id": "draft"})
+    code, replies, raw = rpc.run(store, private, clean, read_only=read_only)
+    out, err = capsys.readouterr()
+    assert code == 0 and MARKER not in raw + out + err
+    result, recovery = (reply["result"] for reply in replies)
+    assert not result.get("isError") and not recovery.get("isError")
+    text = rpc.text(result)
+    warning(text)
+    assert "scope: strict repo" in text and DOC in text and OTHER not in text
+    assert ("cite as" in text) == (not read_only)
+    assert "logging skipped" not in rpc.text(recovery)
+    row, = rpc.telemetry_lines(store)
+    assert row["query"] == clean_query and row["session_id"] == "draft"
+    cost = store / "cost.jsonl"
+    if read_only:
+        assert not cost.exists() and not (store / "versions").exists()
+    else:
+        delivery = json.loads(cost.read_bytes())
+        assert delivery["bytes"] == len(rpc.text(recovery).encode())
+        assert delivery["session_id"] == "draft"
+
+
+@pytest.mark.parametrize("reference", [DOC, PRIVATE, f"{DOC}@{PRIVATE}"])
+@pytest.mark.parametrize("channel", ["cli", "mcp"])
+def test_private_read_or_unresolvable_reference(
+    store, records, capsys, channel, reference, no_logging
+):
+    missing = reference != DOC
+    if channel == "cli":
+        session = [] if missing else ["--session", PRIVATE]
+        text = cli(store, capsys, "read", reference, *session, error=missing)
+    else:
+        args = {"id": reference, "session_id": None if missing else PRIVATE}
+        result, error = rpc.call(store, name="engmem_read", arguments=args)
+        assert error == missing
+        text = rpc.text(result)
+        out, err = capsys.readouterr()
+        assert MARKER not in out + err
+    warning(text)
+    if not missing:
+        assert "Settings." in text and f"{DOC}@" in text
+
+
+@pytest.mark.parametrize("query, repo", [(PRIVATE, ALPHA), ("Settings", PRIVATE)])
+def test_semantic_preserves_query_and_scope(store, records, capsys, monkeypatch, query, repo, no_logging):
+    class Encoder:
+        def __init__(self, directory):
+            pass
+
+        def query(self, text):
+            assert text == query
+            return vector(1.0)
+
+        def passages(self, text):
+            yield vector(0.7)
+
+    monkeypatch.setattr("engmem.semantic.Encoder", Encoder)
+    text = cli(store, capsys, "search", query, "--semantic", "model", "--strict-repo", "--repo", repo)
+    warning(text)
+    assert "scope: strict repo" in text and OTHER not in text
+    if repo == ALPHA:
+        assert f"{DOC}  0.7000" in text
+        index, = indexes()
+        assert MARKER.encode() not in index.read_bytes()
+    else:
+        assert "none found" in text and DOC not in text
+
+
+def test_unavailable_check_keeps_local_scope_and_read(store, records, capsys, monkeypatch, no_logging):
+    def unavailable(line):
+        raise RuntimeError(MARKER)
+
+    monkeypatch.setattr(sensitive, "_detect", unavailable)
+    text = cli(store, capsys, "search", "Settings", "--repo", ALPHA, "--strict-repo")
+    assert DOC in text and OTHER not in text and "scope: strict repo" in text
+    for result in (text, cli(store, capsys, "read", DOC)):
+        warning(result)
+        assert "check unavailable" in result and DOC in result
