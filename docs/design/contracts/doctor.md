@@ -118,6 +118,11 @@ keeps its name and resolved path even if the CLI has no matching workspace. With
 pin, the server selects its store at launch, so the result is `unverified`. A user-written
 Codex entry requires a manual edit because install preserves it.
 
+A configured `--read-only` entry exposes only the two search tools. Both
+`doctor` and `store show` report this restriction alongside the store selection.
+A matching store still counts as a match. The flag says nothing about a shell
+in the same client or a server process started before the configuration changed.
+
 **Removing overrides.** With `--store`, doctor checks what this same shell and directory
 would select without the flag. A workspace binding takes precedence over `ENGMEM_HOME`.
 If the environment selects a store, doctor also checks what a client without either override

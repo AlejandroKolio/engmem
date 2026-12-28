@@ -448,7 +448,9 @@ precedence in the current shell. `store show` prints `store: <path>` on its firs
 line the `engmem.start` template reads before writing a draft — then `source:` (`--store`,
 `ENGMEM_HOME`, `saved choice (<file>)` or `default`), a note when an override hides a saved
 choice, and one line per installed MCP entry (Claude Desktop, Codex): matching, or `mismatch:`
-with the command that rewires it. It reads only; no config is rewritten and no document moves.
+with the command that rewires it. Both `store show` and `doctor` identify entries
+configured with `--read-only` as search-only, independently of the store match.
+Neither command rewrites the config or moves documents.
 A setting file that cannot be used exits 2 with a named cause on both streams from `store show`,
 with or without an override (after the lines above), and from every other command run without
 an override. `store set` never reads the file: it is the repair, overwrites an unusable one and

@@ -703,7 +703,7 @@ def _mcp_findings_and_repair_store(
 def _entry_finding(
     wiring: McpWiring, choice: StoreChoice | None, verdict: WiringVerdict | None
 ) -> Finding:
-    launches = f"{wiring.agent}: {wiring.config} launches the MCP server"
+    launches = f"{wiring.agent}: {wiring.config}{wiring.mode_note} launches the MCP server"
     if wiring.workspace:
         launches += f" with --workspace {wiring.workspace} ({wiring.store})"
     elif wiring.store is not None:
@@ -741,10 +741,11 @@ def _entry_finding(
             f"{launches}, a relative path that depends on the "
             f"directory the client starts it in — {rewire_action(wiring, choice.path)}",
         )
+    actions = "search" if wiring.read_only else "search and write"
     return Finding(
         Status.WARNING, "mcp entry",
-        f"CLI and MCP use different stores — CLI {cli}, MCP {wiring.store} (--store in "
-        f"{wiring.config}); not broken by itself, but they search and write different memories: "
+        f"CLI and MCP use different stores — CLI {cli}, MCP{wiring.mode_note} {wiring.store} "
+        f"(--store in {wiring.config}); not broken by itself, but they {actions} different memories: "
         f"{rewire_action(wiring, choice.path)}, or keep both if that is intended",
     )
 

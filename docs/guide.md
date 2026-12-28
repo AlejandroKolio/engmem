@@ -226,6 +226,10 @@ store path before granting write access. Keep it handy for the next session.
   empty. A search can return `prior context: none found` until you save.
 - **`error`** means a check failed. Follow the advice on that line and run
   doctor again before continuing.
+- **`--read-only` on an MCP entry** means the configured server offers only
+  the two search tools. Even when the stores match, you cannot save through
+  that server. Check which client profile you opened. A shell in the same
+  client can have different permissions.
 - **Different stores** can make a successful save look lost. Compare
   `engmem store show` in the project terminal and the agent's shell. Check
   [store selection](#the-store), including `ENGMEM_HOME` and workspace rules.
@@ -284,8 +288,8 @@ Omit `--store` to compare with the current CLI selection. Exit 0 means the nonce
 version, startup build and store key match. If the nonce differs, repeat with
 a fresh value. If the build differs, check the installed command and restart
 the client. If the store differs, inspect `engmem store show` before saving.
-An older server or a search-only bridge may lack this tool. In that case the
-live build remains unverified. The check reads no notes and creates no probe
+An MCP server launched with `--read-only` omits this tool by design. An older
+server can also lack it. In either case the live build remains unverified. The check reads no notes and creates no probe
 file. It cannot confirm permission to save.
 
 ### Shared skills

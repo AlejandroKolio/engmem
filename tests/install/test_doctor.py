@@ -56,10 +56,12 @@ def _subjects(lines: list[str]) -> set[str]:
     return {line.split(": ", 2)[1] for line in lines[1:]}
 
 
-def _desktop_entry(home: Path, command: str, store: Path | None) -> Path:
+def _desktop_entry(home: Path, command: str, store: Path | None, *options: str) -> Path:
     path = claude_desktop_config_path(home)
     path.parent.mkdir(parents=True, exist_ok=True)
-    args = ["-m", "engmem.cli", "mcp", *(["--store", str(store)] if store is not None else [])]
+    args = ["-m", "engmem.cli", "mcp", *options]
+    if store is not None:
+        args.extend(["--store", str(store)])
     path.write_text(json.dumps({"mcpServers": {"engmem": {"command": command, "args": args}}}),
                     encoding="utf-8")
     return path
@@ -114,6 +116,7 @@ def test_codex_report_names_store_source_executables_sessions_and_wiring(
     assert _with(lines, "ok", "trigger rule")
     [entry] = _with(lines, "ok", "mcp entry")
     assert str(store) in entry and "same store" in entry
+    assert "--read-only" not in entry and "search tools only" not in entry
     [command] = _with(lines, "ok", "mcp command")
     assert sys.executable in command and __version__ in command
 
@@ -216,6 +219,30 @@ def test_an_entry_without_a_store_resolves_at_launch_and_is_unverified(home, tmp
     assert "without --store" in line and str(tmp_path / "notes") in line
 
 
+@pytest.mark.parametrize(("args", "status", "detail"), [
+    (["--store", "~/work"], "ok", "same store"),
+    (["--store", "~/other"], "warning", "different stores"),
+    (["--store", "relative"], "warning", "relative path"),
+    ([], "unverified", "without --store"),
+    (["--workspace", "work"], "ok", "--workspace work"),
+])
+def test_read_only_mcp_entry_reports_configured_mode_and_route(home, capsys, args, status, detail):
+    assert main(["workspace", "create", "work", "--store", str(home / "work")]) == 0
+    assert main(["workspace", "use", "work"]) == 0
+    path = _desktop_entry(home, sys.executable, None, "--read-only", *args)
+    before = path.read_bytes()
+    capsys.readouterr()
+
+    code, lines = _doctor(capsys, "--agent", "claude-desktop")
+
+    assert code == 0, lines
+    [line] = _with(lines, status, "mcp entry")
+    assert detail in line and "search and write" not in line
+    assert "configured" in line and "--read-only" in line and "search tools only" in line
+    assert not _with(lines, "ok", "mcp runtime")
+    assert path.read_bytes() == before
+
+
 def test_an_override_that_hides_the_store_a_client_would_use_is_named(
     home, tmp_path, capsys
 ):
@@ -269,13 +296,16 @@ def test_unmatched_workspace_without_override_is_a_routing_error(home, tmp_path,
 
 
 @pytest.mark.parametrize("workspace", [True, False])
-def test_unresolved_cli_store_preserves_the_mcp_launch_arguments(home, tmp_path, capsys, workspace):
+@pytest.mark.parametrize("read_only", [True, False])
+def test_unresolved_cli_store_preserves_the_mcp_launch_arguments(
+    home, tmp_path, capsys, workspace, read_only
+):
     work = tmp_path / "work"
     assert main(["workspace", "create", "work", "--store", str(work)]) == 0
-    path = _desktop_entry(home, sys.executable, None)
-    if workspace:
-        entry = {"command": sys.executable, "args": ["-m", "engmem.cli", "mcp", "--workspace", "work"]}
-        path.write_text(json.dumps({"mcpServers": {"engmem": entry}}), encoding="utf-8")
+    args = ["--workspace", "work"] if workspace else []
+    if read_only:
+        args.append("--read-only")
+    _desktop_entry(home, sys.executable, None, *args)
     capsys.readouterr()
 
     code, lines = _doctor(capsys, "--agent", "claude-desktop")
@@ -284,6 +314,7 @@ def test_unresolved_cli_store_preserves_the_mcp_launch_arguments(home, tmp_path,
     [line] = _with(lines, "unverified", "mcp entry")
     assert "with --store" not in line and "None" not in line
     assert (f"--workspace work ({work})" if workspace else "without --store") in line
+    assert ("search tools only" in line) == read_only
 
 
 # --- AC-06.3: what is missing or denied, by path, error type and action ---------------------
