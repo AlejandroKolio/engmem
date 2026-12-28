@@ -56,7 +56,7 @@ and `brew install alejandrokolio/tap/engmem` from the [Homebrew tap](https://git
 If your shell can't find `engmem`, [check your PATH](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#install-and-connect-an-agent).
 
 **Want to try it without an agent?** [Run the order retry demo](https://github.com/AlejandroKolio/engmem#try-the-demo).
-For your own project, skip the demo and continue here.
+When you're ready to use your own project, [return to Connect Codex](https://github.com/AlejandroKolio/engmem#connect-codex).
 
 ### Connect Codex
 

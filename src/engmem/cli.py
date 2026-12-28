@@ -115,7 +115,9 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
         description=(
             "Try 'engmem walkthrough retry' without an agent. "
             "For your own project, run 'engmem install --agent codex' "
-            "then 'engmem doctor --agent codex'."
+            "then 'engmem doctor --agent codex'. "
+            "In Codex chat, use $engmem-save-quick and approve the preview if correct. "
+            "In a terminal, find it with 'engmem search KEYWORD'."
         ),
     )
     # argparse's own action, unusually, is the right one here: it prints to stdout and

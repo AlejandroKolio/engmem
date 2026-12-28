@@ -21,13 +21,15 @@ def _help(capsys, *args):
     return " ".join(out.split())
 
 
-def test_root_help_offers_valid_first_steps_before_the_command_list(capsys):
-    intro, separator, _ = _help(capsys).partition("positional arguments:")
+def test_root_help_offers_valid_first_steps_before_the_command_list(capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    intro, separator, _ = _help(capsys).partition("save unfinished work from stdin")
     assert separator
     parser = cli.build_parser()
     for command in ("walkthrough retry", "install --agent codex", "doctor --agent codex"):
         assert f"engmem {command}" in intro
         parser.parse_args(command.split())
+    assert intro.index("engmem doctor") < intro.index("$engmem-save-quick") < intro.index("engmem search")
 
 
 def test_readme_chooses_demo_by_capability_and_pins_the_release_checkout(capsys):
@@ -44,6 +46,10 @@ def test_first_run_explains_empty_memory_and_how_to_check_the_store():
         assert "engmem store show" in text
     assert "uv tool dir --bin" in GUIDE
     assert "type -a engmem" in GUIDE
+    assert "pipx ensurepath" in GUIDE
+    first_save = GUIDE.split("### First save")[1].split("\n### ")[0]
+    assert "[mcp_servers.engmem]" in first_save
+    assert "engmem install --agent codex --store" in first_save
 
 
 def test_quick_start_commands_recover_a_saved_reason_and_source(
