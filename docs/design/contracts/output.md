@@ -72,21 +72,31 @@ so appending it to the block list put it first in line to be cut. `_rendered` re
 bytes before trimming and appends it afterwards; both renderers go through it, so the search
 and `--role` paths cannot drift apart on a rule that only shows up under a full store.
 
-The budget is `MAX_OUTPUT_BYTES - SCOREBOARD_RESERVE`: the scoreboard footer is printed by the
-caller, not by these functions, and still counts against what the reader pays. The two
-trailing notes the caller may add after it — `note: telemetry not recorded (...)` and
-`note: unattributed search — pass --session <draft-id>` (`ENGMEM-SPEC.md` §5, search step 6)
-— draw on the same reserve and are not trimmed. The reserve does not always hold them: the
-unattributed note is 55 bytes, and a scoreboard carrying both of its count notes (`partial
-spine`, `failed to load`) plus that line already exceeds the 128 before any telemetry note, so
-stdout can pass `MAX_OUTPUT_BYTES` on a fully trimmed body. Accepted: both notes are
-diagnostics about the instrument, and truncating them would hide the one thing they say. The
-folded `the store refused writing` note (below) is the longest of them, about 200 bytes plus the
-ids and the error text, and is held to the same rule: never trimmed.
+The ranked section has 3968 UTF-8 bytes available. `_rendered` subtracts
+`SCOREBOARD_RESERVE` (128) from `MAX_OUTPUT_BYTES` (4096), then reserves the
+withheld count and its separator when applicable. The marker
+`[output trimmed to fit 4 KB]` is part of the budget. The withheld count describes
+matches below the selection cutoff, independently of any block lost to trimming.
+Miss messages follow their own short rendering paths.
 
-The `unsaved drafts also match` line (`contracts/scoring.md`, "Drafts that also match") sits
-before the scoreboard and outside the budget too. It names at most `DRAFTS_NAMED_MAX` (5) ids and
-then `+N more`, so it stays bounded as the store grows.
+**Keep the budget on the ranked section.** The 128-byte reserve is an allowance.
+`compose` preserves the store summary (including failed loads), scan diagnostics,
+version references or retention warnings, matching draft notices, and any logging or
+attribution notes that apply. These lines can exceed the reserve even when no
+warnings occur. A `cite as` reference identifies a retained version. Selection happens
+before trimming, so a reference can survive the loss of its hit block. No reference
+is issued for a failed retention. Keep the warning that explains the missing version.
+A shared hard limit would require a separate representation for overflow. Clipping
+the assembled message could silently hide missing sources or incomplete reads.
+
+The CLI prints the text with a final line ending. Count diagnostics separately when
+a client consumes stderr too. MCP returns the text in `content[0].text`. Its UTF-8 byte
+count excludes JSON escaping, framing and the server's stderr. Neither transport has
+a 4096-byte ceiling on the full search response.
+
+The `unsaved drafts also match` line (`contracts/scoring.md`, "Drafts that also match")
+names at most `DRAFTS_NAMED_MAX` (5) ids and then `+N more`. This limits the number
+of names, leaving their encoded size dependent on the ids.
 
 ## Repository links in ordinary scoped results (US-09)
 
@@ -317,7 +327,7 @@ lacks that role. The abbreviation can still mean more than one thing in scope.
 and ranks them after every reliable find; the renderer only says so, in the same order.
 
 - A weak hit's header ends `  [weak candidate]` (`WEAK_TAG`), after `[ambiguous]` or
-  `[role: …]` when either is there, so a block that lost its other lines to the 4 KB trim
+  `[role: …]` when either is there, so a block that lost its other lines to trimming
   still says it. Under its `matched:` line one more line gives the reason, from the words
   alone: `weak candidate: matched 1 of 5 query words (policy) and no identifier — check it
   before relying on it`. When a matched word did not count for being short, the parenthesis
@@ -357,9 +367,8 @@ not touch (AC-14.4).
 
 ## Observed cost (US-16)
 
-The 4 KB cap bounds one search result, and it was easy to read it as the cost of a task. A task
-also reads documents, may run a baseline call, and every search sends more than the rendered
-result. `engmem cost summary --session ID` reports what engmem can actually see, under three
+The ranked section is one part of a search response. A task can include
+several searches, document reads and a baseline call. `engmem cost summary --session ID` reports what engmem can actually see, under three
 labels that never mix: measured by engmem, reported by the client, estimated. Whatever none of
 the three covers is named as missing data.
 
@@ -447,14 +456,15 @@ missing data".
 
 **What is not observed.** The `coverage, not complete:` block always names files opened
 directly (and, when the session has no observed read, says that reading cost is missing) and
-the model's own context outside engmem. It names what a CLI command prints on stderr — load
-warnings and errors, which a shell agent sees too — as not counted (ARCH-002): a delivery is
-the response text, and stderr is the diagnostics channel beside it. A refused read, the only
-case where `_load_sessions` puts an `error:` line on stdout before any response, records no row
-at all. It also names telemetry rows of the session with no
-delivery row, counted as the difference between the two files' counts: a `--read-only` server
-writes no `cost.jsonl` row (owner decision D2: it writes nothing but telemetry), and a search run
-before this file existed or whose row failed to write has none either.
+the model's own context outside engmem. Diagnostics on CLI or MCP stderr are outside the measured response,
+even when the client forwards them to the agent. A refused read records no delivery.
+
+For the requested session, `searches_without_delivery` is the positive part of the
+telemetry row count minus the deduplicated search delivery count. A read-only server
+can increase this gap. So can a cost write failure or a legacy search. The logs have
+no shared operation id. If one search records only telemetry and another records only
+cost, the counts agree. Only the second response contributes to the total. The
+coverage note explains this limitation even when the difference is zero.
 
 **No savings line.** A saving needs the same task done another way and measured. The baseline
 sub-agent writes a plan, it does not do the task, so its cost is a cost of observing, not the
@@ -473,7 +483,7 @@ and opened the file. Replayed against the 20,112-document store with the first q
 the 125 runs of a synthetic retrieval round that searched engmem, the target document's block
 held the answer value in 76 of them with the matched sentence and in 80 with the first sentence.
 Not one answer more anywhere, and four fewer in the supersession-chain questions: a matched
-sentence is longer than a first one, and those results already sit near the 4 KB budget (median
+sentence is longer than a first one, and those results already sit near the ranked section budget (median
 3,850 bytes), so the trim dropped the line that held the value. The agents' follow-up calls
 after a search (median four) were not for a missing value: in 80 of the 125 runs it was already
 shown, and they still opened the target document or grepped for other words.
@@ -494,8 +504,8 @@ text happens to open the excerpt: a Landmines body of `None` next to a primer th
 whitespace-normalised text. A snippet cut with `…` counts by the text before the `…`. A first
 sentence that runs past the excerpt's two lines keeps its snippet.
 
-The trim can separate the two. The primer line comes after all the section lines, and the 4 KB
-trim cuts at a line boundary, so it can keep a `(shown below)` line and cut the primer line it
+The trim can separate the two. The primer line comes after all the section lines, and the renderer
+cuts at a line boundary, so it can keep a `(shown below)` line and cut the primer line it
 points at. The snippet's words would then be gone, and the line would say they are there.
 `render_search_results` checks the trimmed text (`_orphaned_block`): when the last block it kept
 has a `(shown below)` line and ends on a section line, that block's section lines get their own

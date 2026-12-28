@@ -323,5 +323,5 @@ templates prescribe without a shell, and the search shows it.
   `covered files not checked`; a per-repository form of `covers_files` is a later slice.
 - **Only the listed files.** A dependency, a caller or a config the decision also rests on is
   not compared unless it is listed; whether the decision still holds is never judged.
-- **The number of repositories on the line is not capped.** The 4 KB budget trims a block like
+- **The number of repositories on the line is not capped.** The ranked section budget trims a block like
   any other; a record linked to dozens of repositories spends that budget on this line.

@@ -35,13 +35,13 @@ case, or when it or an existing ancestor is the same file as the root, so neithe
 on a case-insensitive filesystem nor a link reaches a protected root. `tools/e2e.py` also refuses
 a run whose stores, with their sandbox copies, would leave less than 2 GB free on the disk.
 
-**One path length.** engmem prints each result's absolute `path:` and trims its output to 4096
-bytes, so a longer store path pushes later blocks past the cut and changes what an arm sees. Every
+**One path length.** Each absolute `path:` counts against the ranked section's 3968-byte
+budget, so a longer store path pushes later blocks past the cut and changes what an arm sees. Every
 sandbox root, Layer 1's (`<out>/sandboxes/<profile>-ppp…`) and Layer 2's
 (`<out>/<stage>/sandboxes/<0000>-ppp…`, the index zero-padded to four digits), is padded to exactly 160
 bytes (`sandbox.padded_root`), and a run whose `--out` is too long to pad is refused before
 anything is written. The stage segment only shortens the padding (by at most 13 bytes, for
-`confirmatory`), so every store path keeps one length and the 4096-byte cut falls in the same place. Every run records `store_path_bytes`. The relevance rule also ignores the
+`confirmatory`), so every store path keeps one length and the ranked section is trimmed at the same point. Every run records `store_path_bytes`. The relevance rule also ignores the
 `path:` line ("Policies"), since the words of a directory name (`longer`, `store`, `sessions`)
 counted as query terms before. Why: two Layer 1 runs of the same code on the blind set at 4kb,
 one under `/tmp/engmem-head/.tmp/…` and one under the repository's `.tmp/`, differed in two E
@@ -49,7 +49,7 @@ outcomes (`c02-reaper-4`, `c03-consent-5`), and two padded runs of equal path le
 different documents when one directory name held a query word. A test runs two results
 directories of different lengths and names and requires the same outcomes and the same steps.
 
-engmem candidate (not changed here): absolute paths spend the 4 KB output budget, so the same
+engmem candidate (not changed here): absolute paths spend the ranked section budget, so the same
 store finds less from a deep directory than from a shallow one. A path relative to the store, or
 a trim that does not count the path line, would remove the dependence.
 

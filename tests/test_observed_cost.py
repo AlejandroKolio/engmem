@@ -314,6 +314,42 @@ def test_a_read_only_search_records_no_delivery(store):
     assert not (store / cost.COST_FILE).exists()
 
 
+@pytest.mark.parametrize("extra_search", [False, True])
+def test_opposite_log_failures_can_hide_missing_deliveries(store, capsys, extra_search):
+    cost_path = store / cost.COST_FILE
+    cost_path.mkdir()
+    first = _cli_ok(capsys, store, "search", QUERY, "--session", SESSION)
+    assert "note: cost not recorded" in first
+    cost_path.rmdir()
+
+    telemetry = store / "telemetry.jsonl"
+    saved = telemetry.rename(store / "saved-log")
+    telemetry.mkdir()
+    second = _cli_ok(capsys, store, "search", QUERY, "--session", SESSION)
+    assert "note: telemetry not recorded" in second
+    telemetry.rmdir()
+    saved.rename(telemetry)
+
+    if extra_search:
+        rpc.run(store, rpc.tools_call_msg(1, arguments={"query": QUERY, "session_id": SESSION}), read_only=True)
+
+    logged = [json.loads(line)["session_id"] for line in telemetry.read_text(encoding="utf-8").splitlines()]
+    assert logged == [SESSION] * (2 if extra_search else 1)
+    summary = _summary(capsys, store)
+    responses = _line(summary, "search responses:")
+    assert responses == f"search responses: 1 delivery(ies), {_delivered(second)} bytes"
+    assert "equal counts can hide missing deliveries" in summary
+    if extra_search:
+        assert "search count gap: 1 " in summary
+    else:
+        assert "search count gap:" not in summary
+
+
+def test_cost_coverage_distinguishes_diagnostics_from_the_tool_response(store, capsys):
+    line = _line(_summary(capsys, store), "- diagnostics")
+    assert "MCP server stderr" in line and "not counted" in line
+
+
 def test_a_search_logged_without_a_delivery_is_named_as_missing(store, capsys):
     rpc.run(store, rpc.tools_call_msg(1, arguments={"query": QUERY, "session_id": SESSION}), read_only=True)
     _cli_ok(capsys, store, "search", QUERY, "--session", SESSION)
@@ -321,8 +357,9 @@ def test_a_search_logged_without_a_delivery_is_named_as_missing(store, capsys):
     out = _summary(capsys, store)
 
     assert _line(out, "search responses:").startswith("search responses: 1 delivery(ies)")
-    assert "with no delivery record, not counted: 1" in out
-    assert "missing data" in _line(out, "- searches of this session in telemetry.jsonl")
+    gap = _line(out, "- search count gap:")
+    assert gap.startswith("- search count gap: 1 (telemetry.jsonl rows minus recorded search deliveries)")
+    assert "--read-only" in gap and "missing data" in gap
 
 
 # ---------------------------------------------------------------------------

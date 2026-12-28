@@ -545,6 +545,21 @@ def _section_hit(anchor, heading, body_text, index=1, level=2, score=1.0, matche
     return SectionHit(section=section, score=score, matched_tokens=matched_tokens or ["leaseguard"])
 
 
+@pytest.mark.parametrize("extra", [-1, 0, 1])
+def test_ranked_result_budget_includes_the_withheld_line(extra):
+    from engmem.output import MAX_OUTPUT_BYTES, SCOREBOARD_RESERVE, TRIM_MARKER, _rendered
+
+    budget = MAX_OUTPUT_BYTES - SCOREBOARD_RESERVE
+    footer = "(1 more document — narrow the query)"
+    prefix = "### widget\n"
+    padding = budget + extra - len(f"{prefix}\n\n{footer}".encode("utf-8"))
+    body = prefix + "x" * padding
+    text = _rendered([body], footer)
+    expected = body if extra <= 0 else prefix + TRIM_MARKER
+    assert text == f"{expected}\n\n{footer}"
+    assert len(text.encode("utf-8")) <= budget
+
+
 def test_the_output_budget_is_four_kilobytes():
     """`TRIM_MARKER` spells "4 KB" out to the reader; the number it quotes lives here."""
     from engmem import output

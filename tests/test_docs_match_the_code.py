@@ -164,6 +164,13 @@ def test_documents_that_state_a_constant_state_the_current_one(module, name, doc
                 )
 
 
+@pytest.mark.parametrize("name", ["README.md", "guide.md", "ENGMEM-SPEC.md", "data-model.md", "output.md"])
+def test_ranked_result_budget_in_docs_excludes_the_reserve(name):
+    budget = _constant("output", "MAX_OUTPUT_BYTES") - _constant("output", "SCOREBOARD_RESERVE")
+    text = next(d for d in DOCS if d.name == name).read_text(encoding="utf-8")
+    assert f"{budget} UTF-8 bytes" in text
+
+
 def test_the_role_vocabulary_the_docs_quote_is_the_one_the_code_defines():
     """Nineteen is asserted in several places, and the number moved once already."""
     from engmem.sections import CANONICAL_ROLES

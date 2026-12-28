@@ -165,7 +165,9 @@ still yours to edit, search with grep or keep under version control.
 
 ## How it works
 
-**Search before planning.** Default search shows up to three matches in at most 4 KB.
+**Search before planning.** Default search ranks up to three matches for display.
+The ranked section gets 3968 UTF-8 bytes of a 4096-byte budget. Source references,
+the store summary and warnings can take the [full response](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#lexical-search) over that budget.
 The agent can read just the sections it needs. In the demo, `--role decisions` limits
 the second command to the decision log.
 

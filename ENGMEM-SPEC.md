@@ -751,10 +751,12 @@ rules below apply when the option is absent.
    matched in which fields), the first 2 lines of the Cold-start primer, their related docs
    (id + path only; no path the block's own `path:` line already shows), plus the locator and
    first line of each matched section (`(shown below)` instead of a first line the primer
-   excerpt already opens with). Total size
-   ≤4 KB (`output.MAX_OUTPUT_BYTES`; the cap was doubled when section locators joined
-   the output),
-   format is paste-able markdown (for the paste bridge).
+   excerpt already opens with). The ranked section gets 3968 UTF-8 bytes
+   (`output.MAX_OUTPUT_BYTES` = 4096 less `SCOREBOARD_RESERVE` = 128), including the
+   withheld count when present. Mark truncation with `[output trimmed to fit 4 KB]`.
+   Keep the pasteable Markdown format. Preserve the scoreboard, version references
+   or retention warnings, draft notices and diagnostic notes outside the trim.
+   The complete CLI response and MCP tool text may exceed 4096 bytes.
 3a. If more documents matched than the three shown, a final line states how many were
    withheld.
 3c. *(US-14, owner decision 2026-10-09)* A hit that matched fewer than two distinct query
@@ -816,8 +818,9 @@ rules below apply when the option is absent.
    Blank or whitespace-only is treated as absent; nothing else is validated (the CLI does
    not know which ids exist, and a search refused because a draft was named a moment too
    early would be the ritual gating the answer, §6).
-   `surfaced` lists the document ids the reader was actually shown, in render order: the
-   three shown hits (a group of near-duplicates is shown as its newest note,
+   `surfaced` lists document ids selected before trimming, in render order. A block
+   removed by the byte limit can still have an entry. Selection includes up to three hits
+   (a group of near-duplicates is shown as its newest note,
    `contracts/output.md`) plus each superseded redirect and every successor its line names. It is
    deliberately wider than `hits` — a redirect target reaches the agent without ever scoring,
    so omitting it would make an honest Reuse Log row look fabricated at review time.
@@ -1098,7 +1101,7 @@ unobserved. Rules: `docs/design/contracts/output.md`, "Observed cost".
 
 ### `engmem cost record-baseline SESSION_ID [--tokens N] [--seconds T] [--call-id ID]` / `engmem cost summary --session ID`
 
-*(US-16, owner decision 2026-10-09)* The 4 KB cap bounds one search result, not a task.
+*(US-16, owner decision 2026-10-09)* The ranked section budget applies per search.
 `cost.jsonl` is an append-only log beside `telemetry.jsonl`, which it leaves unchanged: one line
 per logged search or read response (`op`, a fresh `op_id`, `session_id`, `channel`,
 `bytes` — the UTF-8 size of the whole response text, transport excluded) and one per baseline
@@ -1110,9 +1113,11 @@ as measured by engmem (the same text in two deliveries counts twice; a line repe
 `op_id` counts once); estimated tokens, `ceil(bytes / 3.5)`, labelled an estimate; the
 baseline as measured and reported by the client and tied to its call, or as missing data; a
 `coverage, not complete:` block naming files opened directly, CLI diagnostics on stderr, the
-model's context outside engmem, and telemetry rows with no delivery record (a `--read-only`
-server writes none); and always `savings: not claimed`, since no alternative workflow was
-measured. An unreadable or undecodable log exits 2. Rules: `docs/design/contracts/output.md`,
+model's context outside engmem, MCP server diagnostics and any excess of session
+telemetry rows over recorded search deliveries (a `--read-only` server records no deliveries). Equal counts can
+hide missing deliveries because the logs have no shared operation ID. The report always
+shows `savings: not claimed`, since no alternative workflow was measured. An unreadable
+or undecodable log exits 2. Rules: `docs/design/contracts/output.md`,
 "Observed cost".
 
 ### `engmem export DOC_ID [--out FILE --confirm FINGERPRINT] [--store PATH]`
@@ -1346,7 +1351,7 @@ Assertions (id → expected outcome):
 | G13 | `wip` / terms from the draft doc | the draft is absent from the output; drafts: 1 in the scoreboard |
 | G14 | any query with broken.md present | warning on stderr, results for the remaining docs are still returned |
 | G15 | `nonexistent-term-xyz` | `none found`, exit 0, telemetry result=miss |
-| G16 | `platform` | total output ≤4 KB (top 3, not everything) |
+| G16 | `platform` | top 3 with a withheld count. CLI stdout fits 4096 bytes for this fixture |
 
 ## 9. Deliberately cut — DO NOT BUILD (parked for v0.2+)
 

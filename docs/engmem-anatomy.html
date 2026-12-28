@@ -623,7 +623,7 @@ note: unattributed search — pass --session &lt;draft-id&gt;</code></pre>
               <li>Последняя строка — напоминание: поиск без <code>--session</code> не привязан к черновику. По шаблону агент передаёт id черновика, и тогда этой строки нет.</li>
             </ul></div>
           <div class="io-k">Почему так</div>
-          <div class="io-v"><p>Вывод урезан до 4 КБ — это условие измерения: у канала фиксированный потолок, поэтому его цену можно занести в телеметрию и сравнить с базовым уровнем. Показаны всегда те же три документа, сколько бы ни подошло: тридцать подошедших дают те же три блока плюс одну строку «ещё N». А <code>(1 failed to load)</code> идёт в stdout, а не в stderr: агент читает только stdout, и семь документов вместо восьми выглядели бы для него полным ответом.</p></div>
+          <div class="io-v"><p>На ранжированную часть отведено 3968 байт UTF-8. Телеметрия учитывает эту часть, а запись стоимости — весь текст ответа. Ссылки на версии и сводка могут вывести его за пределы 4096 байт. Если часть документов не прочитана, сводка показывает <code>(1 failed to load)</code> даже клиенту, который получает только stdout.</p></div>
         </div>
       </div>
     </article>
@@ -810,7 +810,8 @@ baseline call (no-memory sub-agent), measured and reported by the client:
   a call with no id: 1840 tokens (reported via cli)
 coverage, not complete:
   - a document opened as a file, not through `engmem read`, is not observed and not counted here
-  - diagnostics a CLI command prints on stderr (load warnings and errors) reach a shell agent too and are not counted
+  - search coverage compares log counts only. Even equal counts can hide missing deliveries
+  - diagnostics a CLI command prints on stderr are not counted. The same applies to MCP server stderr
   - the model's full context outside engmem (the task, the code, its own reasoning) is not measured by this report
 savings: not claimed -- the task was not also done without memory, so nothing measured can be compared against these costs; a baseline call is a cost of observing, not that alternative</code></pre></div>
           <div class="io-k">Почему так</div>
@@ -1709,7 +1710,7 @@ note: unattributed search — pass --session &lt;draft-id&gt;</code></pre>
               <li>The last line is a reminder: a search without <code>--session</code> is tied to no draft. Following the template, the agent passes the draft id, and then the line is gone.</li>
             </ul></div>
           <div class="io-k">Why so</div>
-          <div class="io-v"><p>The 4 KB cap is a condition of measurement: the channel's ceiling is fixed, so its cost can be written to telemetry and compared against a baseline. The same three documents are shown however many matched — thirty matches yield the same three blocks plus a single "N more" line. And <code>(1 failed to load)</code> goes to stdout rather than stderr: the agent reads only stdout, so seven documents instead of eight would look to it like a complete answer.</p></div>
+          <div class="io-v"><p>The ranked section has a budget of 3968 UTF-8 bytes. Telemetry counts this section. The cost log measures the full response text, which can exceed 4096 bytes once version references and the store summary are included. A client reading stdout alone still sees <code>(1 failed to load)</code> in the summary.</p></div>
         </div>
       </div>
     </article>
@@ -1896,7 +1897,8 @@ baseline call (no-memory sub-agent), measured and reported by the client:
   a call with no id: 1840 tokens (reported via cli)
 coverage, not complete:
   - a document opened as a file, not through `engmem read`, is not observed and not counted here
-  - diagnostics a CLI command prints on stderr (load warnings and errors) reach a shell agent too and are not counted
+  - search coverage compares log counts only. Even equal counts can hide missing deliveries
+  - diagnostics a CLI command prints on stderr are not counted. The same applies to MCP server stderr
   - the model's full context outside engmem (the task, the code, its own reasoning) is not measured by this report
 savings: not claimed -- the task was not also done without memory, so nothing measured can be compared against these costs; a baseline call is a cost of observing, not that alternative</code></pre></div>
           <div class="io-k">Why so</div>
