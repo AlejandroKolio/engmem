@@ -42,9 +42,11 @@ later is unreachable here until it is named there.
 A URL holder can still read document excerpts and grow `telemetry.jsonl` with
 searches that pass the input check. A read-only search keeps no
 copy under `versions/` and prints no `cite as` line, because a client behind a bridge cannot save
-a Reuse Log. For the same reason it records no delivery in `cost.jsonl`, and offers neither
-`engmem_read` nor `engmem_record_baseline`, so its logged searches show up in `engmem cost summary` as
-telemetry rows with no delivery record (US-16; `contracts/output.md`, "Observed cost"). Offering
+a Reuse Log. For the same reason it records no delivery in `cost.jsonl` and offers neither
+`engmem_read` nor `engmem_record_baseline`. A logged read-only search attributed to a session
+can increase its `search count gap` in `engmem cost summary`. A missing telemetry row on
+another search can mask that difference (US-16, `contracts/output.md`, "Observed cost").
+Offering
 `engmem_read` there would hand a URL holder every published document whole, not the excerpts a
 search shows. `_handle_read_only_tools_call` passes `read_only=True`, which reaches
 `search_report.compose` as `retain_versions=False, record_cost=False, name_drafts=False`
