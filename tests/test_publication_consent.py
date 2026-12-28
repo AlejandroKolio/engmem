@@ -105,7 +105,7 @@ def test_full_save_consent_depends_on_installed_templates(path):
     text = (REPO_ROOT / path).read_text(encoding="utf-8")
     paragraphs = [" ".join(block.lower().split()) for block in text.split("\n\n")]
     full_save = next(block for block in paragraphs if "publish the final document" in block)
-    assert "templates from this branch" in full_save
+    assert "templates from engmem 0.6.0" in full_save
     assert "0.5.0 templates omit this final question" in full_save
     assert "after upgrading" in full_save and "refresh" in full_save and "instructions" in full_save
 

@@ -16,7 +16,7 @@ before suggesting a change in the storefront repository.
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/AlejandroKolio/engmem/blob/main/LICENSE)
 
-[Try it](https://github.com/AlejandroKolio/engmem#quick-start) · [Connect an agent](https://github.com/AlejandroKolio/engmem#supported-agents) · [What’s new in 0.5.0](https://github.com/AlejandroKolio/engmem/blob/main/docs/releases/0.5.0.md) · [Guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) · [Privacy](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md)
+[Try it](https://github.com/AlejandroKolio/engmem#quick-start) · [Connect an agent](https://github.com/AlejandroKolio/engmem#supported-agents) · [What’s new in 0.6.0](https://github.com/AlejandroKolio/engmem/blob/main/docs/releases/0.6.0.md) · [Guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) · [Privacy](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md)
 
 ## One timeout, two agents, one order
 
@@ -121,7 +121,7 @@ or [hand a task from Codex to Claude Code and back](https://github.com/Alejandro
 ## Try the demo
 
 [Install engmem](https://github.com/AlejandroKolio/engmem#quick-start) if needed. No agent or API key is required.
-The release and development builds can both report 0.5.0. Check which demos you have.
+Engmem 0.6.0 includes the retry demo. Check which demos your installation offers.
 
 ```bash
 engmem walkthrough --help
@@ -149,8 +149,8 @@ uv run --isolated --locked --no-dev scripts/demo.py
 Look for `order-attempts: superseded by order-retries`. The current note explains why
 a retry must reuse the original `request_id` and points to `OrderBook.place_order`.
 
-**You can stop here.** The demo removes its temporary notes and cache. The release
-checkout stays on disk. To [save your own decision](https://github.com/AlejandroKolio/engmem#connect-codex),
+**You can stop here.** The demo removes its temporary notes and cache. The 0.5.0 fallback
+leaves its checkout on disk. To [save your own decision](https://github.com/AlejandroKolio/engmem#connect-codex),
 open your project in a terminal.
 
 ## Where engmem fits
@@ -219,7 +219,7 @@ public repositories and protect it like the source code it describes.
 Saving is manual by default. Optional [capture modes](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#capture-at-milestones)
 can suggest a save or checkpoint unfinished work. Neither publishes a decision.
 
-With the templates from this branch, the agent asks whether to publish the final document
+With the templates from engmem 0.6.0, the agent asks whether to publish the final document
 at the end of a full save. The published 0.5.0 templates omit this final question.
 After upgrading, refresh each client's instructions and restart it. A quick save also
 accepts your edits as approval. [Direct CLI and writable MCP calls](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#who-can-write)
