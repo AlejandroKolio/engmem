@@ -346,9 +346,17 @@ a search or `engmem read` showed, plus a `.gitattributes` that stops git from re
 line endings), `feedback.jsonl` (your usefulness assessments) and `cost.jsonl` (the size of
 each response engmem delivered). engmem has two one-line setting files, both in
 `~/.config/engmem/` (`$XDG_CONFIG_HOME/engmem/`; `%APPDATA%\engmem\` on Windows): `store`, the
-store path, written only by `engmem store set`, and `mode` ([Daily or research mode](#daily-or-research-mode)). `install --store PATH`
-does not save it — `--store` always means "this command only" — and install says so when the
-store it just used is not the one later commands will find:
+store path, written only by `engmem store set`, and `mode` ([Daily or research mode](#daily-or-research-mode)).
+
+`engmem install --agent codex --store PATH` leaves the saved CLI choice unchanged.
+The MCP entry engmem manages for Codex records the absolute path, as does the entry
+for Claude Desktop when you install it. Codex entries you wrote yourself stay untouched.
+Without workspaces, if `ENGMEM_HOME` points to your personal store and you install Codex with
+`--store ~/notes/team`, the managed server will use the team store on restart. A plain
+`engmem search "WidgetCache"` in the same shell still searches your personal store.
+
+Check both paths before saving. To change the CLI default, use `store set`. If
+`ENGMEM_HOME` is set, update or unset it in the shell that starts the client.
 
 ```bash
 engmem store set ~/notes/engmem   # saved choice when no workspace or override applies
@@ -356,12 +364,12 @@ engmem store show                 # the effective store, where it came from, and
                                   # (Claude Desktop, Codex) still pointing at a different store
 ```
 
-If the saved file is unreadable or the store it names is missing, commands stop and name the
-path; they never fall back to another store. `--agent claude-desktop` and `--agent codex`
-record the store in their MCP entry at install time, so after a `store set` re-run the install
-for those agents (`store show` prints the exact command); ChatGPT's `tunnel-client` profile
-records it too, and `store show` does not inspect that profile. No documents are ever moved
-for you.
+If the saved file is unreadable or the store it names is missing, commands that rely on it
+stop and name the path. They never fall back to another store. After changing the CLI store,
+use `engmem store show` to check the MCP entries.
+Follow its instructions to update a mismatched entry, restart the client and
+[verify the running server](#verify-a-running-mcp-client). Review ChatGPT's
+`tunnel-client` profile separately. No documents move when you change stores.
 
 ## Workspaces
 

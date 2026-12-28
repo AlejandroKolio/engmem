@@ -446,8 +446,10 @@ A setting file that cannot be used exits 2 with a named cause on both streams fr
 with or without an override (after the lines above), and from every other command run without
 an override. `store set` never reads the file: it is the repair, overwrites an unusable one and
 exits 0; it also prints the `mismatch:` lines the new choice causes. *(Owner decisions,
-2026-10-08: `install --store X` does not save X — its note points at `engmem store set X`; there
-is no `store unset` — deleting the file restores the default.)*
+2026-10-08: `install --store X` leaves the CLI store setting unchanged. Deleting the file
+restores the default. There is no `store unset`.)* The MCP entries engmem writes for
+Claude Desktop and Codex retain the absolute path to X. When the CLI would select a
+different store, install explains how to check or change that selection.
 
 ### `engmem mode show` / `engmem mode set daily|research`
 

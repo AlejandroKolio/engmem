@@ -212,25 +212,21 @@ engineering-only wording is updated in place to it, and uninstall still removes 
 `tests/support/home.py` carries its own copy of the current and every legacy text, so a change
 to either constant fails a test rather than silently moving the goalposts.
 
-## `--store` is used once, and said to be used once
+## Where the install store persists
 
-`install --store X` creates and initialises `X` and saves it nowhere: `--store` means "this
-command only" on every subcommand, and AC-05.2 forbids an override rewriting the saved choice.
-Making install the one command where the flag also persists would give the same flag two
-meanings, and a test install (`--store /tmp/scratch`) would silently retarget every later
-command. Saving is its own command, `engmem store set X` (`contracts/runtime.md`). Owner decision
-(2026-10-08): install does not save, not even when no choice is saved yet.
+`install --store X` initialises X and leaves the CLI store setting alone, even on the first
+install (AC-05.2, owner decision 2026-10-08). Only `engmem store set X` writes that setting.
+This keeps a test installation from changing the default for later shell commands.
 
-So when `X` is not the store that commands run without `--store` will resolve, install prints a
-second stdout line naming that store, where it came from, and the action: `engmem store set X`,
-or `ENGMEM_HOME=X` when the environment variable is what decides. With registered
-workspaces, inspect `engmem workspace list` and the current project binding instead. Before any note existed,
-install printed `store=X` and said nothing else, and every later draft, search and telemetry row
-went to a different store than the one just created — or failed with "store not found".
-`claude-desktop` gets the note too since US-05: its MCP entry records `X`, but the CLI does not
-read that entry, so without the note Desktop and the shell would search different memories.
-`chatgpt` prints its tunnel steps instead. A saved choice that cannot be read is named in the
-note rather than raised: the install itself used `--store` and succeeded.
+Claude Desktop and the Codex block managed by engmem record the absolute path in the
+MCP launch arguments. A user-written Codex entry stays untouched. The CLI resolves
+its store independently of those entries.
+
+If shell commands would select another store, install names the effective path and source
+on stdout. It suggests updating `ENGMEM_HOME`, checking the project binding with
+`engmem workspace list`, or running `engmem store set X`, according to the source.
+If the selection fails, install reports the cause. The explicit override still worked.
+`chatgpt` prints its tunnel steps separately.
 
 Without `--store`, install resolves the saved choice like every other command; a broken one
 stops install (and uninstall) before anything is written or removed.
