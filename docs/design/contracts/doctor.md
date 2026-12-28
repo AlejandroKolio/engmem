@@ -174,9 +174,10 @@ program, and running it with arguments engmem made up could do anything (`uvx` w
 network), so that entry is stat-checked and reported as not run.
 
 When a managed MCP command needs a new executable, the reinstall hint preserves the
-absolute store path recorded in the client. A workspace name, a store chosen at launch
-or a read-only server cannot be preserved by reinstalling with a fixed path. In those cases doctor suggests
-editing just the command. A missing entry uses the store being checked.
+absolute store path recorded in the client. For a workspace pin, a store chosen at
+launch or a read-only server, doctor suggests editing just the command to keep
+all launch arguments intact. Reinstallation also retains a recognised read-only
+mode. A missing entry uses the store being checked.
 
 **Nothing is taken from the directory doctor runs in.** A project may hold its own `engmem/`
 package or an `engmem.bat`, and doctor is run from inside projects. `python -m` puts the working

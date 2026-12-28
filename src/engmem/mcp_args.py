@@ -29,7 +29,7 @@ class _ConfigParser(argparse.ArgumentParser):
         raise argparse.ArgumentError(None, message)
 
 
-def launch_options(args: tuple[str, ...]) -> argparse.Namespace:
+def launch_options(args: tuple[str, ...], *, strict: bool = False) -> argparse.Namespace:
     parser = _ConfigParser(prog="engmem mcp", add_help=False, exit_on_error=False)
     add_mcp_arguments(parser)
     if args[:1] == ("mcp",):
@@ -43,5 +43,7 @@ def launch_options(args: tuple[str, ...]) -> argparse.Namespace:
         module = i >= 2 and args[i - 2:i] == ("-m", "engmem.cli")
         if module or executable in ("engmem", "engmem.exe"):
             return parser.parse_args(args[i + 1:])
+    if strict:
+        return parser.parse_args(args)
     options, _ = parser.parse_known_args(args)
     return options

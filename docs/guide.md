@@ -193,6 +193,13 @@ installation to refresh the instructions and managed MCP entry. Restart the clie
 and start a new session. The last logged MCP version alone cannot confirm which
 build the client has loaded.
 
+If you added `--read-only` to an existing Codex or Claude Desktop MCP launch,
+reinstalling keeps that server limited to the two search tools, even when you
+change the store. To enable writes intentionally, remove the flag from the
+server arguments and restart the client. This setting applies to that MCP
+server only. It does not restrict commands run in a shell. If installation
+reports invalid MCP arguments, correct them in the named file and retry.
+
 The full save now needs workflow level 2 to publish replacements in the right order.
 If doctor reports an older copy of `engmem.save`, run `engmem install --agent <agent>`
 with your original options and start a new session.
