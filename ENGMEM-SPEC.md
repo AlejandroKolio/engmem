@@ -64,9 +64,13 @@ showing it:
 
 1. Local-first, git-native, LLM-agnostic. Markdown is the source of truth. No databases.
 2. No server/daemon/cloud. No network calls from the CLI at all.
-3. Python ≥3.11. Dependencies: **pyyaml and markdown-it-py only**. CLI scaffolding is
-   argparse (stdlib). Forbidden: click, typer, rich, pydantic, and any other packages.
-4. The CLI is thin and dumb; all the intelligence lives in the prompt templates.
+3. Python ≥3.11. The base install requires only **pyyaml and markdown-it-py**.
+   The CLI uses argparse (stdlib). Only `search --semantic` uses the separately
+   installed E5 packages and model (§5). Other packages, including click, typer,
+   rich and pydantic, remain forbidden.
+4. The CLI is thin and dumb. The engine checks inputs, applies search scope
+   and checks draft versions on completion. The agent judges relevance and
+   chooses what to propose for publication (§6).
 5. Nothing "for future growth": the list of cut features is §9; build none of it.
 
 Update (author-approved exception): constraint 3 admits a second runtime dependency,
@@ -83,10 +87,11 @@ rest of the list is unchanged and still in force.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ CLI `engmem` (Python): twenty-four subcommands, no thinking.  │
+│ CLI `engmem` (Python): twenty-four subcommands, validation,   │
+│ search and storage.                                          │
 ├──────────────────────────────────────────────────────────────┤
-│ Prompt templates (all the intelligence, agent-agnostic       │
-│ markdown): /engmem (start), /engmem.save, /engmem.save.quick │
+│ Prompt templates (agent workflow in Markdown):               │
+│ /engmem (start), /engmem.save, /engmem.save.quick            │
 ├──────────────────────────────────────────────────────────────┤
 │ Store: a folder of markdown docs + git                       │
 └──────────────────────────────────────────────────────────────┘
@@ -152,7 +157,8 @@ superseded_by:                    # id of the doc that superseded this one (empt
 backfilled: false                 # true for docs written after the fact
 tags: [platform, caching]         # domain, lowercase
 entities: [ResponseCacheController, ResponseCache, ETAG, TTL]
-                                  # real classes/endpoints/terms/synonyms; there is no aliases field
+                                  # real classes, endpoints and terms
+aliases: ["cached responses"]     # optional alternate names for this document (§7)
 related:
   - ttl-etag-revalidation-v2       # ids of other docs; the reason goes in a comment
 covers_files: [ResponseCacheController.java]
@@ -189,11 +195,14 @@ fields only (`id`, `title`, `date`, `task_date`, `status`, `tags`, `entities`); 
 telemetry (`backfilled`, `verified_at`, `capture_minutes`) is excluded, since a
 draft cannot know those values yet.
 
+Malformed `aliases` produce a warning. Skip invalid entries or ignore a non-list
+value and keep the document searchable.
+
 Spine validation: **error** (document excluded) — duplicate id, invalid YAML, front matter
 that is not a mapping, an unclosed front-matter block, an unparseable date, an `id`
 containing an embedded newline (breaks the `id == filename stem` invariant and, rendered
 into a `### <id> (...)` result header, forges a second, fabricated result block), a value
-of the wrong type for its field (e.g. `capture_minutes: [1, 2]`, `tags: 5`), an
+of the wrong type for its field except `aliases` (e.g. `capture_minutes: [1, 2]`, `tags: 5`), an
 `OSError` while reading one file itself (permission denied, a dangling symlink, a
 directory in place of the file, *(US-22)* a link or junction that would lead out of the
 store — none of these reach the YAML parser at all), or an `OSError` while listing
@@ -339,7 +348,9 @@ or is complete, stop and require a new choice.
 
 ### `engmem install [--agent claude|copilot-ide|copilot-cli|claude-desktop|codex|skills|chatgpt] [--local] [--hooks] [--store PATH]`
 
-Idempotent (re-running = upgrade, nothing breaks):
+The command is idempotent. Re-running `install` refreshes managed instructions and configuration.
+The package manager upgrades the CLI itself (§9).
+
 1. Creates the store (`sessions/`, `git init` if missing).
 2. Writes the prompt templates, each without the branches the agent can never take, into the
    agent's config: claude → `~/.claude/commands/` (or `.claude/commands/` with `--local`);
@@ -669,7 +680,8 @@ record count. Require a complete store scan even in strict mode. Reject load
 errors and invalid eligible IDs. Each window includes its E5 prefix and
 special tokens within 512 tokens. Reject oversized
 queries. Reuse vectors only for current inputs in a disposable per-store cache,
-replacing the last scope on successful write. See `docs/guide.md` for setup.
+replacing the last scope on successful write. See
+[local semantic search](docs/guide.md#local-semantic-search) for setup.
 
 This mode produces leads outside the research protocol. It skips version snapshots
 and telemetry, rejects `--session`, `--role` and `--exact`, and does not change MCP.
@@ -1137,9 +1149,9 @@ so a link into the store, or the folder a linked `sessions/` points at, counts) 
 Every refusal exits 2, names the cause on both streams and writes nothing anywhere. The front
 matter is rebuilt from an allow-list (`id`, `title`, `date`, `task_date`, `status`, `backfilled`,
 `tags`, `entities`, `covers_files`, `repos`, `verified_at`, `verified_at_commit`, `author`,
-`branch`, `pr`), so `related`, `supersedes`, `superseded_by`, `navigation_miss`, the measurement fields and any
-field engmem does not know are cut, and YAML comments never reach the file. In the body and in
-every kept value, another document's id or file name (with or without a version), a versioned
+`branch`, `pr`), so `aliases`, `related`, `supersedes`, `superseded_by`, `navigation_miss`,
+measurement fields and unknown fields are cut. YAML comments never reach the file.
+In the body and in every kept value, another document's id or file name (with or without a version), a versioned
 citation, a `[[wiki link]]`, the title of a document this one points at, the title of any other
 document of two words or more, and a local path (home and temporary directories, Windows drives
 and shares, Git Bash drives, `~/`, `file://`, the store and the home directory) are replaced by
@@ -1273,7 +1285,7 @@ In daily mode the record has no Reuse Log and no Search Trace, the front
 matter comes from one git call, and the document is created and completed only after the
 confirmation, so a decline creates no draft. Constraints: `docs/design/contracts/prompt-templates.md`.
 
-## 7. Scoring (deterministic, no ML)
+## 7. Lexical scoring (deterministic, no ML)
 
 **Normalization:** NFKC → split into runs of Unicode letters, numbers and combining marks
 (everything else, `_` included, separates) → casefold each token. CamelCase tokens are
@@ -1357,15 +1369,29 @@ Assertions (id → expected outcome):
 
 INDEX.md and any independent index · SQLite · vectors/embeddings except the explicit
 local CLI mode in §5 · log/upgrade/index
-commands (`log` = grep, upgrade lives inside install; `doctor` was parked here too, until the
-owner approved it for US-06, see §5) · FRESH/STALE checks via git diff
-(we write the anchor fields, not the check) · [Decisions]/[Landmines] annotation blocks ·
-a symptom layer · an aliases field · transliteration and stemming · config files (beyond the
+commands (`log` = grep, no built-in CLI updater; `doctor` was parked here too, until the
+owner approved it for US-06, see §5) · automatic FRESH/STALE verdicts from git diff
+([repository snapshots](docs/guide.md#repository-snapshots) compare commits and covered
+files without deciding whether a record still applies) · [Decisions]/[Landmines] annotation blocks ·
+a symptom layer · transliteration and stemming · config files (beyond the
 one-line store setting, §3) ·
-pre-commit hooks · brew · extraction of de-grounded patterns · any cloud interaction.
+pre-commit hooks · extraction of de-grounded patterns · any cloud interaction.
 
-**Built after all, and why** — two entries left this list rather than being quietly
-ignored, which is the failure this section exists to prevent:
+**Current exceptions.** The remaining exclusions still apply.
+
+- **Document aliases.** Ordinary CLI and MCP searches use [alternate names for one
+  document](docs/design/contracts/scoring.md#document-aliases). Exact search ignores them
+  and [export](docs/design/contracts/export.md#front-matter-an-allow-list) drops the field.
+  See [search tests](tests/test_alias_search.py) and [export tests](tests/test_export.py).
+- **Homebrew.** The [external tap](docs/guide.md#install-and-connect-an-agent) provides
+  `brew install alejandrokolio/tap/engmem`. Use `brew update` and `brew upgrade engmem`
+  to upgrade the package. Then run `engmem install` with the original options to
+  [refresh the agent instructions](tests/install/test_upgrade.py).
+- **Local E5.** Only the CLI offers `engmem search "<query>" --semantic MODEL_DIR`.
+  It requires [separate local setup](docs/guide.md#local-semantic-search). A missing
+  model [fails the search](tests/test_semantic.py) without a lexical fallback.
+
+**Built after all, and why** — two earlier exceptions and their rationale.
 
 - **BM25 over section bodies.** Spine-field matching alone could not answer a question
   whose words appear only in prose. It is scored in-process from the same token counts
@@ -1520,8 +1546,8 @@ implementation. Ambiguity is resolved, not assumed away.
 
 **VII. Simplicity and dependency discipline.** Standard library first. A new runtime
 dependency needs an explicit reason the standard library cannot serve, and the author's
-approval. The runtime requires `pyyaml` and `markdown-it-py` and nothing else; CI
-enforces that.
+approval. CI enforces the two base dependencies, `pyyaml` and `markdown-it-py`.
+The optional local E5 setup stays outside the base install (§2).
 
 **VIII. Errors are loud.** No silent `except: pass`, no fallback values papering over broken
 state. A failure names its cause. This one governs the design: the consumer is an agent that
