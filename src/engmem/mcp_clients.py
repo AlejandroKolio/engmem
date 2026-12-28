@@ -112,7 +112,7 @@ def _install_entry(
     _, _, options = _launch(path, current, strict=True)
     workspace = None if explicit_store else options.workspace
     entry = stdio_mcp_entry(store, read_only=options.read_only, workspace=workspace)
-    return entry, workspace is not None
+    return {**current, **entry}, workspace is not None
 
 
 def install_claude_desktop(store: Path, *, explicit_store: bool) -> bool:
@@ -294,8 +294,7 @@ def install_codex_mcp(
         outcome = CodexMcpOutcome.UPDATED
     expected = copy.deepcopy(config)
     # only the two values engmem writes may change; whatever else the table holds is kept
-    kept = current if isinstance(current, dict) else {}
-    expected.setdefault("mcp_servers", {})["engmem"] = {**kept, **entry}
+    expected.setdefault("mcp_servers", {})["engmem"] = entry
     if _parsed_or_none(composed) != expected:
         # an inline `mcp_servers = {}` cannot be extended by a later table header
         raise SetupError(
@@ -417,6 +416,7 @@ class WiringVerdict(enum.StrEnum):
     MATCHES = "matches"
     MISMATCH = "mismatch"
     AT_LAUNCH = "resolved at launch"
+    CLIENT_REGISTRY = "client workspace registry"
     NO_FIXED_BASE = "no fixed base"
     INVALID = "invalid"
 
@@ -424,6 +424,8 @@ class WiringVerdict(enum.StrEnum):
 def wiring_verdict(wiring: McpWiring, store: Path) -> WiringVerdict:
     """How the entry's `--store` compares with `store`, the one this shell resolves."""
     if wiring.store is None:
+        if wiring.workspace is not None:
+            return WiringVerdict.CLIENT_REGISTRY
         return WiringVerdict.AT_LAUNCH
     # a NUL byte, which a JSON or TOML string can carry and no path can; checked in the string
     # because Windows' non-strict realpath returns such a path unchanged instead of raising
@@ -473,16 +475,44 @@ def _launch(
     return (command if isinstance(command, str) else None), args, options
 
 
+CLIENT_REGISTRY_NOTE = (
+    "the client environment may select a different workspace registry. "
+    "Check the client profile and run `engmem workspace list` in that environment."
+)
+_REGISTRY_ENV = {"HOME", "XDG_CONFIG_HOME", "APPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"}
+
+
+def _configures_registry(agent: str, entry: dict) -> bool:
+    env = entry.get("env")
+    keys = set(env) if isinstance(env, dict) else set()
+    forwarded = entry.get("env_vars")
+    if agent == "codex" and isinstance(forwarded, list):
+        keys.update(key for key in forwarded if isinstance(key, str))
+    if sys.platform == "win32":
+        keys = {key.upper() for key in keys}
+    return not keys.isdisjoint(_REGISTRY_ENV)
+
+
+def _workspace_store(agent: str, entry: dict, name: str) -> Path | None:
+    from engmem.workspace_cli import named_store
+    from engmem.workspaces import check_name
+
+    if not _configures_registry(agent, entry):
+        return named_store(name)
+    if not name.strip():
+        raise StoreSettingError("a workspace name is required")
+    check_name(name)
+    return None
+
+
 def _wiring(agent: str, path: Path, entry: dict, managed: bool) -> McpWiring:
     command, args, options = _launch(path, entry)
     value = options.store
     store = Path(value) if value and "\0" in value else store_path_of(value)
     name = options.workspace
     if name is not None:
-        from engmem.workspace_cli import named_store
-
         try:
-            store = named_store(name)
+            store = _workspace_store(agent, entry, name)
         except StoreSettingError as exc:
             raise SetupError(f"{path}: {exc}") from exc
     return McpWiring(agent, path, store, managed, command, args, name, options.read_only)

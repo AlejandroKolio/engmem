@@ -118,6 +118,13 @@ keeps its name and resolved path even if the CLI has no matching workspace. With
 pin, the server selects its store at launch, so the result is `unverified`. A user-written
 Codex entry requires a manual edit because install preserves it.
 
+A named workspace can depend on the client profile's environment. For example,
+`XDG_CONFIG_HOME` selects the directory containing the registry. If the profile
+can change that location, both `doctor` and `store show` report the workspace
+name and leave the match unverified. They do not print environment values or
+resolve the name in either registry. Doctor skips both runtime logs.
+An explicit absolute `--store` remains independent of the registry.
+
 A configured `--read-only` entry exposes only the two search tools. Both
 `doctor` and `store show` report this restriction alongside the store selection.
 A matching store still counts as a match. The flag says nothing about a shell

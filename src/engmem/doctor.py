@@ -39,6 +39,7 @@ from engmem.install import (
 from engmem.checkpoints import probe_checkpoint_write
 from engmem.integrity import integrity_errors
 from engmem.mcp_clients import (
+    CLIENT_REGISTRY_NOTE,
     codex_config_path,
     codex_home,
     MCP_CONFIGS,
@@ -704,8 +705,11 @@ def _entry_finding(
     wiring: McpWiring, choice: StoreChoice | None, verdict: WiringVerdict | None
 ) -> Finding:
     launches = f"{wiring.agent}: {wiring.config}{wiring.mode_note} launches the MCP server"
-    if wiring.workspace:
-        launches += f" with --workspace {wiring.workspace} ({wiring.store})"
+    if wiring.workspace is not None:
+        launches += f" with --workspace {wiring.workspace}"
+        if wiring.store is None:
+            return Finding(Status.UNVERIFIED, "mcp entry", f"{launches} — {CLIENT_REGISTRY_NOTE}")
+        launches += f" ({wiring.store})"
     elif wiring.store is not None:
         launches += f" with --store {_shown(wiring.store)}"
     else:
