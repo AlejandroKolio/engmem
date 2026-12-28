@@ -1085,41 +1085,61 @@ Reject a result without that marker. Never retry with a broader scope.
 
 ### Repository snapshots
 
+In CLI and MCP search results, `matched:` shows which fields and terms led to a hit.
+Use `snapshot:` to see what engmem could compare with the current checkout.
+Neither line establishes that the decision still applies.
+
 A save can record `verified_at: {platform-core: <sha>}` when the agent has evidence that
 all decisions for that repository were checked against that commit. Search compares the
-recorded commit with the `HEAD` of the checkout you run it in.
+recorded commit with `HEAD` in the checkout where the CLI or MCP server runs.
 
 ```
 snapshot: platform-core 9c1d2e4: HEAD is now 41aa07b, re-check | widget-cache-client: unknown, no anchor recorded
 ```
 
-`same commit as HEAD (local changes not checked)` means the recorded commit matches
-`HEAD`. Search cannot tell whether an earlier test relied on local edits or whether your
-working files match that commit.
-
-For example, a test may pass only with a local edit to `timer.py`. Even if you later
-undo the edit, that test provides no evidence for the clean commit. Keep the decision,
-`repos` and `covers_files`, omit that repository from `verified_at` and explain the local
-dependency in the first two lines of the primer. Search shows `unknown, no anchor recorded`.
-If the test did pass on a known clean commit, an unrelated edit later leaves that evidence
-intact. Record the commit that passed.
-
-A repository you are not in reads `unknown`, with the reason. Neighbouring repositories
-unknown for the same reason share it: `platform-core, widget-cache-client: unknown, no anchor
-recorded`. An older single `verified_at_commit` counts only when the record names exactly one
-repository.
-
-When `HEAD` has moved and the record lists `covers_files`, the search compares just those
-files between the two commits, so a change somewhere else is not a reason to re-check:
+Here, compare `9c1d2e4` and `41aa07b` in `platform-core`. For `widget-cache-client`,
+there is no recorded commit to compare. When `HEAD` has moved and the record lists
+`covers_files`, search can narrow the comparison to those paths.
 
 ```
 snapshot: platform-core 9c1d2e4: HEAD is now 41aa07b, covered files unchanged (local changes not checked)
 snapshot: platform-core 9c1d2e4: HEAD is now 41aa07b, covered file changed: src/cache/WidgetCache.java, re-check
 ```
 
+- **Same commit or unchanged files.** Both `same commit as HEAD (local changes not checked)`
+  and `covered files unchanged (local changes not checked)` compare committed data only.
+  Review staged and unstaged edits before relying on an earlier test. Rerun it if
+  those edits affect the decision.
+- **Changed file.** Inspect the change to `src/cache/WidgetCache.java` and check whether
+  the decision still holds. If a path starts with `…`, find the full path in `covers_files`.
+- **Incomplete comparison.** With `unknown`, engmem cannot tell whether the commits
+  match. With `covered files not checked`, the commits differ but the files may be
+  unchanged. If the checkout is missing, repeat the search in the right checkout.
+  If the anchor is missing or invalid, check the decision against the current code.
+  If the recorded commit is unavailable locally, compare the covered paths in a
+  checkout containing both commits. In strict scope, `verification unavailable` can
+  replace the reason for either incomplete check. Review the source within that scope.
+- **Replacement.** Follow `superseded by` to the active successor and check its own
+  snapshot. If the successor is unavailable or still a draft, leave the decision open.
+- **Missing line.** `[output trimmed to fit 4 KB]` can mean the snapshot was cut.
+  A missing snapshot gives no assurance. Check the source directly within the
+  selected repositories.
+
+**Recording the evidence.** A test may pass only with a local edit to `timer.py`.
+Even if you later undo the edit, that test provides no evidence for the clean commit.
+Keep the decision, `repos` and `covers_files`, omit that repository from `verified_at`
+and explain the local dependency in the first two lines of the primer.
+Search shows `unknown, no anchor recorded`.
+If the test did pass on a known clean commit, an unrelated edit later leaves that evidence
+intact. Record the commit that passed.
+
+Neighbouring repositories unknown for the same reason share it, as in
+`platform-core, widget-cache-client: unknown, no anchor recorded`. An older single
+`verified_at_commit` counts only when the record names exactly one repository.
+
 Write each covered file as a path from the repository's top-level directory, the way
-`git ls-files` prints it. A bare file name, a file the anchored commit does not have, or a
-record linked to several repositories reads `covered files not checked`, with the reason.
+`git ls-files` prints it. Omitting a directory, naming a file missing from the anchored
+commit or linking the record to several repositories can yield `covered files not checked`.
 
 ## Read, export and write documents
 

@@ -755,11 +755,14 @@ def test_ac_12_4_reverting_the_file_reads_as_unchanged_only_against_the_anchor(
 # both channels ---------------------------------------------------------------------------------
 
 
-def test_local_edits_to_a_covered_file_are_outside_both_commit_checks(store, moved, capsys):
+@pytest.mark.parametrize("staged", [False, True], ids=["unstaged", "staged"])
+def test_local_edits_to_a_covered_file_are_outside_both_commit_checks(store, moved, capsys, staged):
     checkout, anchor, head = moved({"README.md": "readme 2\n"})
     _add(store, "1604-same", head, "[src/a.py]")
     _add(store, "1605-unchanged", anchor, "[src/a.py]")
     _write(checkout, {"src/a.py": "a = 2\n"})
+    if staged:
+        _git(checkout, "add", "--", "src/a.py")
 
     for out in (_cli(store, capsys), _mcp(store)):
         assert _line(out, "1604-same") == (
