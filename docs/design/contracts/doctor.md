@@ -104,19 +104,22 @@ a home-scoped one, argparse's own). 1 and 2 are kept apart on purpose: a script 
 setup is broken" from "doctor was called wrong". Owner decision (2026-10-08): these three codes
 stay, although other commands use 2 for every failure.
 
-**Different stores are a warning, never an error (AC-06.2).** Two stores can be intended, for
-example a Desktop entry kept on a separate memory. The line names both paths and both sources:
-the CLI store with its source, the MCP store as `--store in <config>`. It also gives the
-rewire command, the same one `store show` prints. An entry without `--store` resolves its store
-from the client's own environment at launch, so it is `unverified`. The line also says what
-this shell resolves.
+**Different stores are a warning (AC-06.2).** A client may intentionally use a separate
+store. Doctor reports the CLI selection and the configured MCP arguments. A workspace pin
+keeps its name and resolved path even if the CLI has no matching workspace. With neither
+pin, the server selects its store at launch, so the result is `unverified`. A user-written
+Codex entry requires a manual edit because install preserves it.
 
-**A saved choice that cannot be read is an error line, not exit 2.** Every other command stops
-on it (`contracts/runtime.md`). Doctor reports it and keeps going: the templates, the shell
-command and the MCP entry are still worth checking. When `--store` or `ENGMEM_HOME` picks the
-store, doctor also resolves what a client launched without that override would use (the saved
-choice, else the default). When that differs, it is a warning. When the saved choice behind the
-override is broken, it is an error, because such a client stops on it.
+**Removing overrides.** With `--store`, doctor checks what this same shell and directory
+would select without the flag. A workspace binding takes precedence over `ENGMEM_HOME`.
+If the environment selects a store, doctor also checks what a client without either override
+would use. A different path produces a warning. A broken saved setting behind an override
+remains an error because commands relying on it will fail. Doctor continues the other
+checks and exits 1 on errors.
+
+When the sessions directory is missing, the suggested install command carries the checked
+path explicitly. For Codex and Claude Desktop it also warns that installation pins a managed
+MCP entry to this path, replacing any previous route.
 
 ## Sessions: listed, counted, and written once
 
@@ -169,6 +172,11 @@ because the usual failure passes a stat check: a Python that still exists but no
 engmem (a venv recreated, Homebrew's Python upgraded). Any other shape is the user's own
 program, and running it with arguments engmem made up could do anything (`uvx` would reach the
 network), so that entry is stat-checked and reported as not run.
+
+When a managed MCP command needs a new executable, the reinstall hint preserves the
+absolute store path recorded in the client. A workspace name or a store chosen at launch
+cannot be preserved by reinstalling with a fixed path. In those cases doctor suggests
+editing just the command. A missing entry uses the store being checked.
 
 **Nothing is taken from the directory doctor runs in.** A project may hold its own `engmem/`
 package or an `engmem.bat`, and doctor is run from inside projects. `python -m` puts the working

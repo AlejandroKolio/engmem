@@ -36,6 +36,7 @@ from engmem.scoring import Scope
 from engmem.tokens import valid_exact_query
 from engmem.search_report import compose, search_diagnostics, stray_errors, warning_messages
 from engmem.sections import CANONICAL_ROLES
+from engmem.shell import store_install_hint
 from engmem.spine import (
     Doc,
     LoadResult,
@@ -142,8 +143,7 @@ def _load_store_for_tool(
     if not sessions_dir.is_dir():
         raise _StoreLoadError(
             f"error: store not found: {sessions_dir} does not exist "
-            "(run `engmem install` to create the store, or check the configured "
-            "store path)."
+            f"({store_install_hint(store)}, or check the configured store path)."
         )
 
     result = search_diagnostics(load_store(sessions_dir, _KEPT_DOCS), scope)

@@ -50,6 +50,18 @@ def _cli(capsys, monkeypatch, store: Path, stdin: str | bytes | None, *args: str
     return code, out + err
 
 
+def test_missing_draft_store_hint_keeps_the_override(tmp_path, capsys, monkeypatch):
+    other = tmp_path / "other"
+    monkeypatch.setenv("ENGMEM_HOME", str(other))
+    missing = tmp_path / "missing"
+
+    code, output = _cli(capsys, monkeypatch, missing, DRAFT, "draft", "create", DOC_ID)
+
+    assert code == 2 and "engmem install --store " in output
+    assert str(missing) in output.split("engmem install --store ", 1)[1]
+    assert not missing.exists() and not other.exists()
+
+
 def _version_in(output: str) -> str:
     return output.split("version: ", 1)[1].split(")", 1)[0]
 

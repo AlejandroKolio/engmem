@@ -33,7 +33,8 @@ from support.platform import (
 
 from engmem import __version__
 from engmem.cli import main
-from engmem.mcp_clients import TUNNEL_BRIDGE_STATUS
+from engmem.mcp_clients import shell_argument, TUNNEL_BRIDGE_STATUS
+from engmem.runtime import store_setting_file
 
 
 def _install(agent: str, store: Path, capsys) -> None:
@@ -230,7 +231,97 @@ def test_an_override_that_hides_the_store_a_client_would_use_is_named(
     assert str(saved) in line and "--store" in line
 
 
+@pytest.mark.parametrize("broken", [False, True])
+def test_store_flag_reveals_environment_before_saved_choice(
+    home, tmp_path, monkeypatch, capsys, broken
+):
+    saved, current, probe = (tmp_path / name for name in ("saved", "current", "probe"))
+    (probe / "sessions").mkdir(parents=True)
+    assert main(["store", "set", str(saved)]) == 0
+    if broken:
+        store_setting_file().write_bytes(b"relative\n")
+    monkeypatch.setenv("ENGMEM_HOME", str(current))
+    capsys.readouterr()
+
+    code, lines = _doctor(capsys, "--agent", "chatgpt", "--store", str(probe))
+
+    first, second = [
+        line for line in lines if line.startswith(("warning: store:", "error: saved choice:"))
+    ]
+    assert "without --store" in first and "ENGMEM_HOME" in first and str(current) in first
+    assert str(saved) not in first
+    assert "without --store or ENGMEM_HOME" in second
+    assert ("not an absolute path" if broken else str(saved)) in second
+    assert code == int(broken)
+
+
+def test_unmatched_workspace_without_override_is_a_routing_error(home, tmp_path, capsys):
+    assert main(["workspace", "create", "work", "--store", str(tmp_path / "work")]) == 0
+    probe = tmp_path / "probe"
+    (probe / "sessions").mkdir(parents=True)
+    capsys.readouterr()
+
+    code, lines = _doctor(capsys, "--agent", "chatgpt", "--store", str(probe))
+
+    [line] = _with(lines, "error", "store")
+    assert "without --store" in line and "no workspace matches" in line
+    assert code == 1 and not _with(lines, "error", "saved choice")
+
+
+@pytest.mark.parametrize("workspace", [True, False])
+def test_unresolved_cli_store_preserves_the_mcp_launch_arguments(home, tmp_path, capsys, workspace):
+    work = tmp_path / "work"
+    assert main(["workspace", "create", "work", "--store", str(work)]) == 0
+    path = _desktop_entry(home, sys.executable, None)
+    if workspace:
+        entry = {"command": sys.executable, "args": ["-m", "engmem.cli", "mcp", "--workspace", "work"]}
+        path.write_text(json.dumps({"mcpServers": {"engmem": entry}}), encoding="utf-8")
+    capsys.readouterr()
+
+    code, lines = _doctor(capsys, "--agent", "claude-desktop")
+
+    assert code == 1 and _with(lines, "error", "store")
+    [line] = _with(lines, "unverified", "mcp entry")
+    assert "with --store" not in line and "None" not in line
+    assert (f"--workspace work ({work})" if workspace else "without --store") in line
+
+
 # --- AC-06.3: what is missing or denied, by path, error type and action ---------------------
+
+
+@pytest.mark.parametrize("route", ["store", "workspace", "dynamic", "absent"])
+def test_mcp_repair_preserves_the_client_route(home, tmp_path, capsys, route):
+    selected, pinned = tmp_path / "selected", tmp_path / "client notes"
+    (selected / "sessions").mkdir(parents=True)
+    if route == "workspace":
+        assert main(["workspace", "create", "work", "--store", str(pinned)]) == 0
+    if route != "absent":
+        path = _desktop_entry(home, str(tmp_path / "gone"), pinned if route == "store" else None)
+        if route == "workspace":
+            config = json.loads(path.read_text(encoding="utf-8"))
+            config["mcpServers"]["engmem"]["args"] += ["--workspace", "work"]
+            path.write_text(json.dumps(config), encoding="utf-8")
+    capsys.readouterr()
+
+    code, lines = _doctor(capsys, "--agent", "claude-desktop", "--store", str(selected))
+
+    assert code == 1
+    [line] = _with(lines, "error", "mcp entry" if route == "absent" else "mcp command")
+    if route in ("workspace", "dynamic"):
+        assert "engmem install" not in line and "keep" in line and "args" in line
+    else:
+        target = pinned if route == "store" else selected
+        assert f"engmem install --agent claude-desktop --store {shell_argument(str(target))}" in line
+
+
+@pytest.mark.parametrize("agent", ["claude-desktop", "codex"])
+def test_missing_sessions_explains_the_effect_on_an_mcp_route(home, tmp_path, capsys, agent):
+    _install(agent, tmp_path / "existing", capsys)
+
+    code, lines = _doctor(capsys, "--agent", agent, "--store", str(tmp_path / "missing"))
+
+    [line] = _with(lines, "error", "sessions")
+    assert code == 1 and "managed MCP entry" in line and "only if" in line
 
 
 def test_a_missing_mcp_command_names_the_path_the_error_and_the_fix(home, tmp_path, capsys):
@@ -247,6 +338,27 @@ def test_a_missing_mcp_command_names_the_path_the_error_and_the_fix(home, tmp_pa
     assert "engmem install --agent claude-desktop" in line
     assert code == 1
     assert lines[0].startswith("engmem doctor --agent claude-desktop: 1 error(s)")
+
+
+@pytest.mark.parametrize("python_entry", [True, False])
+def test_user_owned_codex_command_needs_a_hand_edit(home, monkeypatch, capsys, python_entry):
+    monkeypatch.setenv("PATH", str(home))
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    args = ["-m", "engmem.cli", "mcp"] if python_entry else ["mcp"]
+    config.write_text(
+        f'[mcp_servers.engmem]\ncommand = "missing-synthetic-command"\nargs = {json.dumps(args)}\n',
+        encoding="utf-8",
+    )
+
+    code, lines = _doctor(capsys, "--agent", "codex")
+
+    [line] = _with(lines, "error", "mcp command")
+    assert code == 1 and "engmem install" not in line
+    assert f"edit [mcp_servers.engmem] in {config}" in line and "command" in line
+    assert (sys.executable in line) == python_entry
+    if not python_entry:
+        assert "absolute path" in line
 
 
 @requires_posix_modes
@@ -393,6 +505,15 @@ def test_a_missing_store_names_the_path_the_error_and_the_fix(home, tmp_path, sh
     assert code == 1
 
 
+def test_missing_explicit_store_repair_targets_the_checked_path(home, tmp_path, capsys):
+    missing = tmp_path / "missing store"
+    code, lines = _doctor(capsys, "--agent", "claude", "--local", "--store", str(missing))
+
+    [line] = _with(lines, "error", "sessions")
+    assert f"engmem install --agent claude --local --store {shell_argument(str(missing))}" in line
+    assert "store set" not in line and code == 1 and not missing.exists()
+
+
 @requires_permission_enforcement
 def test_a_sessions_directory_denying_writes_is_named(home, tmp_path, shell_path, capsys):
     store = tmp_path / "notes"
@@ -449,7 +570,7 @@ def test_a_broken_saved_choice_is_an_error_and_the_rest_is_still_checked(
     home, tmp_path, shell_path, capsys
 ):
     _install("claude", tmp_path / "notes", capsys)
-    setting = Path(os.environ["XDG_CONFIG_HOME"]) / "engmem" / "store"
+    setting = store_setting_file()
     setting.write_bytes(b"relative/path\n")
 
     code, lines = _doctor(capsys)

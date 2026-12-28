@@ -46,6 +46,7 @@ from engmem.tokens import valid_exact_query
 from engmem.search_report import compose, search_diagnostics, stray_errors, warning_messages
 from engmem.sections import CANONICAL_ROLES
 from engmem.settings import Mode, mode_setting_file, save_mode, saved_mode
+from engmem.shell import store_install_hint
 from engmem.spine import Doc, LoadResult, load_store, sessions_dir_unreadable, stray_documents
 from engmem.telemetry import summarize as summarize_telemetry
 
@@ -78,7 +79,7 @@ def _read_sessions(
     if not sessions_dir.is_dir():
         fail(
             f"store not found: {sessions_dir} does not exist "
-            f"(run `engmem install` to create the store, or `engmem store show` to see which "
+            f"({store_install_hint(store)}, or `engmem store show` to see which "
             f"setting chose this path)"
         )
         return None, 2
@@ -657,12 +658,13 @@ def cmd_store_show(args: argparse.Namespace) -> int:
         except StoreSettingError as exc:
             saved, saved_error = None, exc
         if saved is not None and os.path.realpath(saved) != os.path.realpath(choice.path):
+            scope = "for this command only" if choice.source is StoreSource.FLAG else "in this environment"
             print(
                 f"note: {choice.source} overrides the saved choice {saved} "
-                f"({store_setting_file()}) for this command only; the saved choice is unchanged"
+                f"({store_setting_file()}) {scope}. The saved choice is unchanged."
             )
     if not (choice.path / "sessions").is_dir():
-        print(f"warning: {choice.path / 'sessions'} does not exist — run `engmem install` to create it")
+        print(f"warning: {choice.path / 'sessions'} does not exist — {store_install_hint(choice.path)}")
     for line in _wiring_lines(choice.path, mismatches_only=False):
         print(line)
     if saved_error is not None:
@@ -692,7 +694,7 @@ def cmd_store_set(args: argparse.Namespace) -> int:
         return 2
     print(f"engmem store: saved {store} in {setting}")
     if not (store / "sessions").is_dir():
-        print(f"note: {store / 'sessions'} does not exist yet — run `engmem install` to create it")
+        print(f"note: {store / 'sessions'} does not exist yet — {store_install_hint(store)}")
     env = os.environ.get("ENGMEM_HOME")
     if env and env.strip():
         print(
