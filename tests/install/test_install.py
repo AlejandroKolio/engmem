@@ -679,7 +679,10 @@ def test_a_symlinked_instructions_file_is_written_through_not_replaced(env, tmp_
 
 import json
 import os
+import shlex
+import subprocess
 import sys
+import tomllib
 
 
 def test_claude_desktop_install_writes_mcp_server_entry(env, tmp_path):
@@ -984,12 +987,16 @@ def test_the_sandbox_home_is_actually_where_the_code_looks(env):
     )
 
 
-# --- --store is a one-off override, saved nowhere: say so when it matters ---
+STORE_NOTE = "engmem commands run without --store"
+ONE_OFF_NOTE = "note: --store is used by this install only"
 
-STORE_NOTE = "note: --store is used by this install only"
+
+def _store_set_command(store: Path) -> str:
+    path = subprocess.list2cmdline([str(store)]) if sys.platform == "win32" else shlex.quote(str(store))
+    return f"engmem store set {path}"
 
 
-@pytest.mark.parametrize("agent", ["claude", "copilot-ide", "copilot-cli"])
+@pytest.mark.parametrize("agent", ["claude", "copilot-ide", "copilot-cli", "skills"])
 def test_a_store_the_templates_will_not_find_is_named_on_stdout(env, tmp_path, monkeypatch, capsys, agent):
     """The templates resolve $ENGMEM_HOME or the default; an `install --store X` that said nothing
     left every later draft and search in a different store than the one just created."""
@@ -1002,17 +1009,21 @@ def test_a_store_the_templates_will_not_find_is_named_on_stdout(env, tmp_path, m
     lines = capsys.readouterr().out.splitlines()
 
     assert lines[0].startswith(f"engmem installed: store={store}, agent={agent}")
-    notes = [line for line in lines if line.startswith(STORE_NOTE)]
-    assert len(notes) == 1 and f"engmem store set {store}" in notes[0], lines
+    notes = [line for line in lines if STORE_NOTE in line]
+    assert len(notes) == 1 and _store_set_command(store) in notes[0], lines
+    assert notes[0].startswith(ONE_OFF_NOTE)
+    assert "installed templates" in notes[0] and "MCP entry" not in notes[0]
 
 
-def test_a_store_matching_engmem_home_prints_no_store_note(env, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("agent", ["claude", "codex", "claude-desktop"])
+def test_a_store_matching_engmem_home_prints_no_store_note(env, tmp_path, monkeypatch, capsys, agent):
     store = tmp_path / "configured"
     monkeypatch.setenv("ENGMEM_HOME", str(store))
 
-    assert _run_install("--agent", "claude", "--store", str(store)) == 0
+    assert _run_install("--agent", agent, "--store", str(store)) == 0
 
-    assert STORE_NOTE not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert STORE_NOTE not in out and "launches the server with --store" not in out
 
 
 def test_the_default_store_prints_no_store_note(env, monkeypatch, capsys):
@@ -1023,27 +1034,60 @@ def test_the_default_store_prints_no_store_note(env, monkeypatch, capsys):
     assert STORE_NOTE not in capsys.readouterr().out
 
 
-def test_claude_desktop_names_the_store_its_cli_commands_will_use_instead(env, tmp_path, monkeypatch, capsys):
-    """Desktop records the store in its own MCP entry, but the CLI does not read that entry: left
-    unsaid, the two would search different memories (US-05)."""
-    monkeypatch.delenv("ENGMEM_HOME", raising=False)
+@pytest.mark.parametrize(("agent", "client"), [("codex", "Codex"), ("claude-desktop", "Claude Desktop")])
+def test_install_names_both_the_saved_mcp_store_and_the_cli_store(env, tmp_path, capsys, agent, client):
+    home, _ = env
+    store = tmp_path / "team notes"
+
+    assert _run_install("--agent", agent, "--store", str(store)) == 0
+
+    if agent == "codex":
+        config = tomllib.loads((home / ".codex" / "config.toml").read_text(encoding="utf-8"))
+        entry = config["mcp_servers"]["engmem"]
+    else:
+        config = json.loads(claude_desktop_config_path(home).read_text(encoding="utf-8"))
+        entry = config["mcpServers"]["engmem"]
+    assert entry["args"][-2:] == ["--store", str(store)]
+    out = capsys.readouterr().out
+    assert ONE_OFF_NOTE not in out
+    notes = [line for line in out.splitlines() if STORE_NOTE in line]
+    assert len(notes) == 1 and _store_set_command(store) in notes[0], notes
+    assert f"{client}'s MCP entry launches the server with --store {store}" in notes[0]
+    assert f"{STORE_NOTE} use {home / 'Developer' / 'engmem'} (default)" in notes[0]
+    assert ("installed templates" in notes[0]) == (agent == "codex")
+
+
+def test_install_leaves_a_custom_codex_mcp_entry_and_its_store_alone(env, tmp_path, capsys):
+    home, _ = env
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir()
+    custom = b'[mcp_servers.engmem]\ncommand = "custom"\nargs = ["--store", "other"]\n'
+    config.write_bytes(custom)
     store = tmp_path / "elsewhere"
 
-    assert _run_install("--agent", "claude-desktop", "--store", str(store)) == 0
+    assert _run_install("--agent", "codex", "--store", str(store)) == 0
 
-    notes = [l for l in capsys.readouterr().out.splitlines() if l.startswith(STORE_NOTE)]
-    assert len(notes) == 1 and f"engmem store set {store}" in notes[0], notes
-    assert "templates" not in notes[0]
+    assert config.read_bytes() == custom
+    out = capsys.readouterr().out
+    assert "launches the server with --store" not in out
+    notes = [line for line in out.splitlines() if STORE_NOTE in line]
+    assert len(notes) == 1 and "Codex's existing MCP entry is unchanged" in notes[0]
+    assert f"{STORE_NOTE} use {home / 'Developer' / 'engmem'} (default)" in notes[0]
+    assert _store_set_command(store) in notes[0]
 
 
-def test_a_store_other_than_engmem_home_is_named_on_stdout(env, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("ENGMEM_HOME", str(tmp_path / "configured"))
-    store = tmp_path / "elsewhere"
+@pytest.mark.parametrize("agent", ["claude", "codex", "claude-desktop"])
+def test_a_store_other_than_engmem_home_is_named_on_stdout(env, tmp_path, monkeypatch, capsys, agent):
+    configured = tmp_path / "prior notes"
+    monkeypatch.setenv("ENGMEM_HOME", str(configured))
+    store = tmp_path / "team notes"
 
-    assert _run_install("--agent", "claude", "--store", str(store)) == 0
+    assert _run_install("--agent", agent, "--store", str(store)) == 0
 
-    notes = [l for l in capsys.readouterr().out.splitlines() if l.startswith(STORE_NOTE)]
-    assert len(notes) == 1 and f"ENGMEM_HOME={store}" in notes[0], notes
+    notes = [line for line in capsys.readouterr().out.splitlines() if STORE_NOTE in line]
+    assert len(notes) == 1 and f"Set ENGMEM_HOME to {store}" in notes[0], notes
+    assert f"{STORE_NOTE} use {configured} (ENGMEM_HOME)" in notes[0]
+    assert "ENGMEM_HOME=" not in notes[0] and "engmem store set" not in notes[0]
 
 
 def test_a_relative_store_that_resolves_to_engmem_home_prints_no_store_note(env, monkeypatch, capsys):

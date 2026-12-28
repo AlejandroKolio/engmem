@@ -18,6 +18,7 @@ from engmem.claude_hooks import install_hook, reject_hooks_flag, uninstall_hook
 from engmem.mcp_clients import (
     CODEX_MCP_NOTES,
     MCP_CONFIGS,
+    CodexMcpOutcome,
     claude_desktop_entry_present,
     codex_config_path,
     codex_home,
@@ -823,6 +824,7 @@ def _run_install(args: argparse.Namespace) -> int:
     _ensure_store(store)
 
     trigger_outcome: TriggerRuleOutcome | None = None
+    codex_outcome: CodexMcpOutcome | None = None
     conflicts: list[Conflict] = []
     # the one step that can refuse goes first, so a refusal leaves nothing (as Codex's config)
     hook_lines = install_hook(args.local) if args.hooks else []
@@ -861,7 +863,7 @@ def _run_install(args: argparse.Namespace) -> int:
         print(_conflict_note(conflict))
     for line in hook_lines:
         print(line)
-    if args.agent == "codex":
+    if codex_outcome is not None:
         print(f"{CODEX_MCP_NOTES[codex_outcome]} in {codex_config_path()}")
         override = codex_home() / "AGENTS.override.md"
         if override.exists():
@@ -877,7 +879,7 @@ def _run_install(args: argparse.Namespace) -> int:
     if args.agent == "chatgpt":
         print_chatgpt_steps(store)
         return 0
-    note = _store_note(store, args.agent)
+    note = _store_note(store, args.agent, codex_outcome)
     if note is not None:
         print(note)
     return 2 if conflicts else 0
@@ -902,25 +904,31 @@ def _conflict_note(conflict: Conflict) -> str:
     )
 
 
-def _store_note(store: Path, agent: str) -> str | None:
-    """`--store` is a one-off override and is saved nowhere, so say where the commands run
-    without it will look instead — see contracts/install.md."""
+def _store_note(store: Path, agent: str, codex_outcome: CodexMcpOutcome | None) -> str | None:
     who = (
         "engmem commands run without --store"
         if agent == "claude-desktop"
-        else "the installed templates and engmem commands run without --store"
+        else "The installed templates and engmem commands run without --store"
     )
     try:
         later = locate_store(None)
     except StoreSettingError as exc:
         return f"note: {who} will stop with an error until the store selection is fixed: {exc}"
-    # compared resolved: two spellings of one directory are the store they will find
     if store.resolve() == later.path.resolve():
         return None
-    if later.source is StoreSource.WORKSPACE:
-        action = "check `engmem workspace list` and the current project binding"
-    elif later.source is StoreSource.ENV:
-        action = f"set ENGMEM_HOME={store} to use this store"
+
+    if codex_outcome is CodexMcpOutcome.FOREIGN:
+        effect = "Codex's existing MCP entry is unchanged"
+    elif codex_outcome is not None or agent == "claude-desktop":
+        client = "Claude Desktop" if agent == "claude-desktop" else "Codex"
+        effect = f"{client}'s MCP entry launches the server with --store {store}"
     else:
-        action = f"run `engmem store set {shell_argument(str(store))}` to make it their store"
-    return f"note: --store is used by this install only — {who} use {later.path} ({later.source}); {action}"
+        effect = "--store is used by this install only"
+
+    if later.source is StoreSource.WORKSPACE:
+        action = "Check `engmem workspace list` and the current project binding"
+    elif later.source is StoreSource.ENV:
+        action = f"Set ENGMEM_HOME to {store} to use this store"
+    else:
+        action = f"Run `engmem store set {shell_argument(str(store))}` to make it their store"
+    return f"note: {effect}. {who} use {later.path} ({later.source}). {action}."
