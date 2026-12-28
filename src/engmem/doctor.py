@@ -105,8 +105,16 @@ def _cause(exc: OSError) -> str:
     return f"{type(exc).__name__}: {exc.strerror or exc}"
 
 
-def _install_command(agent: str, local: bool) -> str:
-    return f"engmem install --agent {agent}{' --local' if local else ''}"
+def _install_command(agent: str, local: bool, store: Path | None) -> str:
+    command = f"engmem install --agent {agent}{' --local' if local else ''}"
+    return command if store is None else f"{command} --store {shell_argument(str(store))}"
+
+
+def _managed_pin(wiring: McpWiring) -> Path | None:
+    store = wiring.store
+    if not wiring.managed or wiring.workspace or store is None:
+        return None
+    return store if store.is_absolute() and "\0" not in str(store) else None
 
 
 def _unique_fields(pairs: list[tuple]) -> dict:
@@ -193,14 +201,15 @@ def diagnose(agent: str, local: bool, explicit: str | None) -> list[Finding]:
     findings.append(
         Finding(Status.OK, "engmem", f"{__version__}, this command runs from {sys.executable}")
     )
+    mcp, repair_store = _mcp_findings_and_repair_store(agent, choice)
+    install = _install_command(agent, local, repair_store)
     if agent in _SHELL_AGENTS:
-        findings.append(_shell_engmem_finding(agent, local))
-    findings += _template_findings(agent, local)
+        findings.append(_shell_engmem_finding(agent, install))
+    findings += _template_findings(agent, local, install)
     if agent in _SHARED:
-        findings += _shared_skill_findings(agent)
-    findings += _trigger_rule_findings(agent, local)
-    if agent in MCP_CONFIGS:
-        findings += _mcp_findings(agent, choice)
+        findings += _shared_skill_findings(agent, install)
+    findings += _trigger_rule_findings(agent, local, install)
+    findings += mcp
     if agent == "chatgpt":
         if choice is not None:
             findings.append(_assumed_runtime(agent, choice.path))
@@ -270,7 +279,7 @@ def _sessions_findings(choice: StoreChoice, agent: str, local: bool) -> list[Fin
             f"{elsewhere} if your documents are elsewhere",
         )]
     except FileNotFoundError as exc:
-        install = f"{_install_command(agent, local)} --store {shell_argument(str(choice.path))}"
+        install = _install_command(agent, local, choice.path)
         warning = ""
         if agent in MCP_CONFIGS:
             warning = "only if the managed MCP entry should also use this fixed path, "
@@ -396,7 +405,7 @@ def _run_bounded(argv: list[str]) -> tuple[int, str, str]:
         )
 
 
-def _shell_engmem_finding(agent: str, local: bool) -> Finding:
+def _shell_engmem_finding(agent: str, install: str) -> Finding:
     found = on_path("engmem")
     if found is None:
         return Finding(
@@ -407,18 +416,18 @@ def _shell_engmem_finding(agent: str, local: bool) -> Finding:
         )
     return _version_probe(
         "engmem command", [found, "--version"],
-        f"put the engmem you use first on PATH, then re-run `{_install_command(agent, local)}`",
+        f"put the engmem you use first on PATH, then re-run `{install}`",
     )
 
 
-def _shared_skill_findings(agent: str) -> list[Finding]:
+def _shared_skill_findings(agent: str, install: str) -> list[Finding]:
     root = _agent_command_dir(agent, local=False)
     try:
         owners = shared_skills.inspect_owners(root, _shared_files(), TRIGGER_SENTINEL)
         if owners and shared_skills.owner(agent, owners) not in owners:
             return [Finding(
                 Status.WARNING, "shared skills",
-                f"another installation owns these files. Run `{_install_command(agent, False)}` "
+                f"another installation owns these files. Run `{install}` "
                 "to keep them if that installation is removed.",
             )]
     except SetupError as exc:
@@ -426,20 +435,19 @@ def _shared_skill_findings(agent: str) -> list[Finding]:
     return []
 
 
-def _template_findings(agent: str, local: bool) -> list[Finding]:
+def _template_findings(agent: str, local: bool, install: str) -> list[Finding]:
     subject = "skill" if agent in _SKILL_AGENTS else "template"
     mode = copy_mode(agent, local)
     return [
-        _template_finding(subject, path, local, agent, source, mode)
+        _template_finding(subject, path, local, agent, source, mode, install)
         for path, source in _template_paths_for_agent(agent, local).items()
     ]
 
 
 def _template_finding(
-    subject: str, path: Path, local: bool, agent: str, source: str, mode: Mode | None
+    subject: str, path: Path, local: bool, agent: str, source: str, mode: Mode | None, install: str
 ) -> Finding:
     client = _CLIENT_NAMES[agent]
-    install = _install_command(agent, local)
     try:
         text, _bom = read_document(path, depth=4 if agent in _SHARED else None)
     except FileNotFoundError as exc:
@@ -621,11 +629,11 @@ def _mcp_runtime_finding(agent: str, store: Path, where: str) -> Finding:
     )
 
 
-def _trigger_rule_findings(agent: str, local: bool) -> list[Finding]:
+def _trigger_rule_findings(agent: str, local: bool, install: str) -> list[Finding]:
     path = _agent_instructions_file(agent, local)
     if path is None:
         return []
-    findings = [_trigger_rule_finding(path, _install_command(agent, local))]
+    findings = [_trigger_rule_finding(path, install)]
     override = codex_home() / "AGENTS.override.md"
     if agent == "codex" and override.exists():
         findings.append(Finding(
@@ -664,25 +672,32 @@ def _trigger_rule_finding(path: Path, install: str) -> Finding:
     )
 
 
-def _mcp_findings(agent: str, choice: StoreChoice | None) -> list[Finding]:
+def _mcp_findings_and_repair_store(
+    agent: str, choice: StoreChoice | None
+) -> tuple[list[Finding], Path | None]:
+    explicit = choice.path if choice is not None and choice.source is StoreSource.FLAG else None
+    if agent not in MCP_CONFIGS:
+        return [], explicit
     config_path, _find = MCP_CONFIGS[agent]
     try:
         wiring = mcp_wiring(agent)
     except SetupError as exc:
-        return [Finding(Status.ERROR, "mcp entry", f"{agent}: {exc}"), _unresolved_runtime()]
+        return [Finding(Status.ERROR, "mcp entry", f"{agent}: {exc}"), _unresolved_runtime()], None
     if wiring is None:
         fix = "resolve the store error before installing"
         if choice is not None:
-            fix = f"run `engmem install --agent {agent} --store {shell_argument(str(choice.path))}`"
+            fix = f"run `{_install_command(agent, False, choice.path)}`"
         return [Finding(
             Status.ERROR, "mcp entry",
             f"{agent}: no engmem entry in {config_path()} — {fix}",
-        ), _unresolved_runtime()]
+        ), _unresolved_runtime()], explicit
     verdict = wiring_verdict(wiring, choice.path) if choice is not None else None
     findings = [_entry_finding(wiring, choice, verdict), _command_finding(wiring)]
     if choice is not None and verdict is not None:
         findings.append(_configured_runtime(wiring, choice, verdict))
-    return findings
+    if wiring.managed and wiring.workspace:
+        return findings, None
+    return findings, _managed_pin(wiring) or explicit
 
 
 def _entry_finding(
@@ -742,12 +757,10 @@ def _shown(path: Path) -> str:
 
 def _command_finding(wiring: McpWiring) -> Finding:
     python_entry = wiring.args[:2] == ("-m", "engmem.cli")
-    if (
-        wiring.managed and not wiring.workspace and not wiring.read_only
-        and wiring.store is not None and wiring.store.is_absolute() and "\0" not in str(wiring.store)
-    ):
-        pin = shell_argument(str(wiring.store))
-        fix = f"run `engmem install --agent {wiring.agent} --store {pin}` to record this Python's absolute path"
+    pin = _managed_pin(wiring)
+    if pin is not None and not wiring.read_only:
+        install = _install_command(wiring.agent, False, pin)
+        fix = f"run `{install}` to record this Python's absolute path"
     else:
         target = sys.executable if python_entry else "the absolute path of your server executable"
         entry = "[mcp_servers.engmem]" if wiring.agent == "codex" else "mcpServers.engmem"

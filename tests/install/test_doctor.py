@@ -33,7 +33,7 @@ from support.platform import (
 
 from engmem import __version__
 from engmem.cli import main
-from engmem.mcp_clients import shell_argument, TUNNEL_BRIDGE_STATUS
+from engmem.mcp_clients import CODEX_MCP_BEGIN, CODEX_MCP_END, shell_argument, TUNNEL_BRIDGE_STATUS
 from engmem.runtime import store_setting_file
 
 
@@ -314,6 +314,45 @@ def test_mcp_repair_preserves_the_client_route(home, tmp_path, capsys, route):
         assert f"engmem install --agent claude-desktop --store {shell_argument(str(target))}" in line
 
 
+@pytest.mark.parametrize("route", [
+    "store", "read-only", "workspace", "unknown-workspace", "user-owned", "absent",
+])
+def test_codex_setup_repairs_preserve_the_client_route(home, tmp_path, capsys, monkeypatch, route):
+    selected, pinned = tmp_path / "shell store", tmp_path / "client store"
+    _install("skills", selected, capsys)
+    (home / ".agents/skills/engmem/SKILL.md").unlink()
+    shell = _fake_executable(tmp_path / "bin/engmem", "echo engmem old", "echo engmem old")
+    monkeypatch.setenv("PATH", str(shell.parent))
+    monkeypatch.setenv("ENGMEM_HOME", str(selected))
+    args = ["mcp", "--store", str(pinned)]
+    if route in ("workspace", "unknown-workspace"):
+        if route == "workspace":
+            assert main(["workspace", "create", "work", "--store", str(pinned)]) == 0
+        args = ["mcp", "--workspace", "work"]
+    if route == "read-only":
+        args.append("--read-only")
+    if route != "absent":
+        config = home / ".codex/config.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        entry = f'[mcp_servers.engmem]\ncommand = "engmem"\nargs = {json.dumps(args)}\n'
+        if route != "user-owned":
+            entry = f"{CODEX_MCP_BEGIN}\n{entry}{CODEX_MCP_END}\n"
+        config.write_text(entry, encoding="utf-8")
+    capsys.readouterr()
+
+    flags = [] if route == "read-only" else ["--store", str(selected)]
+    code, lines = _doctor(capsys, "--agent", "codex", *flags)
+
+    assert code == 1
+    expected = "engmem install --agent codex"
+    if route not in ("workspace", "unknown-workspace"):
+        target = pinned if route in ("store", "read-only") else selected
+        expected += f" --store {shell_argument(str(target))}"
+    for subject in ("skill", "trigger rule", "shared skills", "engmem command"):
+        [line] = _with(lines, "error" if subject == "skill" else "warning", subject)
+        assert f"`{expected}`" in line
+
+
 @pytest.mark.parametrize("agent", ["claude-desktop", "codex"])
 def test_missing_sessions_explains_the_effect_on_an_mcp_route(home, tmp_path, capsys, agent):
     _install(agent, tmp_path / "existing", capsys)
@@ -510,7 +549,10 @@ def test_missing_explicit_store_repair_targets_the_checked_path(home, tmp_path, 
     code, lines = _doctor(capsys, "--agent", "claude", "--local", "--store", str(missing))
 
     [line] = _with(lines, "error", "sessions")
-    assert f"engmem install --agent claude --local --store {shell_argument(str(missing))}" in line
+    install = f"engmem install --agent claude --local --store {shell_argument(str(missing))}"
+    assert install in line
+    assert all(f"`{install}`" in item for item in _with(lines, "error", "template"))
+    assert f"`{install}`" in _with(lines, "warning", "trigger rule")[0]
     assert "store set" not in line and code == 1 and not missing.exists()
 
 

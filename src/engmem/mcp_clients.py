@@ -86,17 +86,22 @@ def load_json_object(path: Path) -> dict:
     return data
 
 
-def stdio_mcp_entry(store: Path, *, read_only: bool = False) -> dict:
+def stdio_mcp_entry(
+    store: Path, *, read_only: bool = False, workspace: str | None = None
+) -> dict:
     # a bare "engmem" is often not on PATH under an MCP client's minimal launch
     # environment, and relative paths are a documented failure mode
     mode = ["--read-only"] if read_only else []
+    route = ["--workspace", workspace] if workspace is not None else ["--store", str(store)]
     return {
         "command": sys.executable,
-        "args": ["-m", "engmem.cli", "mcp", *mode, "--store", str(store)],
+        "args": ["-m", "engmem.cli", "mcp", *mode, *route],
     }
 
 
-def _install_entry(path: Path, current: object, store: Path) -> dict:
+def _install_entry(
+    path: Path, current: object, store: Path, *, explicit_store: bool
+) -> tuple[dict, bool]:
     if not isinstance(current, dict):
         raise SetupError(f"{path}: invalid engmem server entry — check its command and args")
     command = current.get("command")
@@ -105,10 +110,12 @@ def _install_entry(path: Path, current: object, store: Path) -> dict:
     }:
         raise SetupError(f"{path}: shell launch — update the engmem server by hand to keep its options")
     _, _, options = _launch(path, current, strict=True)
-    return stdio_mcp_entry(store, read_only=options.read_only)
+    workspace = None if explicit_store else options.workspace
+    entry = stdio_mcp_entry(store, read_only=options.read_only, workspace=workspace)
+    return entry, workspace is not None
 
 
-def install_claude_desktop(store: Path) -> None:
+def install_claude_desktop(store: Path, *, explicit_store: bool) -> bool:
     """Merges the `engmem` key into whatever is already on disk, never overwriting wholesale."""
     config_path = claude_desktop_config_path()
     config = load_json_object(config_path)
@@ -118,10 +125,14 @@ def install_claude_desktop(store: Path) -> None:
             f"{config_path} has a `mcpServers` key that is not a JSON object — "
             f"fix it by hand and re-run (refusing to overwrite it)"
         )
-    mcp_servers["engmem"] = _install_entry(config_path, mcp_servers.get("engmem", {}), store)
+    entry, kept_workspace = _install_entry(
+        config_path, mcp_servers.get("engmem", {}), store, explicit_store=explicit_store
+    )
+    mcp_servers["engmem"] = entry
     config["mcpServers"] = mcp_servers
     ensure_directory(config_path.parent, "Claude Desktop config directory")
     replace_user_file(config_path, json.dumps(config, indent=2) + "\n")
+    return kept_workspace
 
 
 def uninstall_claude_desktop() -> tuple[int, int]:
@@ -248,7 +259,9 @@ def _split_codex_block(path: Path, text: str) -> tuple[str, str, str] | None:
     return "".join(lines[:begin]), "".join(lines[begin : end + 1]), "".join(lines[end + 1 :])
 
 
-def install_codex_mcp(store: Path, path: Path | None = None) -> CodexMcpOutcome:
+def install_codex_mcp(
+    store: Path, path: Path | None = None, *, explicit_store: bool
+) -> tuple[CodexMcpOutcome, bool]:
     """Adds or refreshes engmem's own block in `path` (default: $CODEX_HOME's config); an entry
     the user wrote is never rewritten."""
     path = path or codex_config_path()
@@ -262,9 +275,11 @@ def install_codex_mcp(store: Path, path: Path | None = None) -> CodexMcpOutcome:
     split = _split_codex_block(path, existing)
     current = engmem_mcp_server(config)
     if split is None and current is not None:
-        return CodexMcpOutcome.FOREIGN
+        return CodexMcpOutcome.FOREIGN, False
     newline = newline_of(existing) or "\n"
-    entry = stdio_mcp_entry(store) if current is None else _install_entry(path, current, store)
+    entry, kept_workspace = _install_entry(
+        path, {} if current is None else current, store, explicit_store=explicit_store
+    )
     block = _codex_mcp_block(entry, newline)
     if split is None:
         prefix = existing if not existing or existing.endswith(("\n", "\r")) else existing + newline
@@ -275,7 +290,7 @@ def install_codex_mcp(store: Path, path: Path | None = None) -> CodexMcpOutcome:
         refreshed = _refreshed_block(path, current_block, entry) if current is not None else block
         composed = before + refreshed + after
         if composed == existing:
-            return CodexMcpOutcome.PRESENT
+            return CodexMcpOutcome.PRESENT, kept_workspace
         outcome = CodexMcpOutcome.UPDATED
     expected = copy.deepcopy(config)
     # only the two values engmem writes may change; whatever else the table holds is kept
@@ -290,7 +305,7 @@ def install_codex_mcp(store: Path, path: Path | None = None) -> CodexMcpOutcome:
         )
     ensure_directory(path.parent, "Codex config directory")
     replace_user_file(path, composed, bom)
-    return outcome
+    return outcome, kept_workspace
 
 
 def _parsed_or_none(text: str) -> dict | None:

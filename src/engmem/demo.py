@@ -206,7 +206,7 @@ def wire_codex_home(codex_home: Path, store: Path) -> list[str]:
     if not config.exists():
         ensure_directory(codex_home, "Codex config directory")
         write_new(config, _base_codex_config(store))
-    outcome = install_codex_mcp(store, config)
+    outcome, _ = install_codex_mcp(store, config, explicit_store=True)
     instructions = codex_home / "AGENTS.md"
     rule = _append_trigger_rule(instructions)
     rule_note = "already present" if rule is TriggerRuleOutcome.PRESENT else str(rule)
