@@ -218,9 +218,13 @@ to either constant fails a test rather than silently moving the goalposts.
 install (AC-05.2, owner decision 2026-10-08). Only `engmem store set X` writes that setting.
 This keeps a test installation from changing the default for later shell commands.
 
-Claude Desktop and the Codex block managed by engmem record the absolute path in the
-MCP launch arguments. A user-written Codex entry stays untouched. The CLI resolves
-its store independently of those entries.
+New Claude Desktop and managed Codex entries record the absolute path in the
+MCP launch arguments. On refresh, a nonblank `--store` also records an absolute
+path, replacing any workspace name. Without that explicit choice, an existing
+`--workspace NAME` stays in the client profile. Otherwise refreshing the client
+from another project would silently redirect its searches to that project.
+The server resolves the name at launch. A user-written Codex entry stays
+untouched. The CLI resolves and initialises its store independently.
 
 If shell commands would select another store, install names the effective path and source
 on stdout. It suggests updating `ENGMEM_HOME`, checking the project binding with
@@ -237,7 +241,7 @@ The local MCP server normally offers both searches and writes. When an existing
 Claude Desktop entry or managed Codex block requests `--read-only`, refreshing
 the interpreter or changing the store must keep the search-only tool set.
 The installer reads the old launch options before generating the new argument
-list. It writes one canonical `--read-only` flag before `--store`. New entries
+list. It writes one canonical `--read-only` flag before the `--workspace` or `--store` argument. New entries
 keep the default tool set. If the installer cannot parse the existing launch
 arguments, it leaves the client configuration unchanged and names the file to
 repair. This includes opaque shell commands with embedded arguments. A supported

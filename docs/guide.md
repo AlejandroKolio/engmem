@@ -193,6 +193,11 @@ installation to refresh the instructions and managed MCP entry. Restart the clie
 and start a new session. The last logged MCP version alone cannot confirm which
 build the client has loaded.
 
+When repairing Codex skills or the search rule, use the complete command
+printed by `doctor`. The store in that command can differ from your shell's
+store because reinstallation also refreshes the MCP server. For a profile
+pinned by workspace name, keep the command free of `--store` to retain the pin.
+
 If you added `--read-only` to an existing Codex or Claude Desktop MCP launch,
 reinstalling keeps that server limited to the two search tools, even when you
 change the store. To enable writes intentionally, remove the flag from the
@@ -435,6 +440,17 @@ entries, then restart the client. A running server keeps its original store even
 you switch directories or change the fallback. Check the CLI separately with
 `engmem store show` if the agent also uses a shell. Routing cannot prevent an agent
 with filesystem access from opening other stores directly.
+
+If you reinstall Claude Desktop or refresh a managed Codex entry from a work
+project, a server pinned to `personal` keeps using `personal`. The CLI still
+initialises the store it selects in the current directory. Check both choices
+with `engmem store show` before restarting the client.
+
+To deliberately replace the workspace name with a fixed path, use
+`engmem install --agent claude-desktop --store PATH` or
+`engmem install --agent codex --store PATH`. The server keeps any existing
+`--read-only` flag. For a Codex entry you wrote yourself, edit the profile
+directly.
 
 ### Undo a binding
 

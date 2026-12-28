@@ -42,6 +42,14 @@ and `codex` check the shared installation record and reject unsafe paths.
 A missing claim on another installation's files is a warning with the command
 to keep them independently. A damaged record is an error.
 
+A repair of a Codex skill, ownership claim, trigger rule or shell executable
+also runs the MCP installer. The suggested command retains the absolute path
+recorded in a managed entry, even when the shell selects a different store.
+For an existing workspace pin it omits `--store` so installation keeps the
+name. Without a managed route, a path explicitly checked with `--store` also
+applies to the repair. Doctor bases these suggestions on the same entry it
+checks for launch and runtime diagnostics.
+
 ## Replacement integrity
 
 `engmem doctor --integrity [--store PATH]` runs only the store checks in

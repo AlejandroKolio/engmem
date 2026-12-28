@@ -432,6 +432,10 @@ an explicit `--store` wins. Otherwise the most specific bound directory containi
 working directory wins, then the workspace selected by `use`. Without either, refuse.
 Ignore the legacy environment, saved and default choices in workspace mode.
 `engmem workspace mcp NAME [--read-only]` prints a separate server configuration.
+When refreshing an existing Claude Desktop entry or managed Codex block,
+`install` without an explicit store keeps an existing `--workspace NAME` pin.
+A nonblank `install --store PATH` replaces that pin with the absolute path.
+CLI store selection remains independent.
 See `docs/design/contracts/runtime.md` for precedence and upgrade considerations.
 
 ### `engmem store show [--store PATH]` / `engmem store set PATH`
