@@ -28,10 +28,10 @@ contaminated by what the store already told you. It never asks you for it and ne
 on it. This step runs in research mode only; in daily mode, the default, it is skipped
 (see "Daily or research mode" below).
 
-**2. Search, on the record.** `engmem search` limits ranked results to 4 KB.
-Unless [logging is skipped](#sensitive-input), a lexical search writes a row to
-`telemetry.jsonl` with the query, results, hit or miss and bytes of context spent.
-This lets you audit what the agent found and how much context it used.
+**2. Search, on the record.** Unless [logging is skipped](#sensitive-input),
+a lexical search tries to record the query, matches and ranked result size in
+`telemetry.jsonl`. A separate [cost report](#measure-gate-1-telemetry-feedback-and-cost)
+counts the full text of recorded responses.
 
 **3. Work.**
 
@@ -897,8 +897,31 @@ engmem search "SomeController"
 engmem search "XYZ" --store /path/to/store
 ```
 
-Output is a pasteable top-3 (id, path, score, why-matched, cold-start primer excerpt,
-related docs, matched section locators) capped at 4 KB, with a footer scoreboard:
+A lexical search selects up to three top matches. Their blocks can include an id, path,
+score, matching fields, primer excerpt, related documents and section locators.
+The ranked section has **3968 UTF-8 bytes** available (4096 minus a 128-byte reserve).
+The full response can be larger. Use the following boundaries when sizing a client.
+
+| What the client receives | What engmem measures |
+| --- | --- |
+| Ranked section, including the line counting additional matches when present | `telemetry.jsonl` records its UTF-8 size in `context_bytes` |
+| Response text, including version references, draft notices, store summary and any inline warnings | A successful search entry in `cost.jsonl` records the size in `bytes` |
+| CLI stdout | Response text plus the final line ending. Count stderr separately if your client also forwards it |
+| MCP tool result | Measure the decoded `content[0].text` as UTF-8. JSON-RPC framing, escaping and server stderr are outside both figures |
+
+For example, 3968 bytes of ranked results plus 117 bytes of version references and a
+40-byte summary give 4125 bytes of text. Those additions include their preceding line
+breaks. With UTF-8 and LF, CLI stdout occupies 4126 bytes.
+
+The marker `[output trimmed to fit 4 KB]` means part of the ranked section was cut.
+The count of matches below the top three describes ranking, so it can differ from the
+number of blocks lost to trimming. Narrow the query or use `engmem read <id>@<version>`
+for a reference on the `cite as` line. If retention failed, only the current text can
+be checked. A read-only MCP search omits version references and the matching-drafts
+notice. A superseded record can still name a draft successor. The server writes no
+cost row and still attempts telemetry for clean input.
+
+The store summary follows the result even when a block was cut. It looks like
 `docs: N | drafts: N | last doc: Nd ago`. No match prints `prior context: none found`
 (exit 0). Ambiguous short queries (e.g. `MQ` matching both MessageQueue and
 MetricsQuery) return one representative per cluster, marked `ambiguous`. A result that shares
@@ -1272,5 +1295,13 @@ opened as a file is not observed, and the report says so. Tokens are only estima
 only when your client reported them and they were recorded with `engmem cost record-baseline
 <session-id> --tokens N [--seconds T] [--call-id ID]` (MCP: `engmem_record_baseline`);
 otherwise they are listed as missing. The report never claims a saving: nobody did the task
-again without memory, so there is nothing measured to compare with. The 4 KB cap is the size
-of one search result, not the budget of a task.
+again without memory, so there is nothing measured to compare with. The [ranked result budget](#lexical-search)
+applies separately to each search.
+
+Check inline warnings when a write fails. A failed telemetry write can still leave a
+cost entry that counts the warning itself. A failed cost write leaves the response
+out of the total. The summary shows a positive `search count gap` when telemetry
+rows outnumber recorded search deliveries for this session.
+If the first search lost its cost entry and the second lost its telemetry entry, each
+log has one row. The total includes only the second response and the counts give no
+warning about the first. An unreadable log makes the summary exit with code 2.

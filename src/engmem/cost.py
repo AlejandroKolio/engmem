@@ -348,13 +348,16 @@ def render_summary(summary: CostSummary) -> str:
         )
     if summary.searches_without_delivery:
         lines.append(
-            f"  - searches of this session in telemetry.jsonl with no delivery record, not "
-            f"counted: {summary.searches_without_delivery} (a --read-only server, a run before "
-            "this record existed, or a failed write) -- missing data"
+            f"  - search count gap: {summary.searches_without_delivery} "
+            "(telemetry.jsonl rows minus recorded search deliveries) -- missing data "
+            "can result from --read-only, older searches or failed writes"
         )
     lines.append(
-        "  - diagnostics a CLI command prints on stderr (load warnings and errors) reach a shell "
-        "agent too and are not counted"
+        "  - search coverage compares log counts only. Even equal counts can hide missing deliveries"
+    )
+    lines.append(
+        "  - diagnostics a CLI command prints on stderr are not counted. "
+        "The same applies to MCP server stderr"
     )
     lines.append(
         "  - the model's full context outside engmem (the task, the code, its own reasoning) is "
