@@ -605,7 +605,7 @@ def cmd_backfill(args: argparse.Namespace) -> int:
 
 
 def _wiring_line(wiring: McpWiring, store: Path) -> str:
-    where = f"{wiring.agent}: {wiring.config}"
+    where = f"{wiring.agent}: {wiring.config}{wiring.mode_note}"
     verdict = wiring_verdict(wiring, store)
     if wiring.workspace is not None:
         pin = f"--workspace {wiring.workspace}"

@@ -539,6 +539,7 @@ def test_show_reports_a_desktop_entry_on_the_same_store_as_matching(home, settin
 
     out = capsys.readouterr().out
     assert "mismatch" not in out
+    assert "--read-only" not in out and "search tools only" not in out
     assert any(line.startswith("claude-desktop:") and "matches" in line for line in out.splitlines())
 
 
@@ -697,6 +698,26 @@ def _wiring_report(capsys, agent: str) -> str:
     return lines[0]
 
 
+@pytest.mark.parametrize(("args", "detail"), [
+    ([], "without --store"),
+    (["--store", "~/work"], "matches"),
+    (["--store", "relative"], "relative path"),
+    (["--workspace", "work"], "matches"),
+    (["--workspace", "other"], "mismatch:"),
+])
+def test_store_show_reports_read_only_mcp_mode_and_route(home, capsys, args, detail):
+    for name in ("work", "other"):
+        assert main(["workspace", "create", name, "--store", str(home / name)]) == 0
+    assert main(["workspace", "use", "work"]) == 0
+    _codex_entry(home, ["mcp", *args, "--read-only"])
+    capsys.readouterr()
+
+    line = _wiring_report(capsys, "codex")
+
+    assert detail in line
+    assert "configured" in line and "--read-only" in line and "search tools only" in line
+
+
 @pytest.mark.parametrize("launcher", [
     ["engmem"], ["/bin/engmem"], [r"C:\Tools\engmem.exe"], ["python", "-m", "engmem.cli"],
 ])
@@ -708,6 +729,7 @@ def test_wrapper_separator_preserves_server_options(home, setting, tmp_path, cap
     line = _wiring_report(capsys, "claude-desktop")
 
     assert line.startswith("mismatch:") and str(pinned) in line and "keep --read-only" in line
+    assert "search tools only" in line
 
 
 def test_nul_in_home_name_is_invalid_before_expansion(home, setting, capsys):

@@ -408,6 +408,10 @@ class McpWiring:
     workspace: str | None = None
     read_only: bool = False
 
+    @property
+    def mode_note(self) -> str:
+        return " (configured with --read-only, search tools only)" if self.read_only else ""
+
 
 class WiringVerdict(enum.StrEnum):
     MATCHES = "matches"
