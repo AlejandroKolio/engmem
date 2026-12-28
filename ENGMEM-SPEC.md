@@ -398,6 +398,9 @@ The package manager upgrades the CLI itself (§9).
    inside a comment-delimited block engmem owns, written before the skills so a config it
    cannot extend refuses the whole install. An `[mcp_servers.engmem]` the user wrote
    is left untouched. Codex rejects `--local`.
+   When refreshing a managed Codex or Claude Desktop launch, preserve an existing
+   `--read-only` mode even when the executable or store changes. A fresh entry
+   uses the normal tool set.
 7. `--agent chatgpt` writes nothing but the store: ChatGPT runs no local MCP server, so
    install prints the OpenAI Secure MCP Tunnel commands that run `engmem mcp` on this
    machine, and uninstall prints where the connector is removed. engmem itself still makes

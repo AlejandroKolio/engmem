@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from support.home import TRIGGER_RULE
+from support.home import TRIGGER_RULE, claude_desktop_config_path
 from support.paths import REPO_ROOT
 
 from engmem.cli import main
@@ -400,10 +400,13 @@ def _add_before_end(home: Path, text: str) -> None:
     _edit_block(home, "# engmem-mcp-server: end", text + "# engmem-mcp-server: end")
 
 
-def test_a_codex_reinstall_keeps_the_approvals_codex_wrote_into_the_block(env, tmp_path, capsys):
+@pytest.mark.parametrize("read_only", [False, True])
+def test_a_codex_reinstall_keeps_approvals_and_read_only_mode(env, tmp_path, capsys, read_only):
     """Codex writes "always allow" as tables under engmem's own, inside the block."""
     home, _ = env
     _install("--agent", "codex", "--store", str(tmp_path / "old"))
+    if read_only:
+        _edit_block(home, '"--store"', '"--read-only", "--store"')
     _add_before_end(home, CODEX_APPROVALS)
     before_bytes = _codex_config(home).read_bytes()
     before = before_bytes.decode("utf-8").splitlines()
@@ -420,10 +423,45 @@ def test_a_codex_reinstall_keeps_the_approvals_codex_wrote_into_the_block(env, t
     assert len(before) == len(after) and [old for old, _ in changed] == [
         line for line in before if line.startswith("args = ")
     ]
+    mode = ["--read-only"] if read_only else []
+    assert _engmem_entry(home)["args"] == [
+        "-m", "engmem.cli", "mcp", *mode, "--store", str(tmp_path / "new")
+    ]
     assert _engmem_entry(home)["tools"] == {
         "engmem_create_draft": {"approval_mode": "approve"},
         "engmem_search": {"approval_mode": "approve"},
     }
+
+
+@pytest.mark.parametrize(("args", "mode"), [
+    (["mcp", "--store=old", "--read"], ["--read-only"]),
+    (["run", "engmem", "mcp", "--read-only", "--read-only"], ["--read-only"]),
+    (["--read-only", "engmem", "mcp", "--store=--read-only"], []),
+])
+def test_desktop_reinstall_keeps_only_the_servers_read_only_mode(home, tmp_path, args, mode):
+    path = claude_desktop_config_path(home)
+    path.parent.mkdir(parents=True)
+    entry = {"command": "launcher", "args": args}
+    path.write_text(json.dumps({"mcpServers": {"engmem": entry}}), encoding="utf-8")
+    store = tmp_path / "new"
+
+    assert _install("--agent", "claude-desktop", "--store", str(store)) == 0
+
+    updated = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["engmem"]
+    assert updated["args"] == ["-m", "engmem.cli", "mcp", *mode, "--store", str(store)]
+
+
+@pytest.mark.parametrize("agent", ["codex", "claude-desktop"])
+def test_reinstall_refuses_invalid_read_only_args(home, tmp_path, capsys, agent):
+    assert _install("--agent", agent, "--store", str(tmp_path / "old")) == 0
+    path = _codex_config(home) if agent == "codex" else claude_desktop_config_path(home)
+    broken = path.read_bytes().replace(b'"--store"', b'"--read-only", "--store", "--store"')
+    path.write_bytes(broken)
+    capsys.readouterr()
+
+    assert _install("--agent", agent, "--store", str(tmp_path / "new")) == 2
+    assert "invalid MCP args" in capsys.readouterr().out
+    assert path.read_bytes() == broken
 
 
 def test_a_command_key_in_a_subtable_of_the_block_is_left_alone(env, tmp_path, capsys):

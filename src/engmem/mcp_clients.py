@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tomllib
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from engmem.mcp_args import launch_options
 from engmem.runtime import StoreSettingError, fail, store_path_of
@@ -86,13 +86,26 @@ def load_json_object(path: Path) -> dict:
     return data
 
 
-def stdio_mcp_entry(store: Path) -> dict:
+def stdio_mcp_entry(store: Path, *, read_only: bool = False) -> dict:
     # a bare "engmem" is often not on PATH under an MCP client's minimal launch
     # environment, and relative paths are a documented failure mode
+    mode = ["--read-only"] if read_only else []
     return {
         "command": sys.executable,
-        "args": ["-m", "engmem.cli", "mcp", "--store", str(store)],
+        "args": ["-m", "engmem.cli", "mcp", *mode, "--store", str(store)],
     }
+
+
+def _install_entry(path: Path, current: object, store: Path) -> dict:
+    if not isinstance(current, dict):
+        raise SetupError(f"{path}: invalid engmem server entry — check its command and args")
+    command = current.get("command")
+    if isinstance(command, str) and PureWindowsPath(command).stem.casefold() in {
+        "sh", "bash", "zsh", "dash", "fish", "ksh", "cmd", "powershell", "pwsh",
+    }:
+        raise SetupError(f"{path}: shell launch — update the engmem server by hand to keep its options")
+    _, _, options = _launch(path, current, strict=True)
+    return stdio_mcp_entry(store, read_only=options.read_only)
 
 
 def install_claude_desktop(store: Path) -> None:
@@ -105,7 +118,7 @@ def install_claude_desktop(store: Path) -> None:
             f"{config_path} has a `mcpServers` key that is not a JSON object — "
             f"fix it by hand and re-run (refusing to overwrite it)"
         )
-    mcp_servers["engmem"] = stdio_mcp_entry(store)
+    mcp_servers["engmem"] = _install_entry(config_path, mcp_servers.get("engmem", {}), store)
     config["mcpServers"] = mcp_servers
     ensure_directory(config_path.parent, "Claude Desktop config directory")
     replace_user_file(config_path, json.dumps(config, indent=2) + "\n")
@@ -161,15 +174,14 @@ _CODEX_HEADER = "[mcp_servers.engmem]"
 _LINES_RE = re.compile(r"[^\n]*\n|[^\n]+")
 
 
-def _codex_entry_lines(store: Path) -> tuple[str, str, str]:
+def _codex_entry_lines(entry: dict) -> tuple[str, str, str]:
     """The three lines of engmem's block it owns: the header, `command` and `args`."""
-    entry = stdio_mcp_entry(store)
     args = ", ".join(toml_string(arg) for arg in entry["args"])
     return _CODEX_HEADER, f"command = {toml_string(entry['command'])}", f"args = [{args}]"
 
 
-def _codex_mcp_block(store: Path, newline: str) -> str:
-    lines = (CODEX_MCP_BEGIN, *_codex_entry_lines(store), CODEX_MCP_END)
+def _codex_mcp_block(entry: dict, newline: str) -> str:
+    lines = (CODEX_MCP_BEGIN, *_codex_entry_lines(entry), CODEX_MCP_END)
     return newline.join(lines) + newline
 
 
@@ -186,7 +198,7 @@ def _is_one_line(line: str, key: str, kind: type) -> bool:
     return list(parsed) == [key] and isinstance(parsed[key], kind)
 
 
-def _refreshed_block(path: Path, block: str, store: Path) -> str:
+def _refreshed_block(path: Path, block: str, entry: dict) -> str:
     """`block` with its header, `command` and `args` lines regenerated and every later line kept
     byte for byte: Codex writes per-tool approvals below them (contracts/install.md)."""
     lines = _LINES_RE.findall(block)
@@ -200,7 +212,7 @@ def _refreshed_block(path: Path, block: str, store: Path) -> str:
             f"{path}: engmem's block must start with {_CODEX_HEADER}, then `command` and "
             f"`args` on one line each — restore that order, or remove the block and re-run"
         )
-    owned = "".join(new + _ending(old) for new, old in zip(_codex_entry_lines(store), lines[1:4]))
+    owned = "".join(new + _ending(old) for new, old in zip(_codex_entry_lines(entry), lines[1:4]))
     return lines[0] + owned + "".join(lines[4:])
 
 
@@ -247,20 +259,20 @@ def install_codex_mcp(store: Path, path: Path | None = None) -> CodexMcpOutcome:
             f"{path} has an `mcp_servers` key that is not a table — fix it by hand and re-run "
             f"(refusing to rewrite it)"
         )
-    newline = newline_of(existing) or "\n"
-    entry = stdio_mcp_entry(store)
-    block = _codex_mcp_block(store, newline)
     split = _split_codex_block(path, existing)
     current = engmem_mcp_server(config)
+    if split is None and current is not None:
+        return CodexMcpOutcome.FOREIGN
+    newline = newline_of(existing) or "\n"
+    entry = stdio_mcp_entry(store) if current is None else _install_entry(path, current, store)
+    block = _codex_mcp_block(entry, newline)
     if split is None:
-        if current is not None:
-            return CodexMcpOutcome.FOREIGN
         prefix = existing if not existing or existing.endswith(("\n", "\r")) else existing + newline
         composed, outcome = prefix + block, CodexMcpOutcome.ADDED
     else:
         before, current_block, after = split
         # a block whose lines were commented out holds no entry, so nothing in it is kept
-        refreshed = _refreshed_block(path, current_block, store) if current is not None else block
+        refreshed = _refreshed_block(path, current_block, entry) if current is not None else block
         composed = before + refreshed + after
         if composed == existing:
             return CodexMcpOutcome.PRESENT
@@ -427,20 +439,23 @@ def store_argument(args: object) -> Path | None:
         return None
 
 
-def _launch(path: Path, entry: dict) -> tuple[str | None, tuple[str, ...]]:
+def _launch(
+    path: Path, entry: dict, *, strict: bool = False
+) -> tuple[str | None, tuple[str, ...], argparse.Namespace]:
     command = entry.get("command")
     args = entry.get("args", [])
     if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
         raise SetupError(f"{path}: MCP args must be a list of strings")
-    return (command if isinstance(command, str) else None), tuple(args)
+    args = tuple(args)
+    try:
+        options = launch_options(args, strict=strict)
+    except argparse.ArgumentError as exc:
+        raise SetupError(f"{path}: invalid MCP args — check `engmem mcp --help`") from exc
+    return (command if isinstance(command, str) else None), args, options
 
 
 def _wiring(agent: str, path: Path, entry: dict, managed: bool) -> McpWiring:
-    command, args = _launch(path, entry)
-    try:
-        options = launch_options(args)
-    except argparse.ArgumentError as exc:
-        raise SetupError(f"{path}: invalid MCP args — check `engmem mcp --help`") from exc
+    command, args, options = _launch(path, entry)
     value = options.store
     store = Path(value) if value and "\0" in value else store_path_of(value)
     name = options.workspace

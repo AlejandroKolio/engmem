@@ -231,6 +231,19 @@ If the selection fails, install reports the cause. The explicit override still w
 Without `--store`, install resolves the saved choice like every other command; a broken one
 stops install (and uninstall) before anything is written or removed.
 
+## Preserving read-only MCP launches
+
+The local MCP server normally offers both searches and writes. When an existing
+Claude Desktop entry or managed Codex block requests `--read-only`, refreshing
+the interpreter or changing the store must keep the search-only tool set.
+The installer reads the old launch options before generating the new argument
+list. It writes one canonical `--read-only` flag before `--store`. New entries
+keep the default tool set. If the installer cannot parse the existing launch
+arguments, it leaves the client configuration unchanged and names the file to
+repair. This includes opaque shell commands with embedded arguments. A supported
+wrapper with a visible `engmem mcp` invocation uses the options after that
+invocation. A user-written Codex table remains untouched.
+
 ## Checking the wiring: `engmem store show`
 
 The MCP entries install writes (`claude_desktop_config.json`, Codex's block) record the store
