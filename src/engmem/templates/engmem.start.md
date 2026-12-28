@@ -254,8 +254,8 @@ context"): the Reuse Log will have to quote the named artifact.
 
 ## Daily mode
 
-Daily mode writes nothing when it starts: no draft, no Pre-reg, and no session id on a search or
-a read.
+Start with no draft, no Pre-reg, and no session id on a search or a read. engmem may log
+search telemetry.
 
 1. **Search.** With a shell, run `engmem search "<key terms from the task>"`. Over MCP, call
    `engmem_search` with those terms as `query`. With neither, give the user that command and ask

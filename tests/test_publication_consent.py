@@ -3,6 +3,7 @@ import pytest
 from support import templates
 from support.paths import REPO_ROOT
 
+from engmem.cli import main
 from engmem.settings import Mode
 from engmem.template_render import render
 
@@ -97,3 +98,28 @@ def test_daily_start_creates_no_draft_but_search_can_log(path):
     assert "daily start leaves nothing" not in text
     assert "start creates no draft" in text
     assert "search telemetry" in text
+
+
+@pytest.mark.parametrize("path", ["README.md", "docs/guide.md"])
+def test_full_save_consent_depends_on_installed_templates(path):
+    text = (REPO_ROOT / path).read_text(encoding="utf-8")
+    paragraphs = [" ".join(block.lower().split()) for block in text.split("\n\n")]
+    full_save = next(block for block in paragraphs if "publish the final document" in block)
+    assert "templates from this branch" in full_save
+    assert "0.5.0 templates omit this final question" in full_save
+    assert "after upgrading" in full_save and "refresh" in full_save and "instructions" in full_save
+
+
+@pytest.mark.parametrize("mcp", [False, True], ids=["file", "mcp"])
+def test_daily_start_prompt_discloses_possible_search_logging(mcp):
+    text = _save("engmem.start.md", Mode.DAILY, mcp)
+    assert "writes nothing" not in text
+    assert "may log search telemetry" in text
+
+
+def test_daily_mode_help_distinguishes_drafts_from_search_logging(capsys):
+    assert main(["mode", "show"]) == 0
+    text = capsys.readouterr().out
+    assert "writes nothing" not in text
+    assert "no draft, no Pre-reg" in text
+    assert "may log search telemetry" in text

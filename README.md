@@ -166,9 +166,13 @@ public repositories and protect it like the source code it describes.
 
 Saving is manual by default. Optional [capture modes](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#capture-at-milestones)
 can suggest a save or checkpoint unfinished work. Neither publishes a decision.
-In a full save the agent asks whether to publish the final document. A quick save also accepts
-your edits as approval. [Direct CLI and writable MCP calls](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#who-can-write)
+
+With the templates from this branch, the agent asks whether to publish the final document
+at the end of a full save. The published 0.5.0 templates omit this final question.
+After upgrading, refresh each client's instructions and restart it. A quick save also
+accepts your edits as approval. [Direct CLI and writable MCP calls](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#who-can-write)
 can publish without checking consent.
+
 [Workspaces](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#workspaces) route projects to separate stores.
 They cannot restrict what an agent with shell access can read. There is no built-in sync.
 

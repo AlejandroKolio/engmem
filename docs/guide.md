@@ -428,9 +428,11 @@ The daily loop runs through three agent slash commands, installed by `engmem ins
   records a naive baseline (pre-reg) **before** searching and creates a draft session document.
 - `/engmem.save` — review the YAML in one round. The agent fills in decisions, rejected
   alternatives, lessons and links to prior work. Research mode adds a Reuse Log. Confirm any
-  replacement separately. Then the agent asks whether to publish the final document, showing
-  you the complete text. Only an explicit yes authorizes that version. Any change, even to
-  the ID during a retry, requires a new preview and a fresh yes.
+  replacement separately. With the templates from this branch, the agent asks whether to
+  publish the final document, showing you the complete text. Only an explicit yes authorizes
+  that version. Any change, even to the ID during a retry, requires a new preview and a
+  fresh yes. The published 0.5.0 templates omit this final question. After upgrading,
+  [refresh each client's instructions](#install-and-connect-an-agent) and restart it.
 - `/engmem.save.quick` — review the decision, reason, rejected alternative, source and short
   context. The agent marks missing facts as absent. Approve with `ok` or give explicit edits
   to publish with those edits in one round. The agent skips the YAML and replacement questions.
