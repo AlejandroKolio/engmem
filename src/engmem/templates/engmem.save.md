@@ -20,7 +20,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
-Daily mode: `/engmem` wrote no draft. For a short record use `/engmem.save.quick`. Skip
+Daily mode starts without a draft. For less detail use `/engmem.save.quick`. Skip
 Pre-reg, Reuse Log (16), Search Trace, navigation misses and cost fields, and ask no
 usefulness question.
 
@@ -73,8 +73,7 @@ Derive these fields; never guess them:
   Never fabricate a name.
 - `pr` — the pull request number (`#482`) or URL; blank if no PR exists yet. Never invent one.
 
-Show the full YAML block and ask for `y` or edits. Apply the edits, then stop asking: one
-interactive round only.
+Show the full YAML once. Ask for `y` or edits. Apply edits.
 
 <!-- engmem-branch: research -->
 ## 2. Body sections — the numbered seventeen, plus engmem's own two
@@ -84,7 +83,7 @@ Write every section below in this order, with the numbered heading exactly as sh
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
-## 2. Body sections — the numbered sixteen in daily mode
+## 2. Daily body sections
 
 Write every section below but 16, which is research mode's, in this order, with the numbered
 heading exactly as shown (`## 8. Decision Log`, not `## Decision Log`).
@@ -216,8 +215,8 @@ One row per prior document that **actually influenced** this work:
 - `engmem draft complete` and `engmem_complete_draft` refuse the whole document when any row
   has no quoted span, a classification outside those three, or a `prior-doc` version that is
   not one a search showed, when the table's columns are not in the order above, or when the
-  section has neither a row nor `Prior docs used: none.`, and return each defect; fix it and
-  complete again.
+  section has neither a row nor `Prior docs used: none.`. Correct reported defects and repeat
+  the preview and approval before retrying.
 - A valid row:
 
   | prior-doc | taken | impact | classification |
@@ -260,55 +259,57 @@ document still replaces it.
 ## 4. Close out
 
 Keep step 1's `verified_at` entries only if still proven for all final decisions in that repo.
-Add no new SHA. For publication, include step 3’s `supersedes` if confirmed.
+Add no new SHA. Set `status: active` and include step 3’s `supersedes` if confirmed.
+<!-- engmem-branch: research -->
+Research only. Add optional fields from steps 5 and 6 now. Set `capture_minutes` last.
+Before preview, read the UTC time again with the same command. Write the whole minutes
+between the two readings. Without both readings, leave it blank. Never estimate from `date`.
+<!-- engmem-branch: end -->
+
+Earlier answers do not authorize publication. Show the entire final document and ask
+“Publish this exact document?” On refusal or ambiguity, stop without writing.
+Require an explicit yes before any write. After any change, including on retry,
+show it again and ask again.
 
 <!-- engmem-branch: daily -->
-Daily mode: set `status: active`. Write through engmem in two calls, never as a plain file write:
+Daily mode prefers MCP. Never write `sessions/<id>.md` yourself.
 
-1. The front matter alone, with `status: draft`: call `engmem_create_draft` with `id` and that
-   text as `content` (preferred), or pipe it to `engmem draft create <id>`. A refusal because
-   the id is taken needs another id.
-2. The whole document: call `engmem_complete_draft` with `id`, `content` and the version create
-   named as `expected_version`, or pipe it to
-   `engmem draft complete <id> --expected-version <version>`.
+1. For front matter alone with `status: draft`, call `engmem_create_draft` (`id`, `content`)
+   or pipe to `engmem draft create <id>`. If the id is taken, change it and
+   repeat the preview and question.
+2. For the whole document, call `engmem_complete_draft` (`id`, `content`, returned version as
+   `expected_version`) or pipe to `engmem draft complete <id> --expected-version <version>`.
 
 Pipe with a quoted delimiter absent from the text. In POSIX use `<<'EOF'` … `EOF`.
 In PowerShell set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`, then
-`@'` … `'@ |` the command. If complete fails after create, draft `<id>` stays.
-`engmem draft complete <id> --expected-version <version>` (MCP: `engmem_complete_draft`)
+`@'` … `'@ |` the command. If complete fails after create, the draft stays.
+`engmem draft complete <id> --expected-version <version>` (MCP `engmem_complete_draft`)
 finishes it later.
 
-**Other failures only.** Fix correctable errors and call again. If blocked or neither
-channel works, say why, keep the text in your reply and publish nothing. Write by hand
-only on explicit request in the store on line one of `engmem store show`. Disclose skipped
-checks. Without a shell or if resolution fails, never write by hand.
-In daily mode skip the research steps below and go to **Finish the replacement**.
+**Other failures only.** Fix correctable errors. If blocked, publish nothing, explain why
+and keep the text in your reply. Write by hand only on explicit request in the store on
+line one of `engmem store show`. Disclose skipped checks.
+Without a shell or if resolution fails, never write by hand.
+Daily mode skips to **Finish the replacement**.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: research -->
-- Set `status: active` (from `draft`).
-- Set `capture_minutes`. Just before you publish, read the UTC time again with the same command.
-  Write the whole minutes between the two readings. Without both readings, leave it blank: blank
-  means "never measured", and a guess corrupts the cost data. The draft's `date:` has day
-  resolution, so it is no start time.
-- Publish the finished document from steps 1–3 through
-  engmem, never as a plain file write:
-  - If your runtime exposes the `engmem_complete_draft` MCP tool: call it with `id` set to
-    `<id>`, `content` set to the document, and `expected_version` set to the version create
-    gave. Prefer it to the shell when you have both.
+Research mode completes the existing draft through engmem.
+
+  - If available, call the `engmem_complete_draft` MCP tool with `id`, the document as
+    `content` and the version create gave as `expected_version`.
+    Prefer it to the shell when you have both.
   - Otherwise, pipe it with a quoted delimiter absent from the document.
     In POSIX use `engmem draft complete <id> --expected-version <the version create gave> <<'EOF'` … `EOF`.
     In PowerShell, preserve UTF-8 with `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`,
     then `@'` … `'@ | engmem draft complete <id> --expected-version <version>`.
     Do not write `sessions/<id>.md` yourself.
-  - Either way, it performs the `draft -> active` transition. It refuses unless the document
-    on disk is still `status: draft` and your content states `status: active`. If the draft
-    changed since you read it, the refusal carries the current draft and its version: read
-    it, carry changes into your document subject to step 1's evidence rule, and call again
-    with that version. Never retry the same content with the new version without reading
-    what changed. If you no longer have the version, pass an empty `expected_version` (or
-    `--expected-version ""`): nothing is written, and the refusal carries the current draft
-    and its version.
+  - Both require `status: draft` on disk and `status: active` in the proposed document.
+    If the draft changed, read the returned draft and version. Incorporate changes
+    under step 1's evidence rule. Repeat the preview and obtain a fresh yes before
+    retrying with that version. Never retry without reading what changed.
+    If you no longer have the version, pass an empty `expected_version` (or
+    `--expected-version ""`). The refusal returns the current draft and version.
   - **Other failures only.** If blocked or neither channel works, tell the user why the
     document was not saved. Keep the text in your reply. The draft stays out of search.
     Only if the user explicitly asks, write `sessions/<id>.md` by hand. Say it was saved

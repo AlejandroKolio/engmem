@@ -706,8 +706,8 @@ def cmd_store_set(args: argparse.Namespace) -> int:
 
 _MODE_MEANING = {
     Mode.DAILY: (
-        "daily: /engmem writes nothing when it starts — no draft, no Pre-reg, no baseline "
-        "sub-agent; a save records `mode: daily`, outside the Gate 1 experiment"
+        "daily: /engmem starts with no draft, no Pre-reg, no baseline sub-agent. "
+        "It may log search telemetry. A save records `mode: daily`, outside the Gate 1 experiment"
     ),
     Mode.RESEARCH: (
         "research: /engmem runs the Gate 1 protocol — a Pre-reg baseline before the first "

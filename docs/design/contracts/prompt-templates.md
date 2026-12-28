@@ -207,12 +207,12 @@ session keeps what helps a person find and trust knowledge, and drops what only 
 reads. Each template has a `daily` branch and a `research` branch; the research render keeps the
 measurement protocol.
 
-- **The start writes nothing.** Scope gate, step 0, then `## Daily mode`: at most two searches and
-  five documents read by role, with no session id, then `prior context: …` and the answer in the
-  same message. No draft, no `store show`, no Search Trace, no cost notes. A draft created at the
-  start of a task that never saved was left behind as a draft; the daily start leaves nothing. Its
-  searches log rows with no `session_id`, which no `gate1_audit` figure reads (`read_session_rows`
-  keeps only rows naming one), so a daily start adds no orphan and no unreconstructable row.
+- **The daily start creates no draft.** After the scope gate and step 0, allow at most
+  two searches and five documents read by role, with no session ID. Give `prior context: …`
+  and the answer in the same message. Skip `store show`, Search Trace and cost notes.
+  Searches can still record search telemetry. Rows without `session_id` stay outside
+  `gate1_audit` because `read_session_rows` keeps only rows naming a session. A daily
+  start adds no orphan or unreconstructable row.
 - **The save creates and completes.** It composes the document, then `engmem draft create` with
   the front matter and `engmem draft complete` with the whole document (MCP:
   `engmem_create_draft`, `engmem_complete_draft`). One shell call,
@@ -223,8 +223,8 @@ measurement protocol.
   the save needs it, naming the store for a file the user asks to write by hand.
   The full save declines a manual write without a shell or after a resolution error.
   A saved path or an environment variable alone cannot identify the current workspace. The quick save
-  makes those three calls after the one confirmation, so a decline writes nothing. The two writes
-  keep every check that protects the data: the id, the mode, the version read.
+  accepts explicit edits as approval. Both workflows wait for approval before creating a
+  daily draft. The two writes retain the ID, mode and version checks.
 - **A daily document holds the product.** The front matter as before, without `capture_minutes`;
   the Decision Log, the cold-start primer, Lessons Learned only for a pitfall hit, and in the full
   save its other numbered sections but 16. Not written: Pre-reg, Reuse Log, Search Trace,
@@ -301,6 +301,23 @@ contracts keep their references, since their readers have the checkout. Pinned b
 `tests/test_docs_match_the_code.py`: the steps on every template, the cited files on every
 installed copy.
 
+## Publication consent belongs to the agent workflow
+
+In a full save, the agent asks whether to publish the final document only after showing
+all of it. One round of YAML review settles metadata. The separate replacement question
+determines `supersedes`. Neither answer authorizes publication. Prepare the final status,
+verification entries and any research fields before the preview. Require an explicit yes
+before daily creation or research completion. A refusal or unclear reply ends the save
+without a write. Leave any existing draft intact. Any changed proposal needs a fresh
+preview and yes, including corrections after a refusal from the writer. Quick save retains
+its [one-round edit rule](#one-confirmation-and-a-decline-publishes-nothing).
+
+Direct CLI and writable MCP calls can publish without checking consent.
+Completion compares `expected_version` with the current draft version. That comparison
+cannot prove approval of the new text. The [guide](../../guide.md#who-can-write) covers
+capture, checkpoints and read-only search logging. `tests/test_publication_consent.py`
+checks both modes and combined copies for files and MCP.
+
 ## Writes go through engmem (US-24)
 
 The start and save templates create and complete the session document only through engmem:
@@ -316,7 +333,7 @@ A `sensitive input` refusal, including an unavailable check, overrides all fallb
 instructions. Start, both saves and checkpoint stop that write and never echo,
 resubmit or manually persist the rejected input. Remove credentials before preview.
 Use a placeholder for an example and obtain fresh confirmation for a corrected
-quick save. A retrieval warning also keeps the flagged input out of later notes.
+document. A retrieval warning also keeps the flagged input out of later notes.
 
 For other failures, when neither channel works or no edit can fix the problem,
 start creates no draft and says so. Save tells the user the document was not saved
@@ -486,16 +503,18 @@ match is US-14's question, not this template's. The same wording marks a lesson'
 
 ### One confirmation, and a decline publishes nothing
 
-The preview is the finished document. A confirmation publishes it as shown; edits are applied
-and published without showing it again, since asking twice about the same data is the cost
-this path removes. The one second showing is a refused `expected_version`: the document then
-changed under the agent, and what gets published is no longer what the user saw.
+The preview is the finished document. Confirmation publishes it as shown. Explicit user
+edits to the initial preview authorize publication with those edits in one round.
 
-A decline, or a reply the agent cannot read as confirmation or edits, publishes nothing: an
-unconfirmed document is harder to undo than a draft left in place. In daily mode nothing was
-written yet, so nothing is left. In research mode the draft is kept, not removed. It is outside search already (US-01, `contracts/scoring.md`), and it is the document
-this session's search rows are attributed to: removing it would turn them into
-`gate1_audit` orphans (`orphan_session_ids`). `/engmem.save` or `/engmem.save.quick` can
+After a failed write, any change to the ID or content requires a new preview and fresh
+confirmation. This includes a taken ID or changes after a stale `expected_version`
+refusal. Never retry rejected sensitive input. Obtain fresh approval for a corrected
+document that omits it.
+
+A decline or unclear reply stops publication. The initial preview creates no daily
+draft. Keep the existing research draft. It stays outside ranked search results
+(US-01, `contracts/scoring.md`). Deleting it would turn the searches attributed to
+this session into `gate1_audit` orphans (`orphan_session_ids`). Either save workflow can
 finish it later.
 
 ### What the acceptance transcript proves
@@ -631,9 +650,9 @@ system's own, so the templates add no engmem command or field.
 - **Blank still means never measured** (`data-model.md`). An agent without a shell, or with only
   one reading, leaves the field blank: a guess corrupts the cost side, and a gap does not.
 - **The second reading is the last change to the document.** The full save takes it at close-out,
-  just before it publishes. The quick save takes it as it writes the front matter, before the
-  preview: the user confirms the document as shown, and a value changed after that would publish
-  a document the user did not see. The quick count leaves out the wait for that confirmation.
+  after preparing any optional fields. The quick save takes it when finishing the front matter.
+  Both workflows exclude the wait for publication consent from the count.
+  Keep the approved count unchanged at publication.
 - **It measures the save ritual, not the task.** `/engmem` does not read the clock, since the
   field has never covered the work itself.
 

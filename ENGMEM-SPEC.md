@@ -37,8 +37,8 @@ daily session is already outside every Gate 1 figure (`docs/design/contracts/gat
 three places: a daily completion makes no Reuse Log refusal and no citation or unlisted-reads
 note, a daily draft's create result leaves out the Reuse Log shape and the session-id directive,
 and a search or read made while the saved mode is daily does not end with the unattributed note.
-The templates use it too: a daily start writes nothing, and a daily save writes a document
-without the Pre-reg, the Reuse Log, the Search Trace, `capture_minutes`, the cost fields and
+A daily start creates no draft. Searches can still record search telemetry. A daily save omits
+the Pre-reg, the Reuse Log, the Search Trace, `capture_minutes`, the cost fields and
 `navigation_miss` (§6). The checks that protect the data (the front matter, the id, the mode,
 the version read) hold in every mode.
 
@@ -157,7 +157,7 @@ related:
   - ttl-etag-revalidation-v2       # ids of other docs; the reason goes in a comment
 covers_files: [ResponseCacheController.java]
 verified_at: {platform-core: 9c1d2e4}  # per repository: the commit it was checked at (US-11)
-capture_minutes: 12               # minutes the save ritual took, from two shell UTC readings; blank without both
+capture_minutes: 12               # whole minutes from save start to preview, blank without both UTC readings
 author: A. Engineer               # git config user.name
 repos: [platform-core]            # repositories the work touched; `search --repo` filters on it
 branch: feature/response-cache
@@ -169,9 +169,9 @@ baseline_unavailable:             # research only: why no baseline could be had;
 
 The agent derives id/date/author/branch automatically and records only commits supported
 by verification evidence in `verified_at`. It drafts title/tags/entities/related/covers_files/repos/pr
-from the diff and transcript, and the human replies "y". `capture_minutes` is filled by the
-agent from two readings of its shell's UTC clock, and left blank otherwise; a daily document does
-not write it. In research mode `mode` is written into the draft from `engmem mode show` and
+from the diff and transcript for one round of YAML review in the full save.
+The agent fills `capture_minutes` from two shell UTC readings and leaves it blank otherwise.
+Daily documents omit the field. In research mode `mode` is written into the draft from `engmem mode show` and
 copied unchanged at save, as is `baseline_unavailable`; a daily session has no draft before its
 save, which writes `mode: daily` and lists the prior documents it used in `related`. A document
 without `mode` predates US-08 and is a legacy document (§11).
@@ -301,7 +301,9 @@ Auto-checkpoint saves unfinished work only, through the checkpoint writer, with
 Markdown explicitly supplied on stdin. Automatic updates require the last observed
 revision and cannot reopen closed tasks. Completion takes precedence over other
 events. In auto-checkpoint mode, task-complete with a task ID, the matching revision
-and the original store key marks that revision complete without reading stdin. No mode publishes long-term knowledge automatically. See
+and the original store key marks that revision complete without reading stdin.
+Capture and checkpoint commands are CLI only. They never publish a decision or restrict
+direct draft writes. See
 [the guide](docs/guide.md#capture-at-milestones) for client and privacy limits.
 
 ### `engmem checkpoint [task-id]`, `engmem checkpoints`, `engmem resume [task-id]`
@@ -991,6 +993,11 @@ writer as `engmem_create_draft` and `engmem_complete_draft` (`src/engmem/drafts.
 - the Reuse Log row checks, for a draft that is not daily (§1);
 - the `draft -> active` transition.
 
+A direct CLI or writable MCP caller can publish without checking consent.
+`--expected-version` and `expected_version` identify the current draft bytes.
+The version cannot prove approval of the proposed replacement. The read-only MCP
+server rejects both writes and can still log search telemetry.
+
 `create` prints the version to pass back. Messages name the CLI's own commands. A refusal, a
 terminal on stdin, bytes that are not UTF-8, or a failed write exits 2 and says nothing was
 written. A draft is never left half-published. When neither the CLI nor MCP can write, the
@@ -1193,18 +1200,18 @@ figure can see it (`docs/design/contracts/gate1.md`, "Modes"). Rules: `docs/desi
    actual question IN THE SAME message. The ritual doesn't delay or replace the answer;
    there must be no message that consists only of a ritual report.
 
-**Daily mode** (the default) writes nothing when it starts: after the scope gate and step 0, up
-to two searches and up to five reads by role, with no session id, then `prior context: …` and
-the answer in the same message. No draft, no `store show`, no Search Trace, no cost notes. Searches and reads
-can still leave logs, caches and retained versions. Rules and reasons:
+**Daily mode** (the default) creates no draft at the start. After the scope gate and step 0,
+run up to two searches and up to five reads by role with no session id. Give `prior context: …`
+and the answer in the same message. Skip `store show`, Search Trace and cost notes. Searches
+and reads can still leave logs, caches and retained versions. Rules and reasons:
 `docs/design/contracts/prompt-templates.md`, "Daily mode pays only for the product".
 
 ### `/engmem.save` (finish)
 
 1. Generate a FULL front matter draft from the diff and transcript (all fields in §4).
-   Show the YAML, wait for "y" (or edits). More than one interactive round is a design
-   failure. `mode` and `baseline_unavailable` are copied from the draft unchanged, never
-   edited; the Pre-reg is carried over only when the draft has one.
+   Show the YAML once and wait for "y" or edits. This reviews metadata only. Copy
+   `mode` and `baseline_unavailable` from the draft unchanged. Carry over the Pre-reg
+   only when the draft has one.
 2. Fill in the thin-core sections. Decision Log must contain rejected alternatives.
 3. **Reuse Log** — a table, one row per prior doc that actually influenced the work:
    `| prior-doc | what was taken (artifact + QUOTE from the doc) | how it influenced the
@@ -1218,23 +1225,29 @@ can still leave logs, caches and retained versions. Rules and reasons:
    exactly the line `Prior docs used: none.`
 4. Ask whether this work supersedes a prior decision. If confirmed, put
    `supersedes: "<id>@<version>"` in the new document using the prior document's original
-   Reuse Log reference. Leave the prior document untouched until step 6.
-5. Flip `status: draft → active`, set `capture_minutes` to the whole minutes between two
-   readings of the shell's UTC clock, one as the save starts and one just before it publishes
-   (otherwise leave it blank — "never measured"). Both save templates fill `verified_at`
+   Reuse Log reference. Leave the prior document untouched until step 7.
+5. Set `status: active` in the proposed document. Both save templates fill `verified_at`
    only for repositories where evidence identifies one commit checked for all of that
    repository's decisions. Reading `HEAD` alone is insufficient. Omit unproven entries,
    retain the repository links and explain the gap in the first two primer lines.
-6. Only after publication, finish a confirmed replacement with `engmem_mark_superseded`
+   In research mode finish any optional fields, then set `capture_minutes` to the whole
+   minutes between the shell UTC readings at save start and just before preview.
+   Leave it blank without both readings.
+6. In both modes the agent asks for an explicit yes to publish the final document.
+   Show the entire document first. YAML review and replacement confirmation grant no
+   publication consent. On refusal or ambiguity stop before daily creation or research
+   completion. Repeat the preview and request after any change, including on retry.
+   Publish only the approved document.
+7. Only after publication, finish a confirmed replacement with `engmem_mark_superseded`
    or `engmem supersede`, passing the version from step 4. Review any intervening changes
    before retrying with a newer version. Never patch the old document by hand.
-7. *(US-15, optional)* Ask the user once whether the documents this session's searches showed
+8. *(US-15, optional)* Ask the user once whether the documents this session's searches showed
    helped, did not apply, or did harm. Record only what the user answers (`engmem feedback
    record`, or `engmem_record_feedback`); no answer is recorded as nothing, and the find stays
    unknown. Never record an assessment the user did not give.
 
 **Daily mode:** no draft exists, so the save composes the document, takes the front-matter facts
-from one git call, and then runs `engmem draft create` with the front matter and
+from one git call, and only after approval runs `engmem draft create` with the front matter and
 `engmem draft complete` with the whole document (MCP: `engmem_create_draft`,
 `engmem_complete_draft`). It writes `mode: daily`, lists the prior documents it used in `related`,
 and writes no Pre-reg, Reuse Log (section 16), Search Trace, `capture_minutes`, cost fields or
@@ -1247,12 +1260,13 @@ One preview, one confirmation: the decision, its reason, the rejected alternativ
 source as labelled lines of the Decision Log, plus 2–4 lines of cold-start primer as the
 context for the next task; Reuse Log, Search Trace and (when the draft has one) Pre-reg as
 for any save; front matter filled automatically, `mode` copied from the draft, status → active. A component the session's material does not contain
-is written as `not stated in the available material.`, never invented. Confirmed or edited →
-published once, no second round. Declined → nothing published; the draft stays a draft. No
-supersede question. This degrades the doc's completeness, not its validity or the
-experiment's ritual. In daily mode the record has no Reuse Log and no Search Trace, the front
+is written as `not stated in the available material.`, never invented. Confirmation
+or explicit edits authorize publication in one round. After a failed write, changes
+to the ID or content require a new preview and approval. A decline or unclear reply
+stops publication and preserves any existing draft. Skip the supersede question.
+In daily mode the record has no Reuse Log and no Search Trace, the front
 matter comes from one git call, and the document is created and completed only after the
-confirmation, so a decline writes nothing. Constraints: `docs/design/contracts/prompt-templates.md`.
+confirmation, so a decline creates no draft. Constraints: `docs/design/contracts/prompt-templates.md`.
 
 ## 7. Scoring (deterministic, no ML)
 
