@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import ast
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -1337,3 +1338,11 @@ def test_word_form_examples_explain_the_fallback_and_its_limits():
         assert f"`{source}`" in guide
     assert "weak candidate: word forms" in guide
     assert "`--exact` disables this fallback" in guide
+
+
+def test_readme_links_to_the_release_notes_for_the_package_version():
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    notes = f"docs/releases/{version}.md"
+    assert f"[What’s new in {version}](https://github.com/AlejandroKolio/engmem/blob/main/{notes})" in readme
+    assert (ROOT / notes).read_text(encoding="utf-8").startswith(f"# engmem {version} ")

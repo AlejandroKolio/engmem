@@ -111,7 +111,7 @@ fi
 **Trying it without an agent?** Run `engmem walkthrough --help` and look for
 `retry`. If present, run `engmem walkthrough retry`. If you see only `codex` and
 `handoff`, follow the [tagged 0.5.0 example](../README.md#try-the-demo).
-Both builds can print the same version. The demo removes its two notes on exit.
+Engmem 0.6.0 includes the retry demo. The demo removes its two notes on exit.
 You can stop there or return to your project for a [first save](#first-save).
 
 **Upgrading from 0.2.0 or earlier with Codex?** Before adding a new profile
@@ -536,7 +536,7 @@ The daily loop runs through three agent slash commands, installed by `engmem ins
   records a naive baseline (pre-reg) **before** searching and creates a draft session document.
 - `/engmem.save` — review the YAML in one round. The agent fills in decisions, rejected
   alternatives, lessons and links to prior work. Research mode adds a Reuse Log. Confirm any
-  replacement separately. With the templates from this branch, the agent asks whether to
+  replacement separately. With the templates from engmem 0.6.0, the agent asks whether to
   publish the final document, showing you the complete text. Only an explicit yes authorizes
   that version. Any change, even to the ID during a retry, requires a new preview and a
   fresh yes. The published 0.5.0 templates omit this final question. After upgrading,
