@@ -110,7 +110,17 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     (`argv` is what tells `engmem mcp` apart, whose stdout is the protocol channel)."""
     # subparsers inherit `parser_class` from the parser they hang off, so every
     # subcommand's usage errors reach stdout too
-    parser = _Parser(prog="engmem")
+    parser = _Parser(
+        prog="engmem",
+        description=(
+            "Try 'engmem walkthrough retry' without an agent. "
+            "For your own project, run 'engmem install --agent codex' "
+            "then 'engmem doctor --agent codex'. "
+            "In Codex chat, start a task with $engmem. Once you decide, "
+            "use $engmem-save-quick and approve the preview if correct. "
+            "In a terminal, find it with 'engmem search KEYWORD'."
+        ),
+    )
     # argparse's own action, unusually, is the right one here: it prints to stdout and
     # exits 0, so asking the version is an answer rather than a usage error.
     parser.add_argument(

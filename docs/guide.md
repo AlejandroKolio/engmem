@@ -8,6 +8,7 @@ in [privacy.md](privacy.md); the rules behind each behaviour are in
 - [The loop, and why it is measured](#the-loop-and-why-it-is-measured)
 - [Sensitive input](#sensitive-input)
 - [Install and connect an agent](#install-and-connect-an-agent)
+- [First save](#first-save)
 - [Uninstall](#uninstall)
 - [The store](#the-store)
 - [Daily or research mode](#daily-or-research-mode)
@@ -78,18 +79,40 @@ feedback. Normal scope, version retention and caching still apply. Review
 
 Choose one installation method. You’ll need Git to initialize the store.
 
-- With **[Homebrew](https://github.com/AlejandroKolio/homebrew-tap)**, run `brew install alejandrokolio/tap/engmem`. Homebrew supplies Python.
 - With **Python 3.11+**, run `uv tool install engmem` or `pipx install engmem`.
+- With **[Homebrew](https://github.com/AlejandroKolio/homebrew-tap)**, run `brew install alejandrokolio/tap/engmem`. Homebrew supplies Python.
 - **From a source checkout**, run `uv tool install --editable .` or `pipx install .`.
 
-If you have several copies, use `type -a engmem` in Bash or Zsh to check which
-one runs first. The copy that configures Codex or Claude Desktop sets the
-interpreter for its managed MCP entry. To select Homebrew in this shell, run
+**Command missing or wrong copy?** In Bash or Zsh, `type -a engmem` shows which
+copy runs first. If you installed with uv, put its tools first for this shell.
 
 ```bash
-export PATH="$(brew --prefix engmem)/bin:$PATH"
-engmem --version
+if uv_bin=$(uv tool dir --bin) && [[ -n $uv_bin && -x "$uv_bin/engmem" ]]; then
+  export PATH="$uv_bin:$PATH"
+  type -a engmem
+  engmem walkthrough --help
+fi
 ```
+
+For future shells, run `uv tool update-shell` if the directory is missing.
+For pipx, run `pipx ensurepath`. If another copy comes first, adjust the order
+in your shell profile. Open a new terminal and check again.
+The copy that configures Codex or Claude Desktop sets
+the interpreter for its managed MCP entry. To select Homebrew in this shell, run
+
+```bash
+if prefix=$(brew --prefix engmem) && [[ -n $prefix && -x "$prefix/bin/engmem" ]]; then
+  export PATH="$prefix/bin:$PATH"
+  type -a engmem
+  engmem walkthrough --help
+fi
+```
+
+**Trying it without an agent?** Run `engmem walkthrough --help` and look for
+`retry`. If present, run `engmem walkthrough retry`. If you see only `codex` and
+`handoff`, follow the [tagged 0.5.0 example](../README.md#try-the-demo).
+Both builds can print the same version. The demo removes its two notes on exit.
+You can stop there or return to your project for a [first save](#first-save).
 
 **Upgrading from 0.2.0 or earlier with Codex?** Before adding a new profile
 or removing skills, run `engmem install --agent codex` with each original
@@ -173,6 +196,44 @@ build the client has loaded.
 The full save now needs workflow level 2 to publish replacements in the right order.
 If doctor reports an older copy of `engmem.save`, run `engmem install --agent <agent>`
 with your original options and start a new session.
+
+### First save
+
+From your project directory, set up one client. For Codex, run
+
+```bash
+engmem install --agent codex
+engmem doctor --agent codex
+engmem store show
+```
+
+For Claude Code, use `--agent claude` on the first two commands. Check the
+store path before granting write access. Keep it handy for the next session.
+
+- **`warning: sessions` with `no documents`** means the store is readable and
+  empty. A search can return `prior context: none found` until you save.
+- **`error`** means a check failed. Follow the advice on that line and run
+  doctor again before continuing.
+- **Different stores** can make a successful save look lost. Compare
+  `engmem store show` in the project terminal and the agent's shell. Check
+  [store selection](#the-store), including `ENGMEM_HOME` and workspace rules.
+  Once the CLI selects the right store, follow the advice from `engmem store show`.
+  For a managed Codex MCP entry with the wrong path, run the displayed
+  `engmem install --agent codex --store PATH` command. For a custom entry, edit
+  `[mcp_servers.engmem]` in the named file to pass the intended `--store` path.
+  Restart Codex and rerun doctor.
+
+Restart the client. In chat, use `$engmem` or Claude Code’s `/engmem` to review
+a real commit. Identify one decision, why you made it and the file that shows
+the change. Ask for a preview with `$engmem-save-quick` or `/engmem.save.quick`.
+Check the source. Reply **yes** to save or **no** to decline. Requested edits
+also approve the save. If you see [sensitive input](#sensitive-input), decline.
+
+Start a new session in that project. Follow the [quick start](../README.md#save-a-decision-and-find-it-again)
+with a distinctive name from your preview and the ID returned by search.
+Check the reason and source against the original commit. If the ID is missing,
+compare the store paths again and check that the save completed. A draft can
+appear separately from the active results.
 
 ### Check whether a checkpoint can be written
 
@@ -1153,8 +1214,9 @@ use the same store. What the client's own sandbox allows is never marked `ok`, s
 outside it: it is `unverified`, or a `warning` when Codex's sandbox settings would block writes
 to the store. The exit code is 1 when any line is an `error`.
 
-To try search without setting up an agent, run `engmem walkthrough retry` from any
-directory with a development build. On 0.5.0, use the [checkout example](../README.md#try-the-demo).
+To try search without an agent, check `engmem walkthrough --help`. If it lists
+`retry`, run `engmem walkthrough retry` from any directory. If it lists only
+`codex` and `handoff`, use the [checkout example](../README.md#try-the-demo).
 The example searches for an order retry policy, follows the old decision to its
 replacement and reads the reason for reusing a request ID. It removes its temporary
 store and cache on exit. Only the two agent walkthroughs below use `--dir` and `--verify`.

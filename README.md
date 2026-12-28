@@ -43,65 +43,115 @@ to generate the ID **once per order**, outside the retry loop.
               raise
 ```
 
-## Try the demo
+## Quick start
 
-See which decision to follow after a timeout. The demo searches two sample notes
-and reads the current one. It runs locally without an agent or API key and removes
-its temporary store and cache on exit.
-
-**Released version 0.5.0** · From the repository root, run the example with Python 3.11+ and `uv`.
+In a terminal with Git, Python 3.11+ and [uv](https://docs.astral.sh/uv/), run
 
 ```bash
-uv run --isolated --locked --no-dev scripts/demo.py
+uv tool install engmem
 ```
 
-**Development build** · If you installed engmem from this branch, run it from any directory.
+Skip this step if you already have engmem. Alternatives include `pipx install engmem`
+and `brew install alejandrokolio/tap/engmem` from the [Homebrew tap](https://github.com/AlejandroKolio/homebrew-tap).
+If your shell can't find `engmem`, [check your PATH](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#install-and-connect-an-agent).
+
+**Want to try it without an agent?** [Run the order retry demo](https://github.com/AlejandroKolio/engmem#try-the-demo).
+When you're ready to use your own project, [return to Connect Codex](https://github.com/AlejandroKolio/engmem#connect-codex).
+
+### Connect Codex
+
+Run these commands in your project directory.
+
+```bash
+engmem install --agent codex
+engmem doctor --agent codex
+```
+
+For Claude Code, use `engmem install --agent claude` and `engmem doctor --agent claude` instead.
+
+A `no documents` warning is normal before your first save. Check the path with
+`engmem store show` before allowing writes outside your project. If you see an error
+or different stores, [check the setup](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#first-save) first.
+
+### Save a decision and find it again
+
+Restart your client and open your project. **In the agent chat**, review a change you
+know well. For example, if the latest commit contains a decision you made, send
+
+```text
+$engmem Review the latest commit with me. What changed and why?
+Cite the file and commit. Leave the code unchanged.
+```
+
+Discuss the trade-off and correct any guesses. Once you agree on a decision and its
+reason, send `$engmem-save-quick`. In Claude Code, start with `/engmem` and use
+`/engmem.save.quick` for the preview.
+
+Check the decision, reason and source against the change. Reply **yes** to save or
+**no** to cancel. Edits also count as approval. After a successful save, keep the note's
+`id` and a distinctive name from the preview.
+
+**Open a fresh session** in the same project. Replace `WidgetCache` with that name
+in both the chat question and the terminal check.
+
+```text
+What did we decide about WidgetCache and why? Search engmem. Cite the source.
+```
+
+In your project terminal, check the answer yourself.
+
+```bash
+engmem search "WidgetCache"
+```
+
+Find your note in the results. Use the ID before `@` in place of `20260101-widget-cache`.
+
+```bash
+engmem read 20260101-widget-cache --role decisions
+```
+
+Compare the answer with **Reason** and **Source**
+in the Decision Log and open the cited file or commit to verify it.
+
+For a full task record with lessons and pitfalls, use `$engmem-save` or `/engmem.save`.
+For a guided example with separate demo repositories, follow the
+[Codex walkthrough](https://github.com/AlejandroKolio/engmem/blob/main/docs/walkthrough-codex.md)
+or [hand a task from Codex to Claude Code and back](https://github.com/AlejandroKolio/engmem/blob/main/docs/walkthrough-handoff.md).
+
+## Try the demo
+
+[Install engmem](https://github.com/AlejandroKolio/engmem#quick-start) if needed. No agent or API key is required.
+The release and development builds can both report 0.5.0. Check which demos you have.
+
+```bash
+engmem walkthrough --help
+```
+
+**If it lists `retry`**, run this from any directory.
 
 ```bash
 engmem walkthrough retry
 ```
 
+**If it lists only `codex` and `handoff`** (release 0.5.0), run the
+[tagged example](https://github.com/AlejandroKolio/engmem/blob/v0.5.0/scripts/demo.py)
+in Bash or Zsh with Git and uv. Start outside your project in a directory with
+no `engmem-demo-0.5.0` folder.
+
+```bash
+(
+git clone --depth 1 --branch v0.5.0 https://github.com/AlejandroKolio/engmem.git engmem-demo-0.5.0 &&
+cd engmem-demo-0.5.0 &&
+uv run --isolated --locked --no-dev scripts/demo.py
+)
+```
+
 Look for `order-attempts: superseded by order-retries`. The current note explains why
 a retry must reuse the original `request_id` and points to `OrderBook.place_order`.
 
-## Quick start
-
-Install from the [engmem Homebrew tap](https://github.com/AlejandroKolio/homebrew-tap). Homebrew supplies Python.
-
-```bash
-brew install alejandrokolio/tap/engmem
-```
-
-With Python 3.11+, you can also use [uv](https://docs.astral.sh/uv/) (`uv tool install engmem`) or `pipx install engmem`. Choose one method. You’ll need Git for the handoff.
-
-Choose your client and run both commands in its row from a terminal.
-
-| Client | Connect once | Check the setup |
-| --- | --- | --- |
-| Codex | `engmem install --agent codex` | `engmem doctor --agent codex` |
-| Claude Code | `engmem install --agent claude` | `engmem doctor --agent claude` |
-
-A warning about an empty store is expected before your first save. If Codex asks for permission
-to write outside the repository, check the store path with `engmem store show` before approving.
-
-### Save a decision and find it again
-
-In your project, start a new session and replace the example task with your own.
-
-| When | Codex | Claude Code |
-| --- | --- | --- |
-| Start the task | `$engmem Add retries to checkout` | `/engmem Add retries to checkout` |
-| Preview one decision | `$engmem-save-quick` | `/engmem.save.quick` |
-
-Review the decision, its reason and its source before confirming the save.
-For a full task record with lessons and pitfalls, use `$engmem-save` or `/engmem.save` instead.
-
-Start a fresh session with the same store. Ask the agent to change the code you just worked
-on. Before it proposes a plan, check that it can name the earlier decision and its source.
-
-For a guided example with separate demo repositories, follow the
-[Codex walkthrough](https://github.com/AlejandroKolio/engmem/blob/main/docs/walkthrough-codex.md)
-or [hand a task from Codex to Claude Code and back](https://github.com/AlejandroKolio/engmem/blob/main/docs/walkthrough-handoff.md).
+**You can stop here.** The demo removes its temporary notes and cache. The release
+checkout stays on disk. To [save your own decision](https://github.com/AlejandroKolio/engmem#connect-codex),
+open your project in a terminal.
 
 ## Where engmem fits
 
