@@ -1260,6 +1260,17 @@ def test_conflict_review_guide_explains_scope_and_confirmation():
     assert "ask for confirmation before changing" in guide
 
 
+def test_snapshot_guide_covers_search_signals_and_both_kinds_of_local_edits():
+    from engmem.output import TRIM_MARKER
+
+    guide = (ROOT / "docs" / "guide.md").read_text(encoding="utf-8")
+    section = _flat(guide.split("### Repository snapshots", 1)[1].split("\n##", 1)[0])
+
+    for signal in ("matched:", "snapshot:", "verification unavailable", "superseded by", TRIM_MARKER):
+        assert signal in section
+    assert {"staged", "unstaged"} <= set(re.findall(r"\w+", section.lower()))
+
+
 def test_exact_search_guide_and_protocol_describe_the_same_opt_in():
     guide = _flat((ROOT / "docs" / "guide.md").read_text(encoding="utf-8"))
     assert 'engmem search "cache_key" --exact' in guide
