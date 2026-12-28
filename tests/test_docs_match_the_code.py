@@ -317,6 +317,42 @@ def test_the_spec_parking_section_exists_and_is_not_empty():
     assert "Built after all" in body, "entries that left the list must stay recorded with their reason"
 
 
+def test_spec_schema_shows_aliases_as_search_terms():
+    import yaml
+
+    spec = (ROOT / "ENGMEM-SPEC.md").read_text(encoding="utf-8")
+    schema = spec.split("## 4. Document schema", 1)[1].split("```yaml", 1)[1].split("```", 1)[0]
+    fields = next(yaml.safe_load_all(schema))
+    aliases = fields["aliases"]
+    assert isinstance(aliases, list) and aliases
+    assert all(isinstance(alias, str) and alias.strip() for alias in aliases)
+    assert "there is no aliases field" not in schema
+    assert "an aliases field" not in SPEC_PARKING
+    assert "docs/design/contracts/scoring.md#document-aliases" in SPEC_PARKING
+
+
+def test_spec_distinguishes_external_homebrew_upgrades_from_install():
+    commands, _ = _cli_names()
+    assert "install" in commands and "upgrade" not in commands
+    for command in ("brew install alejandrokolio/tap/engmem", "brew upgrade engmem"):
+        assert command in SPEC_PARKING and command in USER_DOCS
+    assert "· brew ·" not in SPEC_PARKING
+
+
+def test_spec_covers_the_optional_semantic_search_flag():
+    from engmem.cli import build_parser
+
+    args = build_parser().parse_args(["search", "cache", "--semantic", "MODEL_DIR"])
+    assert args.semantic == "MODEL_DIR"
+    constraints = SPEC.split("## 2.", 1)[1].split("## 3.", 1)[0]
+    assert "--semantic" in constraints
+    assert "--semantic MODEL_DIR" in SPEC_PARKING
+
+
+def test_spec_keeps_freshness_verdicts_separate_from_snapshot_comparisons():
+    assert "FRESH/STALE" in SPEC_PARKING
+    assert "docs/guide.md#repository-snapshots" in SPEC_PARKING
+
 
 def _start_template() -> str:
     return (ROOT / "src" / "engmem" / "templates" / "engmem.start.md").read_text(
@@ -710,6 +746,7 @@ USER_DOCS = _flat(
     + "\n" + (ROOT / "docs" / "privacy.md").read_text(encoding="utf-8")
 )
 SPEC = _flat((ROOT / "ENGMEM-SPEC.md").read_text(encoding="utf-8"))
+SPEC_PARKING = SPEC.partition("## 9.")[2].partition("## 10.")[0]
 STORE_README = _flat((ROOT / "docs" / "store-readme.md").read_text(encoding="utf-8"))
 _PROSE = {
     "guide and privacy": USER_DOCS, "ENGMEM-SPEC.md": SPEC,
