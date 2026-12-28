@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from support import rpc
+from support.home import claude_desktop_config_path
 from support.paths import TESTS_DIR
 from support.templates import MCP_PROMPT_SENTENCE, before_rendering
 
@@ -407,6 +408,85 @@ def _log_row(store: Path, name: str, **fields) -> None:
 def _runtime(lines: list[str]) -> str:
     [line] = [line for line in lines if ": mcp runtime: " in line]
     return line
+
+
+def _desktop_config(*args: str) -> str:
+    entry = {"command": sys.executable, "args": ["mcp", *args]}
+    return json.dumps({"mcpServers": {"engmem": entry}})
+
+
+@pytest.mark.parametrize("config, status", [
+    pytest.param("{}", "error", id="missing-entry"),
+    pytest.param("{", "error", id="invalid-json"),
+    pytest.param(_desktop_config("--workspace=unknown"), "error", id="unknown-workspace"),
+    pytest.param(_desktop_config("--store=a\0b"), "error", id="invalid-path"),
+    pytest.param(_desktop_config("--store=notes"), "warning", id="relative-path"),
+])
+def test_unresolved_mcp_entry_never_reads_runtime_logs(
+    home, tmp_path, monkeypatch, capsys, config, status
+):
+    from engmem import confined
+
+    store = tmp_path / "cli"
+    (store / "sessions").mkdir(parents=True)
+    _log_row(store, "telemetry.jsonl", engmem_version=__version__)
+    path = claude_desktop_config_path(home)
+    path.parent.mkdir(parents=True)
+    path.write_text(config, encoding="utf-8")
+    reads = []
+    read_log = confined.read_log_lines
+
+    def record_read(path, depth):
+        reads.append(path)
+        return read_log(path, depth)
+
+    monkeypatch.setattr(confined, "read_log_lines", record_read)
+    code, lines = _doctor(capsys, "--agent", "claude-desktop", "--store", str(store))
+
+    assert _with(lines, status, "mcp entry")
+    assert code == (1 if status == "error" else 0)
+    assert _runtime(lines).startswith("unverified:")
+    assert not reads
+
+
+def test_mcp_runtime_uses_the_entry_checked_before_the_command_probe(
+    home, tmp_path, monkeypatch, capsys
+):
+    from engmem import doctor
+
+    store = tmp_path / "cli"
+    (store / "sessions").mkdir(parents=True)
+    _log_row(store, "telemetry.jsonl", engmem_version=__version__)
+    path = claude_desktop_config_path(home)
+    path.parent.mkdir(parents=True)
+    path.write_text(_desktop_config("--store", str(store)), encoding="utf-8")
+    check_command = doctor._command_finding
+
+    def change_config(wiring):
+        path.write_text(_desktop_config("--store", str(tmp_path / "other")), encoding="utf-8")
+        return check_command(wiring)
+
+    monkeypatch.setattr(doctor, "_command_finding", change_config)
+    _, lines = _doctor(capsys, "--agent", "claude-desktop", "--store", str(store))
+
+    assert _with(lines, "ok", "mcp entry")
+    assert _runtime(lines).startswith("ok:")
+
+
+@pytest.mark.parametrize("agent", ["claude-desktop", "chatgpt"])
+def test_runtime_without_a_pin_labels_the_assumed_cli_store(home, tmp_path, capsys, agent):
+    store = tmp_path / "cli"
+    (store / "sessions").mkdir(parents=True)
+    _log_row(store, "telemetry.jsonl", engmem_version=__version__)
+    if agent == "claude-desktop":
+        path = claude_desktop_config_path(home)
+        path.parent.mkdir(parents=True)
+        path.write_text(_desktop_config(), encoding="utf-8")
+
+    _, lines = _doctor(capsys, "--agent", agent, "--store", str(store))
+
+    line = _runtime(lines)
+    assert line.startswith("ok:") and "assumed" in line and str(store) in line
 
 
 def test_no_logged_mcp_call_leaves_the_runtime_unverified(home, tmp_path, shell_path, capsys):

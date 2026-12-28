@@ -740,7 +740,8 @@ def test_an_mcp_command_that_names_no_fixed_file_is_named(
     assert words in line and "\x00" not in line
 
 
-def test_an_mcp_entry_without_a_command_is_an_error(home, tmp_path, capsys):
+def test_an_mcp_entry_without_a_command_is_an_error(home, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("engmem.doctor._newest_mcp_row", lambda *_: pytest.fail("unrelated log read"))
     (tmp_path / "notes" / "sessions").mkdir(parents=True)
     main(["store", "set", str(tmp_path / "notes")])
     path = claude_desktop_config_path(home)
@@ -1163,11 +1164,49 @@ def test_workspace_entry_resolves_but_mismatched_runtime_is_not_read(home, tmp_p
     assert _with(lines, "unverified", "mcp runtime")
 
 
-def test_unknown_workspace_in_client_config_is_an_entry_error(home, tmp_path, capsys):
+@pytest.mark.parametrize("args", [
+    ["mcp", "--store"], ["mcp", "--store", 42],
+    ["-m", "engmem.cli"], ["-m", "engmem.cli", "search", "mcp"],
+])
+def test_broken_launch_arguments_do_not_fall_back_to_cli_logs(home, tmp_path, monkeypatch, capsys, args):
+    from engmem import doctor
+
+    store = tmp_path / "notes"
+    (store / "sessions").mkdir(parents=True)
+    path = _desktop_entry(home, sys.executable, None)
+    entry = {"command": sys.executable, "args": args}
+    path.write_text(json.dumps({"mcpServers": {"engmem": entry}}), encoding="utf-8")
+    monkeypatch.setattr(doctor, "_newest_mcp_row", lambda *_: pytest.fail("unrelated log read"))
+
+    code, lines = _doctor(capsys, "--agent", "claude-desktop", "--store", str(store))
+
+    assert code == 1 and str(path) in _with(lines, "error", "mcp entry")[0]
+    assert _with(lines, "unverified", "mcp runtime")
+
+
+def test_read_only_server_repairs_preserve_the_launch_mode(home, tmp_path, capsys):
+    selected, pinned = tmp_path / "selected", tmp_path / "pinned"
+    (selected / "sessions").mkdir(parents=True)
+    path = _desktop_entry(home, str(tmp_path / "gone"), pinned)
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["mcpServers"]["engmem"]["args"].append("--read-only")
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    code, lines = _doctor(capsys, "--agent", "claude-desktop", "--store", str(selected))
+
+    assert code == 1
+    [entry] = _with(lines, "warning", "mcp entry")
+    [command] = _with(lines, "error", "mcp command")
+    assert "engmem install" not in entry + command
+    assert "--read-only" in entry and "keep args" in command
+
+
+@pytest.mark.parametrize("flag", ["--workspace", "--wo"])
+def test_unknown_workspace_in_client_config_is_an_entry_error(home, tmp_path, capsys, flag):
     personal = tmp_path / "personal"
     (personal / "sessions").mkdir(parents=True)
     path = _desktop_entry(home, sys.executable, None)
-    entry = {"command": sys.executable, "args": ["mcp", "--workspace=unknown"]}
+    entry = {"command": sys.executable, "args": ["mcp", f"{flag}=unknown"]}
     path.write_text(json.dumps({"mcpServers": {"engmem": entry}}), encoding="utf-8")
     code, lines = _doctor(capsys, "--agent", "claude-desktop", "--store", str(personal))
     assert code == 1

@@ -619,6 +619,19 @@ def test_a_client_set_to_another_store_is_a_mismatch_naming_both_stores(
     assert out.rstrip().splitlines()[-1].startswith("NOT COMPLETE: configuration mismatch")
 
 
+def test_a_trailing_store_option_cannot_confirm_the_handoff(real_store, tmp_path, capsys):
+    demo = tmp_path / "demo"
+    _complete_handoff(demo, capsys)
+    path = demo / "storefront" / ".mcp.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["mcpServers"]["engmem"]["args"].append("--store")
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    code, out = _verify(demo, capsys)
+
+    assert code == 1 and "cannot tell the store" in out and "PASS" not in out
+
+
 @pytest.mark.parametrize(
     ("damage", "said"),
     [

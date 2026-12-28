@@ -697,10 +697,64 @@ def _wiring_report(capsys, agent: str) -> str:
     return lines[0]
 
 
+@pytest.mark.parametrize("launcher", [
+    ["engmem"], ["/bin/engmem"], [r"C:\Tools\engmem.exe"], ["python", "-m", "engmem.cli"],
+])
+def test_wrapper_separator_preserves_server_options(home, setting, tmp_path, capsys, launcher):
+    pinned = tmp_path / "server"
+    args = ["run", "--", *launcher, "mcp", "--store", str(pinned), "--read-only"]
+    _desktop_args(home, args)
+
+    line = _wiring_report(capsys, "claude-desktop")
+
+    assert line.startswith("mismatch:") and str(pinned) in line and "keep --read-only" in line
+
+
+def test_nul_in_home_name_is_invalid_before_expansion(home, setting, capsys):
+    from engmem.mcp_clients import store_argument
+
+    args = ["mcp", "--sto=~a\x00b"]
+    _desktop_args(home, args)
+
+    line = _wiring_report(capsys, "claude-desktop")
+
+    assert "NUL byte" in line and "\x00" not in line
+    assert store_argument(args) is None
+
+
+def test_bad_launch_arguments_are_not_echoed(home, setting, capsys):
+    _desktop_args(home, ["mcp", "--other", "private-value\nextra-line"])
+
+    line = _wiring_report(capsys, "claude-desktop")
+
+    assert line.startswith("warning:") and "private-value" not in line
+
+
+@pytest.mark.parametrize("agent", ["codex", "claude-desktop"])
+@pytest.mark.parametrize("args", [
+    ["mcp", "--store"],
+    ["mcp", "--store", "--read-only"],
+    ["mcp", "--store", "-h", "--store=/cli"],
+    ["mcp", "--bogus"],
+    ["mcp", "--help"],
+    ["mcp", "--store", "here", "--store"],
+    ["mcp", "--store", 42],
+    "mcp --store here",
+])
+def test_bad_launch_arguments_cannot_select_a_store(home, setting, capsys, agent, args):
+    (_codex_entry if agent == "codex" else _desktop_args)(home, args)
+
+    line = _wiring_report(capsys, agent)
+
+    assert line.startswith("warning:") and "cannot check the MCP entry" in line
+    assert "--store" in line or "args" in line or "argument" in line
+
+
 @pytest.mark.parametrize("agent", ["codex", "claude-desktop"])
 @pytest.mark.parametrize("spelling", [
     pytest.param(["--store", "~/notes"], id="split"),
     pytest.param(["--store=~/notes"], id="joined"),
+    pytest.param(["--sto=~/notes"], id="abbreviated"),
 ])
 def test_a_tilde_in_the_wiring_is_the_store_the_server_expands_it_to(home, setting, capsys, agent, spelling):
     """Neither client runs the args through a shell; `engmem mcp` expands the `~` itself."""

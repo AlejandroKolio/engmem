@@ -201,19 +201,9 @@ def diagnose(agent: str, local: bool, explicit: str | None) -> list[Finding]:
     findings += _trigger_rule_findings(agent, local)
     if agent in MCP_CONFIGS:
         findings += _mcp_findings(agent, choice)
-    if (agent in MCP_CONFIGS or agent == "chatgpt") and choice is not None:
-        server, where = _server_store(agent, choice.path)
-        if (
-            choice.source in (StoreSource.FLAG, StoreSource.WORKSPACE)
-            and os.path.realpath(server) != os.path.realpath(choice.path)
-        ):
-            findings.append(Finding(
-                Status.UNVERIFIED, "mcp runtime",
-                "MCP uses a different store. Its log was not read. Check the client profile and restart it.",
-            ))
-        else:
-            findings.append(_mcp_runtime_finding(agent, server, where))
     if agent == "chatgpt":
+        if choice is not None:
+            findings.append(_assumed_runtime(agent, choice.path))
         findings += _bridge_findings()
     else:
         findings.append(_sandbox_finding(agent, choice))
@@ -566,18 +556,34 @@ def _logged_at(ts: object) -> datetime | None:
     return when if when.tzinfo is not None else None
 
 
-def _server_store(agent: str, cli_store: Path) -> tuple[Path, str]:
-    """The store the client's server logs to, and how doctor knows it: the entry's own absolute
-    `--store`, or else the CLI's, which the server is then only assumed to share."""
-    try:
-        wiring = mcp_wiring(agent) if agent in MCP_CONFIGS else None
-    except SetupError:
-        wiring = None
-    if wiring is not None and wiring_verdict(wiring, cli_store) in (
-        WiringVerdict.MATCHES, WiringVerdict.MISMATCH
+def _assumed_runtime(agent: str, cli_store: Path) -> Finding:
+    where = f"{cli_store}, the CLI's store, which the server is assumed to use"
+    return _mcp_runtime_finding(agent, cli_store, where)
+
+
+def _unresolved_runtime() -> Finding:
+    return Finding(
+        Status.UNVERIFIED, "mcp runtime",
+        "Check the MCP entry before verifying the server. No runtime logs were read.",
+    )
+
+
+def _configured_runtime(wiring: McpWiring, choice: StoreChoice, verdict: WiringVerdict) -> Finding:
+    if not wiring.command or "\0" in wiring.command:
+        return _unresolved_runtime()
+    if verdict is WiringVerdict.AT_LAUNCH:
+        return _assumed_runtime(wiring.agent, choice.path)
+    if wiring.store is None or verdict not in (WiringVerdict.MATCHES, WiringVerdict.MISMATCH):
+        return _unresolved_runtime()
+    if verdict is WiringVerdict.MISMATCH and choice.source in (
+        StoreSource.FLAG, StoreSource.WORKSPACE
     ):
-        return Path(wiring.store), f"the store its MCP entry names, {wiring.store}"
-    return cli_store, f"{cli_store}, the CLI's store, which the server is assumed to use"
+        return Finding(
+            Status.UNVERIFIED, "mcp runtime",
+            "MCP uses a different store. Its log was not read. Check the client profile and restart it.",
+        )
+    where = f"the store its MCP entry names, {wiring.store}"
+    return _mcp_runtime_finding(wiring.agent, wiring.store, where)
 
 
 def _mcp_runtime_finding(agent: str, store: Path, where: str) -> Finding:
@@ -663,7 +669,7 @@ def _mcp_findings(agent: str, choice: StoreChoice | None) -> list[Finding]:
     try:
         wiring = mcp_wiring(agent)
     except SetupError as exc:
-        return [Finding(Status.ERROR, "mcp entry", f"{agent}: {exc}")]
+        return [Finding(Status.ERROR, "mcp entry", f"{agent}: {exc}"), _unresolved_runtime()]
     if wiring is None:
         fix = "resolve the store error before installing"
         if choice is not None:
@@ -671,11 +677,17 @@ def _mcp_findings(agent: str, choice: StoreChoice | None) -> list[Finding]:
         return [Finding(
             Status.ERROR, "mcp entry",
             f"{agent}: no engmem entry in {config_path()} — {fix}",
-        )]
-    return [_entry_finding(wiring, choice), _command_finding(wiring)]
+        ), _unresolved_runtime()]
+    verdict = wiring_verdict(wiring, choice.path) if choice is not None else None
+    findings = [_entry_finding(wiring, choice, verdict), _command_finding(wiring)]
+    if choice is not None and verdict is not None:
+        findings.append(_configured_runtime(wiring, choice, verdict))
+    return findings
 
 
-def _entry_finding(wiring: McpWiring, choice: StoreChoice | None) -> Finding:
+def _entry_finding(
+    wiring: McpWiring, choice: StoreChoice | None, verdict: WiringVerdict | None
+) -> Finding:
     launches = f"{wiring.agent}: {wiring.config} launches the MCP server"
     if wiring.workspace:
         launches += f" with --workspace {wiring.workspace} ({wiring.store})"
@@ -689,7 +701,6 @@ def _entry_finding(wiring: McpWiring, choice: StoreChoice | None) -> Finding:
             f"{launches} — the CLI store could not be resolved (see the store error)",
         )
     cli = f"{choice.path} (source: {source_description(choice)})"
-    verdict = wiring_verdict(wiring, choice.path)
     if verdict is WiringVerdict.MATCHES:
         return Finding(Status.OK, "mcp entry", f"{launches} — the same store as the CLI")
     if wiring.workspace:
@@ -731,8 +742,10 @@ def _shown(path: Path) -> str:
 
 def _command_finding(wiring: McpWiring) -> Finding:
     python_entry = wiring.args[:2] == ("-m", "engmem.cli")
-    if (wiring.managed and not wiring.workspace and wiring.store is not None
-            and wiring.store.is_absolute() and "\0" not in str(wiring.store)):
+    if (
+        wiring.managed and not wiring.workspace and not wiring.read_only
+        and wiring.store is not None and wiring.store.is_absolute() and "\0" not in str(wiring.store)
+    ):
         pin = shell_argument(str(wiring.store))
         fix = f"run `engmem install --agent {wiring.agent} --store {pin}` to record this Python's absolute path"
     else:

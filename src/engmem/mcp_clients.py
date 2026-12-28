@@ -4,6 +4,7 @@ shell quoting of engmem's command lines (contracts/install.md)."""
 
 from __future__ import annotations
 
+import argparse
 import copy
 import enum
 import json
@@ -16,6 +17,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from engmem.mcp_args import launch_options
 from engmem.runtime import StoreSettingError, fail, store_path_of
 from engmem.shell import shell_argument
 from engmem.staging import newline_of
@@ -368,7 +370,7 @@ def codex_mcp_block_present() -> bool:
 @dataclass(frozen=True)
 class McpWiring:
     """One installed MCP entry for engmem: the `--store` it launches the server with, and the
-    command line that launches it (empty when the entry's values are not all strings)."""
+    command line that launches it."""
 
     agent: str
     config: Path
@@ -377,6 +379,7 @@ class McpWiring:
     command: str | None = None
     args: tuple[str, ...] = ()
     workspace: str | None = None
+    read_only: bool = False
 
 
 class WiringVerdict(enum.StrEnum):
@@ -405,6 +408,8 @@ def wiring_verdict(wiring: McpWiring, store: Path) -> WiringVerdict:
 def rewire_action(wiring: McpWiring, store: Path) -> str:
     """What points the entry at `store`: install for an entry install owns, a hand edit else."""
     target = shell_argument(str(store))
+    if wiring.read_only:
+        return f"edit --store in {wiring.config} by hand to use {target} and keep --read-only"
     if wiring.managed:
         return f"run `engmem install --agent {wiring.agent} --store {target}` to rewire it"
     return f"edit [mcp_servers.engmem] in {wiring.config} by hand to pass --store {target}"
@@ -413,45 +418,40 @@ def rewire_action(wiring: McpWiring, store: Path) -> str:
 def store_argument(args: object) -> Path | None:
     """The store the entry's `engmem mcp` will be handed, read the way the server reads it: the
     last `--store` wins, as in argparse, and a blank one counts as none."""
-    if not isinstance(args, list):
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
         return None
-    value = None
-    for i, arg in enumerate(args):
-        if not isinstance(arg, str):
-            continue
-        if arg == "--store" and i + 1 < len(args) and isinstance(args[i + 1], str):
-            value = args[i + 1]
-        elif arg.startswith("--store="):
-            value = arg.removeprefix("--store=")
-    return store_path_of(value)
+    try:
+        value = launch_options(tuple(args)).store
+        return None if value and "\0" in value else store_path_of(value)
+    except argparse.ArgumentError:
+        return None
 
 
-def _launch(entry: dict) -> tuple[str | None, tuple[str, ...]]:
+def _launch(path: Path, entry: dict) -> tuple[str | None, tuple[str, ...]]:
     command = entry.get("command")
     args = entry.get("args", [])
-    strings = isinstance(args, list) and all(isinstance(arg, str) for arg in args)
-    return (command if isinstance(command, str) else None), (tuple(args) if strings else ())
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        raise SetupError(f"{path}: MCP args must be a list of strings")
+    return (command if isinstance(command, str) else None), tuple(args)
 
 
 def _wiring(agent: str, path: Path, entry: dict, managed: bool) -> McpWiring:
-    command, args = _launch(entry)
-    store = store_argument(entry.get("args"))
-    name = None
-    for i, arg in enumerate(args):
-        if arg == "--workspace":
-            name = args[i + 1] if i + 1 < len(args) else ""
-        elif arg.startswith("--workspace="):
-            name = arg.removeprefix("--workspace=")
+    command, args = _launch(path, entry)
+    try:
+        options = launch_options(args)
+    except argparse.ArgumentError as exc:
+        raise SetupError(f"{path}: invalid MCP args — check `engmem mcp --help`") from exc
+    value = options.store
+    store = Path(value) if value and "\0" in value else store_path_of(value)
+    name = options.workspace
     if name is not None:
         from engmem.workspace_cli import named_store
 
-        if not name or any(a == "--store" or a.startswith("--store=") for a in args):
-            raise SetupError(f"{path}: --workspace needs a name and cannot be combined with --store")
         try:
             store = named_store(name)
         except StoreSettingError as exc:
             raise SetupError(f"{path}: {exc}") from exc
-    return McpWiring(agent, path, store, managed, command, args, name)
+    return McpWiring(agent, path, store, managed, command, args, name, options.read_only)
 
 
 def _desktop_wiring() -> McpWiring | None:
