@@ -47,6 +47,7 @@ from engmem.mcp_clients import (
     parse_toml,
     PUBLIC_BRIDGE_STATUS,
     rewire_action,
+    shell_argument,
     TUNNEL_BRIDGE_STATUS,
     wiring_verdict,
     WiringVerdict,
@@ -188,7 +189,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def diagnose(agent: str, local: bool, explicit: str | None) -> list[Finding]:
     findings, choice = _store_findings(explicit)
     if choice is not None:
-        findings += _sessions_findings(choice.path, agent, local)
+        findings += _sessions_findings(choice, agent, local)
     findings.append(
         Finding(Status.OK, "engmem", f"{__version__}, this command runs from {sys.executable}")
     )
@@ -227,25 +228,28 @@ def _store_findings(explicit: str | None) -> tuple[list[Finding], StoreChoice | 
     findings = [Finding(Status.OK, "store", f"{choice.path} — source: {source_description(choice)}")]
     if choice.source not in (StoreSource.FLAG, StoreSource.ENV):
         return findings, choice
+    without = "without ENGMEM_HOME"
     if choice.source is StoreSource.FLAG:
         try:
             fallback = locate_store(None)
         except StoreSettingError as exc:
-            findings.append(Finding(Status.ERROR, "saved choice", str(exc)))
+            findings.append(Finding(Status.ERROR, "store", f"without --store — {exc}"))
             return findings, choice
-        if fallback.workspace:
-            if os.path.realpath(fallback.path) != os.path.realpath(choice.path):
-                findings.append(Finding(
-                    Status.WARNING, "store",
-                    f"without --store this directory selects workspace {fallback.workspace} at {fallback.path}",
-                ))
+        if os.path.realpath(fallback.path) != os.path.realpath(choice.path):
+            findings.append(Finding(
+                Status.WARNING, "store",
+                f"without --store, this shell uses {fallback.path} in this directory, "
+                f"source: {source_description(fallback)}",
+            ))
+        if fallback.source is not StoreSource.ENV:
             return findings, choice
+        without = "without --store or ENGMEM_HOME"
     try:
         saved = saved_store()
     except StoreSettingError as exc:
         findings.append(Finding(
             Status.ERROR, "saved choice",
-            f"{exc} — a client launched without {choice.source} stops on it",
+            f"a client launched {without} cannot resolve the store — {exc}",
         ))
         return findings, choice
     fallback = StoreChoice(saved, StoreSource.SAVED) if saved else StoreChoice(
@@ -254,34 +258,42 @@ def _store_findings(explicit: str | None) -> tuple[list[Finding], StoreChoice | 
     if os.path.realpath(fallback.path) != os.path.realpath(choice.path):
         findings.append(Finding(
             Status.WARNING, "store",
-            f"{choice.source} chooses it for this shell only — a client launched without it uses "
-            f"{fallback.path}, source: {source_description(fallback)}",
+            f"a client launched {without} uses {fallback.path}, source: {source_description(fallback)}",
         ))
     return findings, choice
 
 
-def _sessions_findings(store: Path, agent: str, local: bool) -> list[Finding]:
-    sessions = store / "sessions"
+def _sessions_findings(choice: StoreChoice, agent: str, local: bool) -> list[Finding]:
+    sessions = choice.path / "sessions"
+    elsewhere = {
+        StoreSource.FLAG: "pass the correct --store PATH",
+        StoreSource.ENV: "correct ENGMEM_HOME",
+        StoreSource.WORKSPACE: "check `engmem workspace list`",
+    }.get(choice.source, "run `engmem store set PATH`")
     try:
         names = confined.list_names(sessions, confined.SESSIONS_DEPTH)
     except confined.OutsideStoreError:
         return [Finding(
             Status.ERROR, "sessions",
             f"{sessions} is a link or junction — engmem reads nothing behind it, so every "
-            f"search finds nothing. Move the documents into a real sessions/ directory, or run "
-            f"`engmem store set PATH` with the folder whose own sessions/ holds them",
+            f"search finds nothing. Move the documents into a real sessions/ directory, or "
+            f"{elsewhere} if your documents are elsewhere",
         )]
     except FileNotFoundError as exc:
+        install = f"{_install_command(agent, local)} --store {shell_argument(str(choice.path))}"
+        warning = ""
+        if agent in MCP_CONFIGS:
+            warning = "only if the managed MCP entry should also use this fixed path, "
         return [Finding(
             Status.ERROR, "sessions",
-            f"{sessions} does not exist ({_cause(exc)}) — run `{_install_command(agent, local)}` "
-            f"to create the store, or `engmem store set PATH` if your documents are elsewhere",
+            f"{sessions} does not exist ({_cause(exc)}) — {warning}run `{install}` "
+            f"to create the store, or {elsewhere} if your documents are elsewhere",
         )]
     except OSError as exc:
         return [Finding(
             Status.ERROR, "sessions",
             f"cannot list {sessions} ({_cause(exc)}) — give your user read access to it, or "
-            f"`engmem store set PATH` if the store is elsewhere",
+            f"{elsewhere} if the store is elsewhere",
         )]
     documents = sum(name.endswith(".md") and not name.startswith(".") for name in names)
     if documents == 0:
@@ -653,52 +665,54 @@ def _mcp_findings(agent: str, choice: StoreChoice | None) -> list[Finding]:
     except SetupError as exc:
         return [Finding(Status.ERROR, "mcp entry", f"{agent}: {exc}")]
     if wiring is None:
+        fix = "resolve the store error before installing"
+        if choice is not None:
+            fix = f"run `engmem install --agent {agent} --store {shell_argument(str(choice.path))}`"
         return [Finding(
             Status.ERROR, "mcp entry",
-            f"{agent}: no engmem entry in {config_path()} — run `engmem install --agent {agent}`",
+            f"{agent}: no engmem entry in {config_path()} — {fix}",
         )]
     return [_entry_finding(wiring, choice), _command_finding(wiring)]
 
 
 def _entry_finding(wiring: McpWiring, choice: StoreChoice | None) -> Finding:
     launches = f"{wiring.agent}: {wiring.config} launches the MCP server"
+    if wiring.workspace:
+        launches += f" with --workspace {wiring.workspace} ({wiring.store})"
+    elif wiring.store is not None:
+        launches += f" with --store {_shown(wiring.store)}"
+    else:
+        launches += " without --store"
     if choice is None:
         return Finding(
             Status.UNVERIFIED, "mcp entry",
-            f"{launches} with --store {_shown(wiring.store)} — not compared: the CLI store could "
-            f"not be resolved (see the store error)",
+            f"{launches} — the CLI store could not be resolved (see the store error)",
         )
     cli = f"{choice.path} (source: {source_description(choice)})"
     verdict = wiring_verdict(wiring, choice.path)
+    if verdict is WiringVerdict.MATCHES:
+        return Finding(Status.OK, "mcp entry", f"{launches} — the same store as the CLI")
     if wiring.workspace:
-        pin = f"--workspace {wiring.workspace} ({wiring.store})"
-        if verdict is WiringVerdict.MATCHES:
-            return Finding(Status.OK, "mcp entry", f"{launches} with {pin} — the same store as the CLI")
         return Finding(
             Status.WARNING, "mcp entry",
-            f"{launches} with {pin}, CLI uses {cli}. Check the client profile and restart it.",
+            f"{launches}, CLI uses {cli}. Check the client profile and restart it.",
         )
     if verdict is WiringVerdict.INVALID:
         return Finding(
             Status.ERROR, "mcp entry",
-            f"{launches} with --store {_shown(wiring.store)}, which is not a usable path (it "
+            f"{launches}, which is not a usable path (it "
             f"contains a NUL byte), so the server cannot start — {rewire_action(wiring, choice.path)}",
-        )
-    if verdict is WiringVerdict.MATCHES:
-        return Finding(
-            Status.OK, "mcp entry",
-            f"{launches} with --store {wiring.store} — the same store as the CLI",
         )
     if verdict is WiringVerdict.AT_LAUNCH:
         return Finding(
             Status.UNVERIFIED, "mcp entry",
-            f"{launches} without --store — it resolves the store at launch from "
+            f"{launches} — it resolves the store at launch from "
             f"{wiring.agent}'s own environment, which engmem cannot see; this shell resolves {cli}",
         )
     if verdict is WiringVerdict.NO_FIXED_BASE:
         return Finding(
             Status.WARNING, "mcp entry",
-            f"{launches} with --store {wiring.store}, a relative path that depends on the "
+            f"{launches}, a relative path that depends on the "
             f"directory the client starts it in — {rewire_action(wiring, choice.path)}",
         )
     return Finding(
@@ -709,14 +723,22 @@ def _entry_finding(wiring: McpWiring, choice: StoreChoice | None) -> Finding:
     )
 
 
-def _shown(path: Path | None) -> str:
+def _shown(path: Path) -> str:
     """A path as text, quoted when it holds a NUL byte, which no terminal line should carry."""
     text = str(path)
     return repr(text) if "\0" in text else text
 
 
 def _command_finding(wiring: McpWiring) -> Finding:
-    fix = f"run `engmem install --agent {wiring.agent}` to record this Python"
+    python_entry = wiring.args[:2] == ("-m", "engmem.cli")
+    if (wiring.managed and not wiring.workspace and wiring.store is not None
+            and wiring.store.is_absolute() and "\0" not in str(wiring.store)):
+        pin = shell_argument(str(wiring.store))
+        fix = f"run `engmem install --agent {wiring.agent} --store {pin}` to record this Python's absolute path"
+    else:
+        target = sys.executable if python_entry else "the absolute path of your server executable"
+        entry = "[mcp_servers.engmem]" if wiring.agent == "codex" else "mcpServers.engmem"
+        fix = f"edit {entry} in {wiring.config} by hand and set command to {target}, keep args unchanged"
     if not wiring.command:
         return Finding(Status.ERROR, "mcp command", f"{wiring.config} records no command — {fix}")
     if "\0" in wiring.command:
@@ -729,7 +751,7 @@ def _command_finding(wiring: McpWiring) -> Finding:
         return Finding(
             Status.WARNING, "mcp command",
             f"{wiring.command} is a relative path, so it depends on the directory the client starts "
-            f"in — {fix}, an absolute path",
+            f"in — {fix}",
         )
     if not command.is_absolute():
         found = on_path(wiring.command)
@@ -741,7 +763,7 @@ def _command_finding(wiring: McpWiring) -> Finding:
         return Finding(
             Status.UNVERIFIED, "mcp command",
             f"{wiring.command} is {found} on this shell's PATH, but the client launches it with "
-            f"its own PATH, which engmem cannot see — {fix}, an absolute path",
+            f"its own PATH, which engmem cannot see — {fix}",
         )
     if not command.is_file():
         return Finding(
@@ -752,7 +774,7 @@ def _command_finding(wiring: McpWiring) -> Finding:
             Status.ERROR, "mcp command",
             f"{command} is not executable (PermissionError) — {fix}, or chmod +x it",
         )
-    if wiring.args[:2] != ("-m", "engmem.cli"):
+    if not python_entry:
         return Finding(
             Status.UNVERIFIED, "mcp command",
             f"{command} exists and is executable; not run — engmem runs only the "

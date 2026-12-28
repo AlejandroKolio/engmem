@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from engmem.runtime import StoreSettingError, fail, store_path_of
+from engmem.shell import shell_argument
 from engmem.staging import newline_of
 from engmem.user_files import SetupError, ensure_directory, read_user_file, replace_user_file
 
@@ -502,10 +503,6 @@ def installed_mcp_wirings() -> tuple[list[McpWiring], list[str]]:
         if wiring is not None:
             wirings.append(wiring)
     return wirings, problems
-
-
-def shell_argument(value: str) -> str:
-    return subprocess.list2cmdline([value]) if sys.platform == "win32" else shlex.quote(value)
 
 
 def shell_quoted_mcp_command(store: Path) -> str:

@@ -355,6 +355,11 @@ Without workspaces, if `ENGMEM_HOME` points to your personal store and you insta
 `--store ~/notes/team`, the managed server will use the team store on restart. A plain
 `engmem search "WidgetCache"` in the same shell still searches your personal store.
 
+To diagnose this case, run `engmem doctor --agent codex --store ~/notes/team`.
+Doctor checks the team store and shows where commands in this directory would go
+without the flag. A client started without `ENGMEM_HOME` may select yet another
+store. If the reported path is unexpected, check the selection before creating it.
+
 Check both paths before saving. To change the CLI default, use `store set`. If
 `ENGMEM_HOME` is set, update or unset it in the shell that starts the client.
 

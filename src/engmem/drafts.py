@@ -20,6 +20,7 @@ from engmem.settings import Mode, ModeSettingError, effective_mode, mode_setting
 from engmem.sections import split_sections
 # imported, not reimplemented, so a document written here is validated by the exact rules
 # load_store applies when reading it back
+from engmem.shell import store_install_hint
 from engmem.spine import Doc, load_store, parse_document, sessions_dir_unreadable, validate_doc_id
 from engmem.staging import (
     DocumentLockedError,
@@ -87,8 +88,8 @@ def _resolve_sessions_dir(store: Path) -> Path:
         raise WriteRefused(unreadable)
     if not sessions_dir.is_dir():
         raise WriteRefused(
-            f"store not found: {sessions_dir} does not exist (run `engmem install` "
-            "to create the store, or check the configured store path)."
+            f"store not found: {sessions_dir} does not exist "
+            f"({store_install_hint(store)}, or check the configured store path)."
         )
     try:
         resolved_store = store.resolve(strict=False)

@@ -4,6 +4,7 @@ by one, and never swapped for another store when it cannot be used."""
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -192,6 +193,35 @@ def test_store_set_says_the_store_does_not_exist_yet(home, setting, tmp_path, ca
     assert "engmem install" in capsys.readouterr().out
 
 
+def test_windows_hint_quotes_a_store_with_a_shell_operator(monkeypatch):
+    from engmem.shell import shell_argument
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert shell_argument(r"C:\R&D") == r'"C:\R&D"'
+
+
+def _install_hint(path: Path) -> str:
+    quoted = subprocess.list2cmdline([str(path)]) if sys.platform == "win32" else shlex.quote(str(path))
+    return f"`engmem install --store {quoted}`"
+
+
+@pytest.mark.parametrize("operation", ["set", "show"])
+def test_missing_store_advice_targets_the_named_store_despite_an_env_override(
+    home, setting, tmp_path, capsys, monkeypatch, operation
+):
+    current = tmp_path / "current"
+    requested = tmp_path / "team notes"
+    monkeypatch.setenv("ENGMEM_HOME", str(current))
+    args = ["set"] if operation == "set" else ["show", "--store"]
+
+    assert main(["store", *args, str(requested)]) == 0
+    out = capsys.readouterr().out
+    assert _install_hint(requested) in out
+    assert not requested.exists() and not current.exists()
+    assert main(["install", "--store", str(requested)]) == 0
+    assert (requested / "sessions").is_dir() and not current.exists()
+
+
 def test_store_show_names_the_store_on_its_first_line(home, setting, tmp_path, capsys):
     """The installed templates read the store path from this line before writing a draft."""
     store = _store_with_docs(tmp_path / "notes")
@@ -278,6 +308,9 @@ def test_commands_with_an_override_leave_the_saved_choice_unchanged(
     assert setting.read_bytes() == saved
     out = capsys.readouterr().out
     assert f"overrides the saved choice {tmp_path / 'saved'}" in out
+    assert ("for this command only" in out) == (override == "flag")
+    if override == "env":
+        assert "in this environment" in out
 
 
 def test_install_with_a_store_flag_creates_no_saved_choice(home, setting, tmp_path, capsys):
@@ -403,6 +436,7 @@ def test_a_saved_store_that_is_missing_is_named_and_the_default_is_not_searched(
 
     assert code == 2
     assert str(missing / "sessions") in out and "does not exist" in out
+    assert _install_hint(missing) in out and _install_hint(missing) in err
     assert "engmem store show" in out
     assert not any(doc_id in out for doc_id in _fixture_ids())
 
@@ -436,8 +470,12 @@ def test_mcp_without_a_flag_refuses_a_broken_setting_on_stderr_only(home, settin
     assert str(setting) in result.stderr and "Traceback" not in result.stderr
 
 
-def test_mcp_create_draft_into_a_missing_saved_store_names_it_and_writes_nowhere(
-    home, setting, tmp_path
+@pytest.mark.parametrize(("tool", "arguments"), [
+    ("engmem_create_draft", {"id": "20260101-widget-cache", "content": DRAFT_CONTENT}),
+    ("engmem_search", {"query": "cache"}),
+])
+def test_mcp_missing_saved_store_names_it_and_writes_nowhere(
+    home, setting, tmp_path, tool, arguments
 ):
     default = home / "Developer" / "engmem"
     (default / "sessions").mkdir(parents=True)
@@ -446,8 +484,8 @@ def test_mcp_create_draft_into_a_missing_saved_store_names_it_and_writes_nowhere
 
     result = _mcp(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-            "name": "engmem_create_draft",
-            "arguments": {"id": "20260101-widget-cache", "content": DRAFT_CONTENT},
+            "name": tool,
+            "arguments": arguments,
         }},
         cwd=tmp_path,
     )
@@ -455,6 +493,7 @@ def test_mcp_create_draft_into_a_missing_saved_store_names_it_and_writes_nowhere
     response = json.loads(result.stdout.splitlines()[0])
     assert response["result"]["isError"] is True
     assert str(missing / "sessions") in response["result"]["content"][0]["text"]
+    assert _install_hint(missing) in response["result"]["content"][0]["text"]
     assert list((default / "sessions").iterdir()) == []
     assert not missing.exists()
 
