@@ -174,8 +174,8 @@ program, and running it with arguments engmem made up could do anything (`uvx` w
 network), so that entry is stat-checked and reported as not run.
 
 When a managed MCP command needs a new executable, the reinstall hint preserves the
-absolute store path recorded in the client. A workspace name or a store chosen at launch
-cannot be preserved by reinstalling with a fixed path. In those cases doctor suggests
+absolute store path recorded in the client. A workspace name, a store chosen at launch
+or a read-only server cannot be preserved by reinstalling with a fixed path. In those cases doctor suggests
 editing just the command. A missing entry uses the store being checked.
 
 **Nothing is taken from the directory doctor runs in.** A project may hold its own `engmem/`
@@ -258,10 +258,13 @@ Codex, an `AGENTS.override.md` is a warning, because Codex then never reads the 
 
 ## The MCP runtime is what the server logged (US-26)
 
-When the CLI explicitly selects a store or resolves a workspace and an MCP entry
-points elsewhere, doctor reports the mismatch without reading the other store's
-logs. A named pin resolves through the workspace registry. Check the client
-profile and restart the server to apply a changed selection.
+Doctor resolves the MCP entry once per diagnosis. The entry, command and runtime
+checks use that same result even if the config changes during the command probe.
+A missing or unreadable entry, a missing command, invalid MCP arguments,
+an unknown workspace or an invalid store path leaves the runtime `unverified` without reading either log. A relative `--store`
+also skips both logs because only the client knows its starting directory.
+The entry itself remains a warning for a relative path and an error in the
+other cases.
 
 A client starts `engmem mcp` once and keeps that process. After `uv tool upgrade engmem` the
 package on disk is new, and the server answering the client is still the old one until the
@@ -269,13 +272,16 @@ client restarts. The `mcp command` probe runs the configured command afresh, so 
 package, never the running process. Calling that "updated" would be the claim AC-26.4 forbids.
 
 Every `telemetry.jsonl` and `cost.jsonl` row records the `engmem_version` that wrote it (owner
-decision, 2026-10-15). For each MCP client (Claude Desktop, Codex, the ChatGPT bridge), doctor
-reads both logs of the store that client's server writes to, and takes the newest row whose
-`channel` is `mcp`. That store is the one the MCP entry names with an absolute `--store`, even
-when it differs from the CLI's: doctor accepts two stores as a choice, and reading the CLI's
-would judge one server by another's rows. For an entry that resolves its store at launch, and
-for the ChatGPT bridge, whose entry engmem does not hold, doctor reads the CLI's store and says
-it is assuming so. The rules for the newest row:
+decision, 2026-10-15). An absolute `--store` or a `--workspace` resolved through
+the registry identifies the server's store. If it differs from a CLI store
+selected by `--store` or a workspace, doctor reports the mismatch and skips both
+logs. Check the client profile and restart the server to apply a changed selection.
+For legacy CLI selections such as the saved store, doctor reads the server's
+store even when the two differ. Only an entry without a pin or the ChatGPT
+bridge, whose entry engmem does not hold, lets doctor assume the server uses
+the CLI store. The report states that assumption.
+
+Doctor takes the newest row across both logs whose `channel` is `mcp`.
 - that row came from this version: `ok`, naming the time;
 - it came from another version, or predates the field: `unverified`, with the restart to do,
   one search through the client, and doctor again;

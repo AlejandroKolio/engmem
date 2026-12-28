@@ -34,16 +34,11 @@ from engmem.commands import (
 from engmem.doctor import cmd_doctor, version_text
 from engmem.integrity import cmd_history
 from engmem.install import cmd_install, cmd_uninstall, VALID_AGENTS
+from engmem.mcp_args import STORE_HELP, add_mcp_arguments
 from engmem.runtime import StoreSettingError, fail, force_utf8_streams
 from engmem.settings import Mode, ModeSettingError
 from engmem.walkthrough import DEMO_NAMES as WALKTHROUGH_DEMOS
 from engmem.walkthrough import cmd_walkthrough
-
-
-_STORE_HELP = (
-    "explicit store path (overrides workspaces, then $ENGMEM_HOME, then the store saved by "
-    "`engmem store set`, else ~/Developer/engmem)"
-)
 
 
 def _repo_name(value: str) -> str:
@@ -81,7 +76,7 @@ class _Parser(argparse.ArgumentParser):
 
 
 def _add_store_option(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--store", default=None, help=_STORE_HELP)
+    parser.add_argument("--store", default=None, help=STORE_HELP)
 
 
 def _is_mcp_invocation(
@@ -297,17 +292,7 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     # even a usage error stays off stdout here: a client that launched `engmem mcp` with a
     # bad flag reads the stream as JSON-RPC, and one plain line is an unparseable frame
     mcp_parser.mirror_errors_to_stdout = False
-    mcp_parser.add_argument(
-        "--read-only",
-        action="store_true",
-        help=(
-            "expose only the search tools, for a server reachable from outside this machine; "
-            "refuses writes, does not limit who reads"
-        ),
-    )
-    route = mcp_parser.add_mutually_exclusive_group()
-    route.add_argument("--store", help=_STORE_HELP)
-    route.add_argument("--workspace", help="pin this server to one registered workspace")
+    add_mcp_arguments(mcp_parser)
     mcp_parser.set_defaults(func=cmd_mcp)
 
     from engmem.workspace_cli import add_workspace

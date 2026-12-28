@@ -243,7 +243,14 @@ edit by hand. The entry's `--store` is read the way `engmem mcp` will read it, t
 server resolves at launch), and a leading `~` is expanded — neither client runs the args
 through a shell, so the server expands it itself, and comparing the raw spelling reported a
 false mismatch. A value still relative after that has no fixed base (it depends on the cwd the
-client launches from) and is reported as such, never as a match or a mismatch. A config it cannot parse is a `warning:` line, not a failure: the effective store
+client launches from) and is reported as such, never as a match or a mismatch.
+
+The server and diagnostics share the same MCP options, including accepted abbreviations.
+Diagnostics parse standard MCP launches without executing a command or printing usage.
+For custom launchers they recognise the MCP options and leave unrelated options alone.
+A non-string argument or a route flag missing its argument cannot establish a store.
+The handoff check also rejects such an entry, even if an earlier flag named the intended store.
+A config it cannot parse is a `warning:` line, not a failure: the effective store
 is still the answer the user asked for. Nothing is rewritten and no document is moved; which
 store holds the user's documents is their call (AC-05.4). The comparison itself is
 `wiring_verdict` and the fix `rewire_action`, shared with `engmem doctor`, which checks the rest
