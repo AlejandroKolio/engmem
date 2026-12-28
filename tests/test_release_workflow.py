@@ -177,3 +177,33 @@ def test_the_build_constraints_pin_every_package_by_version_and_hash():
     for entry in requirements:
         assert re.match(r"^[A-Za-z0-9._-]+==[^\s\\]+", entry), entry
         assert "--hash=sha256:" in entry, entry.splitlines()[0]
+
+
+def test_release_only_publishes_tagged_builds_with_job_scoped_permissions():
+    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+    trigger = workflow.get("on", workflow.get(True))
+    assert trigger == {"push": {"tags": ["v*"]}}
+    assert workflow["permissions"] == {"contents": "read"}
+    jobs = workflow["jobs"]
+    assert set(jobs) == {"guard", "build", "publish"}
+    assert "permissions" not in jobs["guard"] and "permissions" not in jobs["build"]
+    assert jobs["build"]["needs"] == "guard"
+    publish = jobs["publish"]
+    assert publish["needs"] == "build"
+    assert publish["environment"]["name"] == "pypi"
+    assert publish["permissions"] == {"id-token": "write"}
+
+
+def test_release_checklist_names_the_reviewed_commit_when_tagging():
+    guide = (WORKFLOWS.parents[1] / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    release = guide.split("## Releases", 1)[1].split("### Build dependencies", 1)[0]
+    assert 'git tag "$tag" "$candidate"' in release
+    assert 'git push --no-follow-tags origin "refs/tags/$tag"' in release
+    assert 'state=$(git status --porcelain)' in release
+    commands = [
+        shlex.split(step["run"]) for name, job, step in _workflow_steps()
+        if (name, job) == ("release.yml", "build") and step.get("run", "").startswith("uv build ")
+    ]
+    command, = commands
+    assert " ".join(command) in " ".join(release.split())
+    assert "README.md" in release and "METADATA" in release

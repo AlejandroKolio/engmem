@@ -40,17 +40,55 @@ change that requires users to adapt their workflow. Use `uv version --bump patch
 for compatible fixes, performance improvements and maintenance. Document
 incompatible changes and migration steps in the release notes.
 
-Open a release PR with the version change and `docs/releases/VERSION.md`. After
-the owner merges it, wait for `ci` on the merged commit. Check out that exact
-commit in a clean worktree and verify that the version is unused on GitHub and
-PyPI. Push only the release tag.
+Open a release PR with the version change and `docs/releases/VERSION.md`.
+After the owner merges it, record the full merge SHA as the candidate. A merge
+alone does not authorize publication.
 
-    tag="v$(uv version --short)"
-    git tag "$tag" && git push origin "refs/tags/$tag"
+1. Wait for successful `ci` on that exact commit. In a clean, detached checkout
+   of the candidate, build both distributions with the release workflow's command.
 
-The tag triggers `release.yml`. It checks the version, runs the suite, builds
-both distributions and publishes to PyPI. Verify the wheel and source archive
-on PyPI before creating the GitHub release from the same tag and release notes.
+    ```sh
+    uv build --python 3.11 --managed-python --build-constraints .github/build-constraints.txt --require-hashes
+    ```
+
+   Review the sdist file list against the workflow allowlist. Check that the
+   wheel contains the intended package files and templates.
+   Check the version and release notes. Compare the candidate's `README.md` with
+   the sdist copy and the description in the wheel's `METADATA`. Stop on any
+   mismatch in the file lists, contents, description or version. Record the file
+   names and SHA-256 digests for comparison after publication.
+2. Refresh `origin/main` and review any commits since the candidate. Even a
+   README-only change can affect what PyPI displays. The owner may keep the
+   original SHA and defer those changes, or choose a new SHA. For a new SHA,
+   repeat CI verification, review the release notes and version, rebuild and
+   compare again. Stop if the diff is unexplained or the owner has not confirmed
+   the exact SHA and tag.
+3. Check the remote tag, GitHub releases (including drafts) and the version on
+   PyPI immediately before tagging. Stop if the name is taken or any check is
+   inconclusive. Confirm that the
+   checkout still matches the approved full SHA and that the version in
+   `pyproject.toml` matches the approved tag. Set `candidate` and `tag` to those
+   two approved values. Push only that tag.
+
+    ```sh
+    test "$(git rev-parse HEAD)" = "${candidate:?}" &&
+      state=$(git status --porcelain) &&
+      test -z "$state" &&
+      test "${tag:?}" = "v$(uv version --short)" &&
+      git tag "$tag" "$candidate" &&
+      git push --no-follow-tags origin "refs/tags/$tag"
+    ```
+
+The tag triggers `release.yml`. It checks the version, runs the suite, builds both
+distributions and publishes to PyPI. Match the remote tag to the approved SHA
+and compare both published files with the reviewed artifacts before creating
+the GitHub release from that same tag and release notes.
+
+If a push or upload fails, check the remote ref, workflow run and files already
+on PyPI before deciding how to recover. Stop on a missing or different file,
+an unavailable registry or an unexpected digest. Preserve the evidence for the
+owner. Never move a published tag or blindly retry an upload. A version already
+used for incorrect contents needs a new release decision and a new version.
 
 After verifying the PyPI release, update the [Homebrew formula](https://github.com/AlejandroKolio/homebrew-tap/blob/main/Formula/engmem.rb)
 with the source archive URL and SHA-256. Check its resources against the release’s
