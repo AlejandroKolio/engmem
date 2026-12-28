@@ -435,6 +435,8 @@ Ignore the legacy environment, saved and default choices in workspace mode.
 When refreshing an existing Claude Desktop entry or managed Codex block,
 `install` without an explicit store keeps an existing `--workspace NAME` pin.
 A nonblank `install --store PATH` replaces that pin with the absolute path.
+Refreshing a Claude Desktop entry changes only its command and arguments.
+The client environment can select a separate workspace registry.
 CLI store selection remains independent.
 See `docs/design/contracts/runtime.md` for precedence and upgrade considerations.
 
@@ -450,6 +452,8 @@ line the `engmem.start` template reads before writing a draft — then `source:`
 choice, and one line per installed MCP entry (Claude Desktop, Codex): matching, or `mismatch:`
 with the command that rewires it. Both `store show` and `doctor` identify entries
 configured with `--read-only` as search-only, independently of the store match.
+If the client profile can override the registry location for a named workspace,
+both commands leave the match unverified. Doctor skips runtime logs in this case.
 Neither command rewrites the config or moves documents.
 A setting file that cannot be used exits 2 with a named cause on both streams from `store show`,
 with or without an override (after the lines above), and from every other command run without

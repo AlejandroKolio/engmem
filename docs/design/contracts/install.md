@@ -226,6 +226,11 @@ from another project would silently redirect its searches to that project.
 The server resolves the name at launch. A user-written Codex entry stays
 untouched. The CLI resolves and initialises its store independently.
 
+For Claude Desktop, refresh replaces only `command` and `args` in the
+`engmem` server entry. Keep the remaining fields even on an explicit
+store change. In particular, removing `env` could change which registry
+resolves the same workspace name on the next launch.
+
 If shell commands would select another store, install names the effective path and source
 on stdout. It suggests updating `ENGMEM_HOME`, checking the project binding with
 `engmem workspace list`, or running `engmem store set X`, according to the source.

@@ -450,6 +450,13 @@ project, a server pinned to `personal` keeps using `personal`. The CLI still
 initialises the store it selects in the current directory. Check both choices
 with `engmem store show` before restarting the client.
 
+A workspace name is local to a registry. For example, a client that sets
+`XDG_CONFIG_HOME` can register `personal` at a different path from your shell.
+Reinstalling Claude Desktop keeps the environment in the server entry.
+When the profile can change the registry location, `engmem store show` and
+`engmem doctor` leave the match unverified. Check `engmem workspace list` in
+the client's environment before using the profile.
+
 To deliberately replace the workspace name with a fixed path, use
 `engmem install --agent claude-desktop --store PATH` or
 `engmem install --agent codex --store PATH`. The server keeps any existing

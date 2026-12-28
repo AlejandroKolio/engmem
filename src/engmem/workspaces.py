@@ -51,7 +51,7 @@ class _Registry:
         stores = set()
         roots = set()
         for name, workspace in self.workspaces.items():
-            _check_name(name)
+            check_name(name)
             store = workspace.store
             if any(_within(store, p) or _within(p, store) for p in stores):
                 raise StoreSettingError(f"workspace stores overlap at {store}")
@@ -69,7 +69,7 @@ class _Registry:
         return json.dumps({"version": 1, "fallback": self.fallback, "workspaces": items}, sort_keys=True)
 
 
-def _check_name(name: str) -> None:
+def check_name(name: str) -> None:
     if not re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", name) or re.fullmatch(
         r"con|aux|nul|prn|com[1-9]|lpt[1-9]", name
     ):
@@ -155,7 +155,7 @@ def _verify_store(ws: Workspace) -> None:
 
 
 def create(name: str, store: str | None, roots: list[str]) -> None:
-    _check_name(name)
+    check_name(name)
     with _edit() as registry:
         if name in registry.workspaces:
             raise StoreSettingError(f"workspace {name!r} already exists")

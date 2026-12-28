@@ -16,6 +16,7 @@ from engmem.backfill import BackfillWriteError, apply_backfill, propose_backfill
 from engmem.export import ExportError, prepare_export, render_preview, write_export
 from engmem.install import agents_installed_for_another_mode
 from engmem.mcp_clients import (
+    CLIENT_REGISTRY_NOTE,
     installed_mcp_wirings,
     McpWiring,
     rewire_action,
@@ -609,6 +610,8 @@ def _wiring_line(wiring: McpWiring, store: Path) -> str:
     verdict = wiring_verdict(wiring, store)
     if wiring.workspace is not None:
         pin = f"--workspace {wiring.workspace}"
+        if verdict is WiringVerdict.CLIENT_REGISTRY:
+            return f"unverified: {where} uses {pin} — {CLIENT_REGISTRY_NOTE}"
         if verdict is WiringVerdict.MATCHES:
             return f"{where} launches the MCP server with {pin} — matches"
         return f"mismatch: {where} uses {pin} — check the MCP profile before starting the agent"
