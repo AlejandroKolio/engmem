@@ -116,7 +116,8 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
             "Try 'engmem walkthrough retry' without an agent. "
             "For your own project, run 'engmem install --agent codex' "
             "then 'engmem doctor --agent codex'. "
-            "In Codex chat, use $engmem-save-quick and approve the preview if correct. "
+            "In Codex chat, start a task with $engmem. Once you decide, "
+            "use $engmem-save-quick and approve the preview if correct. "
             "In a terminal, find it with 'engmem search KEYWORD'."
         ),
     )

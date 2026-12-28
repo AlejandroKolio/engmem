@@ -29,7 +29,10 @@ def test_root_help_offers_valid_first_steps_before_the_command_list(capsys, monk
     for command in ("walkthrough retry", "install --agent codex", "doctor --agent codex"):
         assert f"engmem {command}" in intro
         parser.parse_args(command.split())
-    assert intro.index("engmem doctor") < intro.index("$engmem-save-quick") < intro.index("engmem search")
+    task = re.search(r"\$engmem(?![\w-])", intro)
+    assert task
+    assert intro.index("engmem doctor") < task.start() < intro.index("$engmem-save-quick")
+    assert intro.index("$engmem-save-quick") < intro.index("engmem search")
 
 
 def test_readme_chooses_demo_by_capability_and_pins_the_release_checkout(capsys):
