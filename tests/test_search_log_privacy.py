@@ -112,6 +112,9 @@ def test_an_older_row_is_left_as_it_was_and_still_read(store, capsys):
 
 @pytest.mark.parametrize("fields, named", [
     pytest.param({"named": [NOTE, "20260303-absent"]}, (NOTE,), id="only-what-was-shown"),
+    pytest.param({"query": NOTE, "query_truncated": True}, (), id="cut-at-id"),
+    pytest.param({"query": NOTE + " ", "query_truncated": True}, (NOTE,), id="cut-after-space"),
+    pytest.param({"query": f"{NOTE} {NOTE}", "query_truncated": True}, (NOTE,), id="earlier-whole-id"),
     pytest.param({}, (), id="no-evidence"),
     pytest.param({"named": NOTE}, (), id="not-a-list"),
     pytest.param({"named": [7, None]}, (), id="not-strings"),

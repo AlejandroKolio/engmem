@@ -212,7 +212,8 @@ asks whether a search named a record, so the row records that answer instead of 
 - `named` replaces `query` and says less, so it adds no measurement under the §9 freeze.
 - Rows written earlier keep their `query` and `query_truncated`. engmem does not rewrite them.
   `read_session_rows` derives `named` from an old row's `query`, and trusts `named` when the
-  row has it. A row with neither names nothing.
+  row has it. A row with neither names nothing. If the stored query was truncated,
+  an ID ending exactly at the cut has no proven right boundary and does not count.
 - This holds in daily and research mode and for both channels, the search-only MCP server
   included. Keeping `versions/` copies does not depend on it: a shown document is retained
   before the row is written, and still when the row cannot be.

@@ -43,14 +43,15 @@ SCOPE_NAMES_RECORD_MAX = 50
 SCOPE_NAME_RECORD_MAX = SCOPE_NAME_DISPLAY_MAX
 
 
-def _named_ids(query: str, shown: Iterable[str]) -> list[str]:
+def _named_ids(query: str, shown: Iterable[str], *, truncated: bool = False) -> list[str]:
     """The `shown` ids that `query` holds whole: a longer id that starts or ends with one is not
     it. All the row keeps of what was typed (contracts/output.md, "The row never holds the
     typed text")."""
     text = query.casefold()
+    end = r"(?=[^a-z0-9-])" if truncated else r"(?![a-z0-9-])"
     return [
         doc_id for doc_id in shown
-        if re.search(rf"(?<![a-z0-9-]){re.escape(doc_id.casefold())}(?![a-z0-9-])", text)
+        if re.search(rf"(?<![a-z0-9-]){re.escape(doc_id.casefold())}{end}", text)
     ]
 
 
@@ -365,7 +366,9 @@ def _shown_and_named(record: dict) -> tuple[str, ...]:
         named = _ids(record["named"])
         return tuple(doc_id for doc_id in shown if doc_id in named)
     query = record.get("query")
-    return tuple(_named_ids(query, shown)) if isinstance(query, str) else ()
+    if not isinstance(query, str):
+        return ()
+    return tuple(_named_ids(query, shown, truncated=record.get("query_truncated") is True))
 
 
 def _ids(value: object) -> tuple[str, ...]:
