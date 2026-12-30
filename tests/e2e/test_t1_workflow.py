@@ -1,9 +1,10 @@
 import json
+import subprocess
 
 import pytest
 
 from agentsim import live, t1, t1_dialogue, t1_offline, t1_records, t1_runner
-from agentsim.sandbox import Completed
+from agentsim.sandbox import ENGMEM_BIN, SUBPROCESS_TIMEOUT, Completed
 from engmem.staging import version_of
 
 pytestmark = pytest.mark.e2e
@@ -43,9 +44,11 @@ def test_real_cli_in_disposable_store_and_synthetic_provider(tmp_path, interrupt
         code = 0
 
         def command(*args, text=None):
-            done = box.engmem(*args, cwd=checkout, stdin=text)
+            done = subprocess.run([ENGMEM_BIN, *args], cwd=checkout, env=box.env,
+                                  input=text.encode("utf-8") if text is not None else b"",
+                                  capture_output=True, timeout=SUBPROCESS_TIMEOUT)
             assert done.returncode == 0, (done.stderr, done.stdout)
-            return done.stdout
+            return done.stdout.decode("utf-8")
 
         if not req.resume:
             step = next(steps)
@@ -72,6 +75,7 @@ def test_real_cli_in_disposable_store_and_synthetic_provider(tmp_path, interrupt
             name, active = (FIRST, first) if step == "A" else (NEXT, second)
             draft = f"---\nid: {name}\nstatus: draft\nmode: daily\n---\n"
             command("draft", "create", name, text=draft)
+            assert (box.sessions / f"{name}.md").read_bytes() == draft.encode("utf-8")
             command("draft", "complete", name, "--expected-version", version_of(draft.encode()), text=active)
             if step == "B":
                 if interrupt:

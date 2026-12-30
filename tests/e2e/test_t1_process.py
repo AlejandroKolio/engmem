@@ -263,11 +263,11 @@ def test_an_unsupported_platform_is_refused(isolator, monkeypatch):
         t1_process.make_transport(path)
 
 
-@pytest.mark.parametrize("name", [signal.SIGTERM, signal.SIGKILL])
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGKILL"])
 def test_an_isolator_that_exits_just_before_the_signal_is_no_error(name):
     process = subprocess.Popen([sys.executable, "-I", "-c", ""], stdout=subprocess.PIPE, start_new_session=True)
     process.stdout.read()
     time.sleep(.2)
-    t1_process._signal_group(process.pid, name)
+    t1_process._signal_group(process.pid, getattr(signal, name))
     assert process.wait() == 0
-    t1_process._signal_group(process.pid, name)
+    t1_process._signal_group(process.pid, getattr(signal, name))

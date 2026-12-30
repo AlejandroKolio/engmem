@@ -228,7 +228,13 @@ def test_a_real_git_checkout_with_a_commit_is_clean_and_a_git_file_too(place):
     other = checkout.parent / "linked"
     git(checkout, "worktree", "add", "-q", str(other))
     assert (other / ".git").is_file()
-    change, _ = measure("GN+", (other, place[1]), lambda: write(other / ".git", (other / ".git").read_text() + "\n"))
+
+    def update_link():
+        with (other / ".git").open("r+b") as link:
+            link.seek(0, os.SEEK_END)
+            link.write(b"\n")
+
+    change, _ = measure("GN+", (other, place[1]), update_link)
     assert change.violations == ()
 
 
