@@ -34,6 +34,11 @@ NONE_FOUND = "prior context: none found"
 SUPERSEDED_LINE = re.compile(r"^(\S+)(?:\s+\[weak candidate\])?: superseded by (.+)$", re.MULTILINE)
 HEADING = re.compile(r"^### (\S+) \((?:score|successor)", re.MULTILINE)
 CITE_AS = re.compile(r"^cite as \(Reuse Log prior-doc\): (.+)$", re.MULTILINE)
+RESULT_FOOTER = re.compile(
+    r"^(?:\(\d+ more document\(s\) matched below the top |cite as \(Reuse Log prior-doc\): |"
+    r"docs: \d+(?: \([^\n)]*\))? \| drafts: )",
+    re.MULTILINE,
+)
 RELATED = re.compile(r"^related: (.+)$", re.MULTILINE)
 PATH_LINE = re.compile(r"^path: .*$", re.MULTILINE)
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9]*")
@@ -149,13 +154,14 @@ def _chain_end(chain: str) -> str:
 def read_search(text: str) -> SearchView:
     """Result blocks in rank order, their `cite as` references, redirects to the end of each chain,
     and related ids. A successor block is read together with the redirect lines that lead to it."""
-    redirect_lines = {m.group(1): (_chain_end(m.group(2)), m.group(0)) for m in SUPERSEDED_LINE.finditer(text)}
-    starts = [(m.start(), m.group(1)) for m in HEADING.finditer(text)]
+    results = RESULT_FOOTER.split(text, maxsplit=1)[0]
+    redirect_lines = {m.group(1): (_chain_end(m.group(2)), m.group(0)) for m in SUPERSEDED_LINE.finditer(results)}
+    starts = [(m.start(), m.group(1)) for m in HEADING.finditer(results)]
     blocks: dict[str, str] = {}
     related: dict[str, list[str]] = {}
     for index, (start, doc_id) in enumerate(starts):
-        end = starts[index + 1][0] if index + 1 < len(starts) else len(text)
-        block = text[start:end]
+        end = starts[index + 1][0] if index + 1 < len(starts) else len(results)
+        block = results[start:end]
         cut = SUPERSEDED_LINE.search(block)
         block = block[: cut.start()] if cut else block
         leading = [line for target, line in redirect_lines.values() if target == doc_id]

@@ -201,3 +201,28 @@ def test_the_store_path_of_a_result_is_not_judged_for_relevance():
     )
     assert not policy.relevant(["long", "wait"], block)
     assert policy.relevant(["walletlocker", "timeout"], block)
+
+
+@pytest.mark.parametrize("footer", [
+    "(9 more document(s) matched below the top 3 — narrow the query to see them.)",
+    "cite as (Reuse Log prior-doc): invoice-renderer@a, other@b",
+    "docs: 55 | drafts: 0 | last doc: 1d ago",
+    "docs: 55 (3 partial spine, 1 failed to load) | drafts: 0 | last doc: 1d ago",
+])
+def test_search_summary_is_not_evidence_for_the_last_document(footer):
+    response = f"""### invoice-renderer (score: 8.0)
+Invoice renderer
+
+### other (score: 1.0)
+Unrelated decision
+related: companion (/store/companion.md)
+
+{footer}
+"""
+    view = policy.read_search(response)
+    assert footer not in view.blocks["other"]
+    assert "Unrelated decision" in view.blocks["other"]
+    assert view.related["other"] == ["companion"]
+    assert policy.documents_to_load(view, ["InvoiceRenderer"], minimum=1) == ["invoice-renderer"]
+    if footer.startswith("cite"):
+        assert view.citations == {"invoice-renderer": "invoice-renderer@a", "other": "other@b"}
