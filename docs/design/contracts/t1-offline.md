@@ -29,10 +29,18 @@ uv sync --locked --managed-python --python 3.11 --group dev
 
 Keep the worktree and its common Git directory for both stages. Do not
 reuse a different clone's attempt ledger. Use the original P0 wheel with
-the digest in `t1_wheel.py`. A wheel built from the current product can
-share its version number and still fail verification. Run the following
-checks in that isolated worktree. No test on the current product counts
-as a pilot result.
+the digest in `t1_wheel.py`. To reproduce the wheel in the frozen worktree,
+build from the source distribution with the pinned build dependencies.
+
+```sh
+uv build --python 3.11 --managed-python --build-constraints .github/build-constraints.txt --require-hashes
+shasum -a 256 dist/engmem-0.6.0-py3-none-any.whl
+```
+
+The expected SHA-256 is `31509b14d4bdab53eb58efecca9c16ea30503554fca16d0b5f513aa5173c656b`.
+A wheel built from the current product can share its version number and
+still fail verification. Run the following checks in that isolated
+worktree. No test on the current product counts as a pilot result.
 
 ## Machine check and registration
 
