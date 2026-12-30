@@ -148,7 +148,7 @@ if [[ $DO_CHATGPT -eq 1 ]]; then
   step "Wiring engmem into ChatGPT (Secure MCP Tunnel)"
   CHATGPT_OUT="$(engmem install --agent chatgpt --store "$STORE")"
   printf '%s\n' "$CHATGPT_OUT"
-  verify_mcp "$ENGMEM_PY" -m engmem.cli mcp --store "$STORE" \
+  verify_mcp "$ENGMEM_PY" -m engmem.cli mcp --read-only --store "$STORE" \
     || die "\`engmem mcp\` did not answer — the tunnel would have nothing to forward to"
 
   if command -v tunnel-client >/dev/null 2>&1 && [[ -n "${TUNNEL_ID:-}" && -n "${CONTROL_PLANE_API_KEY:-}" ]]; then
@@ -156,7 +156,7 @@ if [[ $DO_CHATGPT -eq 1 ]]; then
     tunnel-client init --sample sample_mcp_stdio_local --profile engmem \
       --tunnel-id "$TUNNEL_ID" \
       --mcp-command "$("$ENGMEM_PY" -c 'import shlex, sys; print(shlex.join(sys.argv[1:]))' \
-        "$ENGMEM_PY" -m engmem.cli mcp --store "$STORE")"
+        "$ENGMEM_PY" -m engmem.cli mcp --read-only --store "$STORE")"
     TUNNEL_PROFILE=1
     tunnel-client doctor --profile engmem --explain || true
     echo "    start it with: tunnel-client run --profile engmem"

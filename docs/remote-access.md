@@ -76,25 +76,18 @@ If zebracanary appears in a client that was not authorized, the bridge let it re
 <!-- canary-document: end -->
 
 3. `engmem search zebracanary --store ~/engmem-remote-check` finds it.
-4. Create the tunnel profile from the command install printed, with `--read-only` added at the
-   end of the `--mcp-command` value, inside its quotes. Install prints that value already
-   quoted, for example (POSIX shells):
-
-   ```
-   --mcp-command '/path/to/python -m engmem.cli mcp --store /home/you/engmem-remote-check'
-   ```
-
-   which becomes:
+4. Use the quoted command printed by install. It includes `--read-only`.
+   Keep the flag during this check. Removing it explicitly enables writes.
 
    ```
    export CONTROL_PLANE_API_KEY=<the tunnel's runtime key>
    tunnel-client init --sample sample_mcp_stdio_local --profile engmem-check \
      --tunnel-id <tunnel-id> \
-     --mcp-command '/path/to/python -m engmem.cli mcp --store /home/you/engmem-remote-check --read-only'
+     --mcp-command '/path/to/python -m engmem.cli mcp --read-only --store /home/you/engmem-remote-check'
    tunnel-client run --profile engmem-check
    ```
 
-   On Windows the value is in double quotes; add ` --read-only` before the closing `"`. Do not
+   On Windows keep the double quotes printed by install. Do not
    wrap it in a second pair of quotes.
 5. In ChatGPT, create the app with Connection: Tunnel, as `install` printed, and make it
    available to A and B.
