@@ -298,6 +298,37 @@ replacement would change only one file.
 Like the stray-file note, these lines sit outside `context_bytes` and the telemetry row.
 The failed-load count includes every copy of a conflicting id.
 
+## Unfinished replacements
+
+`record_state.py` composes these lines once, for search and `read` on both channels. They
+never write a file.
+
+- **`replacement not finished: <old> -> <new> (<reason>)`** `<new>` declares `supersedes:
+  <old>@<version>`, but `<old>` does not name it back. The reason is the one
+  `doctor --integrity` gives (`publication_graph.pending_replacements`): pending, stale
+  version, competing replacements, an unpublished side, a missing predecessor. Neither
+  record is ranked differently. The line asks for a review of both and points to
+  `doctor --integrity`, which prints the recovery command when one is safe.
+- **`decisions in <id>: superseded: <old> -> <new>; active: <id>`** An active record can hold
+  replaced decisions. If its `decisions` list fails validation the line says it cannot be
+  verified. A read of an earlier cited version omits it, since the list describes the
+  current file.
+- **`current record: <id>`** or **`no current record: <why>`** `read` only, for a superseded
+  record. Only a chain whose every link is finished and which ends at an active record gives
+  a current one.
+
+A search prints the first line when the result shows or redirects through either side, and the
+second for each record it cites. A strict search replaces an ID outside its scope with
+`a record unavailable in this scope`, uses a reason without IDs, and leaves out the successors
+of replaced decisions. A read-only server skips claims made by drafts.
+
+The lines follow the ranked text and sit outside its output budget, so trimming never drops
+them. Files are read again only when some claim looks unfinished or a delivered record has
+`decisions`.
+
+A `related` link to a superseded record names its successor, and adds `draft`,
+`status not confirmed` or `itself superseded` when that successor is not current.
+
 ## One composed result for both channels
 
 For searches that pass the [input check](#sensitive-input),
