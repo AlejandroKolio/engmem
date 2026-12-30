@@ -107,3 +107,9 @@ def test_symlink_cannot_expand_a_write_scope(tmp_path):
     (checkout / "notes").symlink_to(tmp_path, target_is_directory=True)
     with pytest.raises(ValueError):
         t1_macos.command(tmp_path, tmp_path / "probe.py", checkout, "GN+", "B")
+
+
+def test_macos_report_rejects_engmem_from_another_checkout(tmp_path, monkeypatch):
+    monkeypatch.setattr(t1_macos, "REPO_ROOT", tmp_path)
+    with pytest.raises(ValueError, match="another checkout"):
+        t1_macos._runtime(tmp_path / "runtime")

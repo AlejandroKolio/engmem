@@ -71,6 +71,8 @@ def _runtime(directory):
     directory.mkdir()
     for package in ("engmem", "yaml", "mdurl", "markdown_it"):
         source = Path(importlib.util.find_spec(package).origin).parent
+        if package == "engmem" and source.resolve() != REPO_ROOT / "src/engmem":
+            raise ValueError("the imported EngMem belongs to another checkout")
         shutil.copytree(source, directory / package, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     dist = importlib.metadata.distribution("engmem")
     info = directory / f"engmem-{dist.version}.dist-info"
