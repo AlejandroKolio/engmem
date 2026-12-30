@@ -222,16 +222,18 @@ _STATUS_LABEL = re.compile(
 )
 
 
-_ADR_ID = re.compile(r"^(?:adr-|adr\d+\b|\d{4}(?:-|$))", re.I)
+_ADR_ID = re.compile(r"^(?:adr-|adr\d+\b|0\d{3}(?:-|$))", re.I)
 _STATUS_ROW = re.compile(r"^[ \t]*\|[ \t*]*Status[ \t*:]*\|([^|\n]*)\|", re.I | re.M)
 
 
 def _import_status(body: str, doc_id: str) -> tuple[str, str | None]:
+    sections = split_sections(body)
     headers = [
-        s.body for s in split_sections(body) if s.heading.rstrip(": ").casefold() == "status"
+        s.body for s in sections if s.heading.rstrip(": ").casefold() == "status"
     ]
-    labels = [m.group(1) for m in _STATUS_LABEL.finditer(preamble(body))]
-    rows = _STATUS_ROW.findall(body)
+    intro = sections[0].body if sections and not sections[0].heading else ""
+    labels = [m.group(1) for m in _STATUS_LABEL.finditer(preamble(intro))]
+    rows = _STATUS_ROW.findall(intro)
     values = [value.strip().strip("*").strip() for value in labels + headers + rows]
     if not values:
         return "active", None
@@ -242,7 +244,8 @@ def _import_status(body: str, doc_id: str) -> tuple[str, str | None]:
         return "active", value
     if not (headers or rows or _ADR_ID.match(doc_id)):
         legacy = re.fullmatch(
-            r"(?:active|delivered|in progress)(?: [—–] (?:see|supersedes|this superseded) .+)?"
+            r"(?:active|delivered|in progress)(?: (?:\(PR #?\d+\)|\d{4}-\d{2}-\d{2}))?"
+            r"(?: [—–] (?:see|supersedes|this superseded) .+)?"
             r"|superseded\b.*", value, re.I
         )
         if not value or (legacy and _PREAMBLE_STATUS_RE.search(preamble(body))):
