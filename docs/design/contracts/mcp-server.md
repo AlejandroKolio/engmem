@@ -804,9 +804,11 @@ anything:
   on a transient error could check, find nothing, and replace a document another creator
   had just linked. `os.mkdir` is exclusive on every filesystem, so creating
   `.<target>.create-lock` serialises the check (`os.path.lexists`) and the `os.replace`
-  between engmem creators; the lock is removed in a `finally`. On Windows a `PermissionError`
-  from that `mkdir` is also a busy lock: NTFS answers access denied for a directory name still
-  pending delete, which is a lock another creator has just released. A failed release is ignored,
+  between engmem creators. The lock is removed in a `finally`. On Windows, NTFS can deny
+  `mkdir` while a released lock is pending deletion. A visible lock means contention. If
+  the lock name is not visible, retry once. If access is still denied, a published target
+  establishes a create conflict. With neither entry visible, propagate the permission error.
+  A failed release is ignored,
   because by then the document is published and an error would report a create that happened
   as one that did not. A lock left by a killed process fails closed: later creates of that one
   id are refused with a message naming the lock to remove. Neither file name ends in `.md`,
