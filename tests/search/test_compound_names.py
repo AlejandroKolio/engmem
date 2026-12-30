@@ -100,4 +100,35 @@ def test_the_weak_line_says_only_part_of_the_name_matched(tmp_path, capsys):
     code, out, _ = run_search(tmp_path, "InvoiceService", capsys=capsys)
     assert code == 0
     line, = [line for line in out.splitlines() if line.startswith("weak candidate")]
-    assert "only part of invoiceservice" in line
+    assert "its parts apart: invoiceservice" in line
+
+
+@pytest.mark.parametrize("query", ["InvoiceService", "invoice_service", "InvoiceService timeout"])
+def test_parts_standing_apart_are_not_the_name(tmp_path, query):
+    _write(tmp_path, "apart-note", "The invoice leaves before any other service starts.")
+    _write(tmp_path, "split-note", "The service starts.", title="Invoice")
+    for index in range(6):
+        _write(tmp_path, f"other-{index}")
+    hits = _hits(tmp_path, query)
+    assert hits.keys() == {"apart-note", "split-note"}
+    assert all(hit.weak for hit in hits.values())
+
+
+@pytest.mark.parametrize("text", ["invoice service", "invoice-service", "Invoice  Service"])
+def test_parts_written_side_by_side_count_as_one_matched_word(tmp_path, text):
+    _write(tmp_path, "prose-note", f"The {text} is slow.")
+    for index in range(4):
+        _write(tmp_path, f"other-{index}")
+    assert not _hits(tmp_path, "InvoiceService")["prose-note"].weak
+    assert _hits(tmp_path, "InvoiceService timeout")["prose-note"].weak
+
+
+@pytest.mark.parametrize("name", ["InvoiceService", "invoice_service"])
+def test_a_whole_name_is_an_identifier_in_a_long_query(tmp_path, name):
+    _write(tmp_path, "target-note", f"Restart {name} first.")
+    _write(tmp_path, "part-note", "Restart the service first.")
+    for index in range(4):
+        _write(tmp_path, f"other-{index}")
+    hits = _hits(tmp_path, f"{name} deadline budget quota ceiling")
+    assert not hits["target-note"].weak
+    assert hits["part-note"].weak

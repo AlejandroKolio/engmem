@@ -389,10 +389,11 @@ A record *carries* a name when either spelling stands at token boundaries in its
 in a matched section, so `LongerWidgetCache` does not carry `WidgetCache`.
 
 - A carried name is an identifier (below, "Weak candidates").
-- A name matched only by some of its parts, or by its acronym, is a partial match: `service` or
-  the prose word `is` for `InvoiceService`, `pool` for `db_pool`. It never counts toward
-  `MIN_COVERED_WORDS`, and the result line names it as `only part of invoiceservice`.
-- All the parts present apart from each other count as a matched word, not as an identifier.
+- The parts side by side, `invoice service` or `invoice-service`, count as a matched word, not as
+  an identifier.
+- Anything less is a partial match: `service` or the prose word `is` for `InvoiceService`, `pool`
+  for `db_pool`, or `invoice` and `service` in different places. It never counts toward
+  `MIN_COVERED_WORDS`, and the weak line names the name.
 
 Separate words (`db pool`) form no name and keep the word rules. `--exact` compares the query as
 typed, so there the two spellings stay different. Ranking formulas and weights are unchanged.

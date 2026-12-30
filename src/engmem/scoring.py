@@ -115,8 +115,9 @@ class _CompoundName:
     def whole_in(self, text: str) -> bool:
         return contains_literal(text, self.joined) or contains_literal(text, self.snake)
 
-    def matched_by(self, matched: set[str]) -> bool:
-        return self.joined in matched or matched.issuperset(self.parts)
+    def side_by_side_in(self, text: str) -> bool:
+        words = " ".join(text.replace("-", " ").split())
+        return contains_literal(words, " ".join(self.parts))
 
     def literal_tokens(self, entry: SectionEntry, body: str) -> set[str]:
         """The query tokens this section's own spelling of the name vouches for."""
@@ -193,7 +194,7 @@ class Strength:
     # the covered words that count toward MIN_COVERED_WORDS; a short word only as an identifier
     counted: tuple[str, ...] = ()
     word_forms: str | None = None
-    # compound names of which the hit matched some part, or the acronym, and not the whole
+    # compound names the hit matched only by a part, the acronym, or parts standing apart
     partial: tuple[str, ...] = ()
 
 
@@ -290,10 +291,10 @@ def _is_short(word: _QueryWord) -> bool:
     return len(word.original) <= SHORT_WORD_MAX_CHARS
 
 
-def _carries_name(name: _CompoundName, doc: Doc, section_hits: list[SectionHit]) -> bool:
+def _name_texts(doc: Doc, section_hits: list[SectionHit]) -> list[str]:
     fields = [doc.id, doc.title, *doc.entities, *doc.tags]
-    texts = fields + [h.section.heading for h in section_hits] + [h.section.body for h in section_hits]
-    return any(name.whole_in(normalize_token(text)) for text in texts)
+    sections = [text for hit in section_hits for text in (hit.section.heading, hit.section.body)]
+    return [normalize_token(text) for text in fields + sections]
 
 
 def _strength(
@@ -306,9 +307,10 @@ def _strength(
         return Strength(False, covered, len(words), covered)
     # the text decides, not the tokens: a short part (`db` of `DbPool`) never matches a fragment
     touched = [name for name in names if not set(covered).isdisjoint(name.words)]
-    if any(_carries_name(name, doc, section_hits) for name in touched):
+    texts = _name_texts(doc, section_hits) if touched else []
+    if any(name.whole_in(text) for name in touched for text in texts):
         return Strength(False, covered, len(words), covered)
-    partial = [name for name in touched if not name.matched_by(matched)]
+    partial = [name for name in touched if not any(map(name.side_by_side_in, texts))]
     in_part = {word for name in partial for word in name.words}
     counted = tuple(
         w.original for w in words

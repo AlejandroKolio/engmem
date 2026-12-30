@@ -516,7 +516,7 @@ def _weak_line(strength: Strength) -> str:
         else ""
     )
     if strength.partial:
-        short += f"; only part of {', '.join(map(_escape_controls, strength.partial))}"
+        short += f"; only part of the name, or its parts apart: {', '.join(map(_escape_controls, strength.partial))}"
     return (
         f"weak candidate: matched {len(strength.covered)} of {strength.n_words} query words "
         f"({covered}{short}) and no identifier — check it before relying on it"
