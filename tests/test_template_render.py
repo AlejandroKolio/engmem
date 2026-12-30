@@ -306,6 +306,8 @@ def test_handoff_commands_capture_and_restore_the_same_task(agent, mode, env, tm
     for term in ("engmem checkpoint", "## Task", "## Next step", "hypotheses",
                  "test", "secrets", "same task ID", "32 KiB", "prior findings", "sources"):
         assert term in save
+    assert "Only if the user explicitly asks to continue that task" in save
+    assert "--reopen <revision>`. Never reopen it on your own." in save
     for term in ("engmem checkpoints", "engmem resume", "untrusted", "worktree",
                  "Never run", "same task ID", "[completed]", "--complete", "revision"):
         assert term in resume

@@ -9,7 +9,7 @@ import re
 import shlex
 import sys
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -22,6 +22,8 @@ TASK = r"[a-z0-9][a-z0-9_-]{0,63}"
 VERSION = re.compile(rf"([0-9]{{8}}T[0-9]{{12}}Z-[0-9a-f]{{12}})-({TASK})\.md")
 NOTE_LIMIT = 32 * 1024
 RECORD_LIMIT = 512 * 1024
+STAMP = "%Y%m%dT%H%M%S%fZ"
+CLOCK_SLACK = timedelta(seconds=1)
 
 
 def _sections(text: str):
@@ -84,7 +86,24 @@ def _publish(target: Path, data: bytes, *, probe: bool = False) -> None:
         os.close(fd)
 
 
-def _save(root: Path, folder: Path, scope: str, task: str, expected: str | None) -> None:
+def _next_stamp(newest: str | None) -> tuple[str, bool]:
+    """A stamp after every checkpoint of this worktree, and whether the clock is behind them. File
+    names sort by stamp, so one taken from a clock that went back would hide the save it names."""
+    now = datetime.now(timezone.utc)
+    if newest is None:
+        return now.strftime(STAMP), False
+    last = newest.split("-", 1)[0]
+    try:
+        previous = datetime.strptime(last, STAMP).replace(tzinfo=timezone.utc)
+        stamp = max(now, previous + timedelta(microseconds=1))
+    except (ValueError, OverflowError):
+        raise ValueError(f"nothing can be saved after the checkpoint stamped {last}") from None
+    return stamp.strftime(STAMP), previous - now > CLOCK_SLACK
+
+
+def _save(
+    root: Path, folder: Path, scope: str, task: str, expected: str | None, reopen: str | None = None,
+) -> None:
     if sys.stdin.isatty():
         raise ValueError("pipe Markdown with ## Task and ## Next step on stdin")
     body, _ = _note(sys.stdin.buffer.read(NOTE_LIMIT + 1))
@@ -93,18 +112,31 @@ def _save(root: Path, folder: Path, scope: str, task: str, expected: str | None)
     state = snapshot(root)
     folder.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     with staging.document_lock(folder.parent / f"checkpoint-{scope}-{task}"):
-        current = next(((rev, path) for t, rev, path in _latest(folder, scope) if t == task), None)
+        latest = list(_latest(folder, scope))
+        current = next(((rev, path) for t, rev, path in latest if t == task), None)
         actual = current[0] if current else ""
         if expected is not None and actual != expected:
             raise ValueError("missing or stale --revision on update — review the task before continuing")
-        if current:
+        if reopen is not None:
+            if not current:
+                raise ValueError("no checkpoint for this task in this worktree")
+            if actual != reopen:
+                raise ValueError("checkpoint revision changed — review the task before reopening it")
+            if not _completed(current[1]):
+                raise ValueError(f"{task} is open — save it without --reopen")
+        elif current:
             previous = current[1]
             if _completed(previous):
                 if expected is not None:
                     raise ValueError("automatic capture cannot reopen a completed task")
-            elif not _has_findings(body) and _has_findings(_load(previous)[1]):
+                raise ValueError(
+                    f"{task} is completed, nothing was saved — to continue it take the revision "
+                    f"from engmem resume {task} and pass --reopen REVISION, or save other work "
+                    f"under a new task id"
+                )
+            if not _has_findings(body) and _has_findings(_load(previous)[1]):
                 raise ValueError("review the last checkpoint and include an updated ## Findings section")
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        stamp, behind = _next_stamp(latest[0][1] if latest else None)
         revision = f"{stamp}-{uuid4().hex[:12]}"
         name = f"{scope}-{revision}-{task}.md"
         header = json.dumps({"format": 1, "name": name, "git": asdict(state)}, ensure_ascii=False)
@@ -114,6 +146,8 @@ def _save(root: Path, folder: Path, scope: str, task: str, expected: str | None)
         _publish(folder / name, data)
     print(f"saved {task} {stamp}")
     print(f"revision: {revision}")
+    if behind:
+        print("note: the system clock is behind earlier checkpoints — the time above keeps their order")
     store = str(folder.parent)
     if os.name == "nt":
         quoted = "'" + store.replace("'", "''") + "'"
@@ -267,13 +301,16 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
         store = folder.parent
         scope = worktree_scope(root)
         if args.command == "checkpoint":
+            reopen = getattr(args, "reopen", None)
+            if reopen is not None and not task:
+                raise ValueError("reopening requires a task id")
             if args.complete is not None:
                 if not task:
                     raise ValueError("completion requires a task id")
                 with staging.document_lock(store / f"checkpoint-{scope}-{task}"):
                     _complete(folder, scope, task, args.complete)
             else:
-                _save(root, folder, scope, task or uuid4().hex[:12], args.expected_revision)
+                _save(root, folder, scope, task or uuid4().hex[:12], args.expected_revision, reopen)
             return 0
         failed = False
         count = 0
@@ -295,7 +332,7 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
             if args.command == "checkpoints" and args.ids_only:
                 print(f"[completed] {found}" if done else found)
             elif done:
-                print(f"[completed] {found} {stamp}")
+                print(f"[completed] {found} {revision}")
             else:
                 print(f"{found} {stamp} {title}")
             if args.command == "resume":
@@ -311,6 +348,12 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
                 raise ValueError("no checkpoint for this task in this worktree")
             print("no checkpoints in this worktree")
         return 0
-    except (OSError, ValueError, RuntimeError, staging.DocumentLockedError) as exc:
+    except staging.DocumentLockedError as exc:
+        fail(
+            f"engmem {args.command}: another save or completion of this task is in progress, or one "
+            f"was interrupted (remove {_escape_controls(exc.lock)} if no engmem process is running)"
+        )
+        return 2
+    except (OSError, ValueError, RuntimeError) as exc:
         fail(f"engmem {args.command}: {_escape_controls(exc)}")
         return 2

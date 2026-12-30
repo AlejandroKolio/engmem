@@ -197,7 +197,7 @@ from the local checkout, branch, HEAD, a digest and up to 100 change entries wit
 shortened to 240 characters. Entries with full paths can include fingerprints of the
 file or index version to identify repeated edits. Leave credentials and sensitive content out of the note.
 Closing a task adds a private `.done` marker beside that version with only its filename.
-The Markdown history stays on disk. Completion does not publish any of it to search.
+The Markdown history stays on disk, also after `--reopen`. Completion does not publish any of it to search.
 The [check](#sensitive-input) applies only to new notes and task IDs. There is
 no transcript capture or automatic expiration. Keep this
 directory private along with the rest of the store. A client reading a note may send
