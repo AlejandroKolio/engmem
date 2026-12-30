@@ -382,3 +382,18 @@ No minimum number of priced pairs was specified. Check `priced_pairs` and
 `unpriced_instances` before interpreting cost claims. With only one priced pair,
 the ratio interval can collapse to a point. With no priced pairs cost estimates
 are null. A lack of evidence is insufficient to claim equivalence.
+
+### Literal input in tool transcripts
+
+For the pre-pilot review, the path and lookup counters skip literal Markdown
+between a quoted here-document marker and its matching line in the save
+template. Both `engmem draft create|complete … <<'EOF'` and
+`cat <<'EOF' | engmem draft create|complete …` are supported. Commands after
+the terminator and paths on the command line still count. A plain positional
+`engmem search` query such as `'/orders retries'` is search text. A separate
+output redirection to `/dev/null` discards output.
+
+These counters interpret a subset of shell notation. An unquoted marker,
+an unclosed document or an unsupported pipeline still uses the original
+line-based checks. Review unusual shell syntax against the private transcript.
+This change affects new observations only. Do not mix runs across revisions.

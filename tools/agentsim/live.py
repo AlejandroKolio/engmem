@@ -694,10 +694,56 @@ def _version(agent: LiveAgent) -> str:
 _CHAIN = re.compile(r"&&|\|\||;|\||\n")
 
 
+_DRAFT_COMMAND = r"engmem[ \t]+draft[ \t]+(?:create|complete)\b[\w./:@= \t-]*"
+_LITERAL_INPUT = re.compile(
+    rf"""[ \t]*(?P<consumer>{_DRAFT_COMMAND}|cat[ \t]*)<<[ \t]*(?P<quote>['"])(?P<tag>\w+)(?P=quote)"""
+    rf"[ \t]*(?P<pipe>\|[ \t]*{_DRAFT_COMMAND})?[ \t]*"
+)
+
+
+def _without_draft_text(command: str) -> str:
+    """Recognize the two quoted, non-expanding input forms from the save template."""
+    if "<<" not in command:
+        return command
+    lines = command.split("\n")
+    kept = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        kept.append(line)
+        index += 1
+        match = _LITERAL_INPUT.fullmatch(line)
+        if not match or (match["consumer"].strip() == "cat") != bool(match["pipe"]):
+            continue
+        try:
+            index = lines.index(match["tag"], index) + 1
+        except ValueError:
+            return command
+    return "\n".join(kept)
+
+
+def _search_paths(args: list[str]) -> list[str]:
+    """Only the query is text. Keep option values, redirections and unknown syntax visible."""
+    cursor = 0
+    while cursor < len(args):
+        arg = args[cursor]
+        if arg in ("--session", "--role", "--repo", "--semantic", "--store"):
+            cursor += 2
+        elif arg in ("--exact", "--strict-repo", "--unscoped", "--all-repos") or (
+            arg.startswith("--") and "=" in arg
+        ):
+            cursor += 1
+        elif arg.startswith(("-", "<", ">")) or any(c in arg for c in "$`*?[<>"):
+            break
+        else:
+            return args[:cursor] + args[cursor + 1:]
+    return args
+
+
 def _segments(command: str) -> list[list[str]]:
     """A shell command split at `&&`, `||`, `;`, `|` and newlines, each part split into words."""
     parts = []
-    for part in _CHAIN.split(command):
+    for part in _CHAIN.split(_without_draft_text(command)):
         try:
             words = shlex.split(part)
         except ValueError:
@@ -741,6 +787,8 @@ def _operands(words: list[str]) -> list[str]:
     assigned, words = words[:lead], words[lead:]
     if not words:
         return assigned
+    if words[:2] == ["engmem", "search"]:
+        return assigned + _search_paths(words[2:])
     program = Path(words[0]).name
     if program not in SCRIPT_PROGRAMS:
         return assigned + words[1:]
@@ -854,7 +902,12 @@ def read_violations(calls: list[dict], root: Path, cwd: Path, store: Path | None
         command = given.get("command") if isinstance(given.get("command"), str) else ""
         for words in _segments(command):
             program = next((word for word in words if not _ASSIGNMENT.match(word)), "")
-            named += [(p, program) for p in map(_path_like, _operands(words)) if p]
+            operands = _operands(words)
+            for index, word in enumerate(operands):
+                if word == "/dev/null" and index and re.fullmatch(r"[0-9]*>>?", operands[index - 1]):
+                    continue
+                if path := _path_like(word):
+                    named.append((path, program))
         for path, program in named:
             targets = _targets(path, cwd, home)
             if targets is None:
