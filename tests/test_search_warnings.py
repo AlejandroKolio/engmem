@@ -55,7 +55,10 @@ def _mixed_store(store: Path) -> Path:
     return sessions
 
 
-STATUS = "5050-other.md: status is not a recognized value ('unexpected') — treated as active"
+STATUS = (
+    "5050-other.md: status is not a recognized value ('unexpected') — not confirmed as active, "
+    "so not ranked or citable"
+)
 
 
 def test_summary_keeps_load_error_and_other_warning_in_order(tmp_path, capsys):

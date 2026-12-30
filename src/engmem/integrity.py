@@ -159,6 +159,7 @@ def _scan(store: Path) -> _Scan:
         if problem.message.startswith(f"{problem.path.name}: ") else problem.message
         for problem in result.errors
     ]
+    errors += [p.message for p in result.warnings if p.category == "identical_copies"]
     for doc in result.docs:
         try:
             data = confined.read_bytes(doc.path, confined.SESSION_DEPTH)

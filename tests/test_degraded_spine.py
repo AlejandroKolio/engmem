@@ -263,7 +263,7 @@ def test_duplicate_id_is_still_a_loud_error_even_when_derived(tmp_path):
 
     dup = [e for e in result.errors if "duplicate" in e.message.lower()]
     assert len(dup) == 1
-    assert len(result.docs) == 1
+    assert result.docs == [], "the copies differ, so neither is current (B02)"
 
 
 def test_scoreboard_reports_the_partial_spine_count(tmp_path):

@@ -417,9 +417,8 @@ capture_minutes: 1
     assert doc.status == expected_status
 
 
-def test_unrecognized_status_value_defaults_to_active_with_a_warning(tmp_path):
-    """`status: wip` was already behaving as `active` by accident, so default it explicitly
-    and name the mistake."""
+def test_unrecognized_status_value_is_unconfirmed_and_named(tmp_path):
+    """B02: `status: wip` says something, but not that the record is current."""
     (tmp_path / "wip-status.md").write_text("""---
 id: wip-status
 title: Wip Status
@@ -442,7 +441,7 @@ capture_minutes: 1
     result = load_store(tmp_path)
     doc = result.docs[0]
 
-    assert doc.status == "active"
+    assert (doc.status, doc.unknown_status) == ("unconfirmed", "wip")
     warning_messages = " ".join(w.message for w in result.warnings)
     assert "status" in warning_messages
     assert "wip" in warning_messages
@@ -696,13 +695,13 @@ def test_a_quoted_backfilled_is_not_silently_true(tmp_path):
     assert any("not true/false" in w for w in doc.field_warnings)
 
 
-def test_a_rejected_duplicate_reports_no_warnings_of_its_own(tmp_path):
+def test_rejected_duplicates_report_no_warnings_of_their_own(tmp_path):
     """It used to emit its field warnings before the duplicate check and none of the three
-    after it — half-described, and not in the store."""
+    after it — half-described, and not in the store. B02: neither differing copy is kept."""
     for name in ("aaa-first", "bbb-second"):
         (tmp_path / f"{name}.md").write_text(
             "---\nid: shared-id\ntitle: T\ndate: 2026-01-01\ntask_date: 2026-01-01\n"
-            "status: active\ntags: platform\nentities: [E]\n---\n\n# T\n\nBody.\n",
+            f"status: active\ntags: platform\nentities: [E]\n---\n\n# T\n\nBody of {name}.\n",
             encoding="utf-8",
         )
 
@@ -711,8 +710,8 @@ def test_a_rejected_duplicate_reports_no_warnings_of_its_own(tmp_path):
     assert [p.message for p in result.errors] == [
         "duplicate id 'shared-id' in aaa-first.md and bbb-second.md"
     ]
-    assert not any("bbb-second.md" in p.message for p in result.warnings)
-    assert any("aaa-first.md" in p.message for p in result.warnings)
+    assert result.docs == result.warnings == []
+    assert result.n_failed == 2
 
 
 @requires_permission_enforcement

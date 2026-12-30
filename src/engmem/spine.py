@@ -128,6 +128,8 @@ class Doc:
     # was not text, and the whole field None when it was not a mapping (contracts/provenance.md)
     verified_at: dict[str, str | None] | None = field(default_factory=dict)
     aliases: list[str] = field(default_factory=list)
+    # the front matter's own value when `status` is `UNCONFIRMED`, so a reader can name it
+    unknown_status: str | None = None
 
 
 def linked_repos(doc: Doc) -> list[str]:
@@ -139,7 +141,19 @@ def linked_repos(doc: Doc) -> list[str]:
 class Problem:
     path: Path
     message: str
-    category: Literal["empty_entities"] | None = None
+    category: Literal["empty_entities", "conflict", "identical_copies"] | None = None
+    doc_id: str | None = None  # the shared id, for the two duplicate categories
+
+
+@dataclass(frozen=True)
+class SharedId:
+    """Files stating one id. `docs` holds every copy when they differ, so none is current; the
+    single loaded record when they are identical (contracts/output.md, "Records without a winner")."""
+
+    doc_id: str
+    docs: tuple[Doc, ...]
+    paths: tuple[Path, ...]
+    identical: bool
 
 
 @dataclass
@@ -151,12 +165,20 @@ class LoadResult:
     # one-document failure in `errors` that leaves the rest of the store intact
     scan_error: Problem | None = None
     duplicate_ids: set[str] = field(default_factory=set)
+    shared_ids: list[SharedId] = field(default_factory=list)
+
+    @property
+    def n_failed(self) -> int:
+        """Files left out, where one error can stand for every copy of a conflicting id."""
+        extra = sum(len(s.paths) - 1 for s in self.shared_ids if not s.identical)
+        return len(self.errors) + extra
 
 
 def load_error_for(errors: list[Problem], doc_id: str) -> Problem | None:
     """The error that kept `sessions/<doc_id>.md` out of the store, so a request for that id
     says why instead of "no document" (US-22)."""
-    return next((p for p in errors if p.path.name == f"{doc_id}.md"), None)
+    shared = next((p for p in errors if p.category == "conflict" and p.doc_id == doc_id), None)
+    return shared or next((p for p in errors if p.path.name == f"{doc_id}.md"), None)
 
 
 # files a store root legitimately contains besides sessions/
@@ -445,6 +467,8 @@ def stated(raw: dict, name: str) -> bool:
 # the only three states the spine's state machine recognises (data-model.md
 # "State transitions"); anything else is unrecognized, not a fourth state
 _KNOWN_STATUSES = frozenset({"draft", "active", "superseded"})
+# what a stated status outside `_KNOWN_STATUSES` loads as: neither current nor replaced
+UNCONFIRMED = "unconfirmed"
 
 
 def _normalize_status(raw_value, field_warnings: list[str]) -> str:
@@ -453,9 +477,10 @@ def _normalize_status(raw_value, field_warnings: list[str]) -> str:
     normalized = str(raw_value).strip().casefold()
     if normalized not in _KNOWN_STATUSES:
         field_warnings.append(
-            f"status is not a recognized value ({raw_value!r}) — treated as active"
+            f"status is not a recognized value ({raw_value!r}) — not confirmed as active, "
+            "so not ranked or citable"
         )
-        return "active"
+        return UNCONFIRMED
     return normalized
 
 
@@ -565,16 +590,16 @@ def _parse_text(path: Path, text: str, identity: tuple[int, int] | None) -> Doc:
             raw["baseline_unavailable"], field_warnings
         )
 
+    # never default to draft — that would hide the document
+    status = _normalize_status(raw["status"], field_warnings) if stated(raw, "status") else "active"
+
     return Doc(
         id=str(raw["id"]) if stated(raw, "id") else path.stem,
         title=str(raw["title"]) if stated(raw, "title") else _derive_title(body, path),
         date=date,
         task_date=task_date,
-        status=(
-            _normalize_status(raw["status"], field_warnings)
-            if stated(raw, "status")
-            else "active"  # never default to draft — that would hide the document
-        ),
+        status=status,
+        unknown_status=str(raw["status"]) if status == UNCONFIRMED else None,
         superseded_by=superseded_by,
         backfilled=backfilled,
         tags=tags,
@@ -638,10 +663,50 @@ def load_store(sessions_dir: Path, kept: KeptByPath[Doc] | None = None) -> LoadR
     return _unlisted(sessions_dir, "replaced while it was read, twice; search again")
 
 
+def _identical(paths: list[Path]) -> bool:
+    try:
+        first, *rest = (confined.read_bytes(path, confined.SESSION_DEPTH) for path in paths)
+    except OSError:
+        return False
+    return all(data == first for data in rest)
+
+
+def _settle_shared_ids(parsed: list[Doc], result: LoadResult) -> list[Doc]:
+    """`parsed` without the records whose id names more than one text, each reported in `result`.
+    Identical copies load once, from the file named after the id when there is one."""
+    by_id: dict[str, list[Doc]] = {}
+    for doc in parsed:
+        by_id.setdefault(doc.id, []).append(doc)
+    dropped: set[Path] = set()
+    for doc_id, copies in by_id.items():
+        if len(copies) == 1:
+            continue
+        result.duplicate_ids.add(doc_id)
+        paths = [doc.path for doc in copies]
+        names = " and ".join(path.name for path in paths)
+        identical = _identical(paths)
+        if identical:
+            kept = next((doc for doc in copies if doc.path.stem == doc_id), copies[0])
+            dropped.update(path for path in paths if path != kept.path)
+            copies = [kept]
+            result.warnings.append(Problem(
+                path=kept.path, message=f"duplicate id {doc_id!r} in identical copies {names}",
+                category="identical_copies", doc_id=doc_id,
+            ))
+        else:
+            dropped.update(paths)
+            result.errors.append(Problem(
+                path=paths[0], message=f"duplicate id {doc_id!r} in {names}",
+                category="conflict", doc_id=doc_id,
+            ))
+        result.shared_ids.append(SharedId(doc_id, tuple(copies), tuple(paths), identical))
+    return [doc for doc in parsed if doc.path not in dropped]
+
+
 def _load_once(sessions_dir: Path, kept: KeptByPath[Doc] | None) -> tuple[LoadResult, bool]:
     """One pass over `sessions/` held open, and whether it was replaced before the pass ended."""
     result = LoadResult()
-    seen_ids: dict[str, Path] = {}
+    parsed: list[Doc] = []
 
     with ExitStack() as stack:
         try:
@@ -658,27 +723,14 @@ def _load_once(sessions_dir: Path, kept: KeptByPath[Doc] | None) -> tuple[LoadRe
             kept.retain(paths)
         for path in paths:
             try:
-                doc = _read_and_parse(path, folder, kept)
+                parsed.append(_read_and_parse(path, folder, kept))
             except (yaml.YAMLError, ValueError, OSError) as exc:
                 # OSError covers failures before front matter is even reached:
                 # permission-denied, a dangling symlink, a directory shadowing the name
                 result.errors.append(Problem(path=path, message=f"{path.name}: {exc}"))
-                continue
 
-            if doc.id in seen_ids:
-                result.duplicate_ids.add(doc.id)
-                other = seen_ids[doc.id]
-                result.errors.append(
-                    Problem(
-                        path=path,
-                        message=(
-                            f"duplicate id '{doc.id}' in {other.name} and {path.name}"
-                        ),
-                    )
-                )
-                continue
-            seen_ids[doc.id] = path
-
+        for doc in _settle_shared_ids(parsed, result):
+            path = doc.path
             # after the duplicate check, not before: a rejected document reported its field
             # warnings and none of the three below, so it was half-described and not in the store
             for warning in doc.field_warnings:

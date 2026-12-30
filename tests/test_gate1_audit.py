@@ -441,8 +441,9 @@ def test_a_row_with_an_unparseable_ts_counts_all_time_but_never_inside_a_window(
 def test_a_document_that_fails_to_parse_is_not_counted_in_any_status_figure(tmp_path):
     sessions = tmp_path / "sessions"
     _doc(sessions, "good-story", status="active", body=PREREG)
+    _doc(sessions, "shared-story", status="active", body=PREREG)
     (sessions / "duplicate-id.md").write_text(
-        "---\nid: good-story\ntitle: dup\ndate: 2026-08-01\nstatus: active\n"
+        "---\nid: shared-story\ntitle: dup\ndate: 2026-08-01\nstatus: active\n"
         "tags: []\nentities: []\nrelated: []\n---\n\n## Pre-reg\n\nBaseline.\n",
         encoding="utf-8",
     )
@@ -450,7 +451,7 @@ def test_a_document_that_fails_to_parse_is_not_counted_in_any_status_figure(tmp_
     report = _evaluate(tmp_path)
 
     assert report.draft_count + report.active_count + report.superseded_count == 1, (
-        "the duplicate-id file is a load error, not a second session document"
+        "files sharing an id are a load error, not session documents"
     )
 
 
