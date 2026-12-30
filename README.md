@@ -50,7 +50,7 @@ released CLI in an isolated tool environment, creates a temporary store
 and leaves your agent profiles alone. It needs no API key.
 
 ```bash
-uvx --from engmem engmem walkthrough retry
+uvx engmem walkthrough retry
 ```
 
 Look for the original decision and its source when the second task starts.

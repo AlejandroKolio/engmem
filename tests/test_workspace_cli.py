@@ -85,11 +85,13 @@ def test_pinned_server_ignores_cwd_and_fallback(pair, capsys):
     capsys.readouterr()
     assert _ws("mcp", "study", "--read-only") == 0
     config = json.loads(capsys.readouterr().out)
-    assert config["command"] == "engmem" and "--read-only" in config["args"]
-    p = _server(pair, config["args"])
+    assert config["command"] == sys.executable
+    assert config["args"][:2] == ["-m", "engmem.cli"] and "--read-only" in config["args"]
+    args = config["args"][2:]
+    p = _server(pair, args)
     assert p.returncode == 0, p.stderr
     assert "study-only" in p.stdout and "work-only" not in p.stdout
-    for args in (["mcp", "--workspace", "absent"], config["args"] + ["--store", str(pair)]):
+    for args in (["mcp", "--workspace", "absent"], args + ["--store", str(pair)]):
         p = _server(pair, args)
         assert p.returncode == 2 and not p.stdout and p.stderr
 
