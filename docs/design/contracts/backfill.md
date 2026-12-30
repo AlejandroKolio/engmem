@@ -407,3 +407,13 @@ Not closed by this: a hard link. `os.replace` leaves the second name holding the
 content. Keeping it would mean writing in place, forfeiting the atomic replace and the
 guarantee that a crash never leaves a half-written document; it cannot be detected as cheaply
 as a symlink, and unlike one it aims the write nowhere new.
+
+## Numbered ADRs
+
+A single `Superseded by ADR 0002` label can point to the unique matching
+record in the store. A missing, conflicting, rejected or ambiguous target
+leaves the old file untouched. With `--all`, the preview orders accepted
+targets before their predecessors. Each link is checked against the actual
+published target under the document locks. A single-document import requires
+an already published target. A bare or bulleted ISO `Date` or `Updated` label
+is reported as evidence. A modification time is only an unverified fallback.
