@@ -170,3 +170,18 @@ def test_probe_rejects_writable_product_files_without_altering_them(tmp_path, mo
     with pytest.raises(RuntimeError, match="writable"):
         t1_tool_probe.main()
     assert marker.read_text() == "fixture"
+
+
+def test_runtime_check_includes_the_python_shared_library(tmp_path, monkeypatch):
+    from agentsim import t1_bundle
+
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    dylib = lib / "libpython3.11.dylib"
+    dylib.write_bytes(b"first")
+    monkeypatch.setattr(t1_bundle, "_python_library", lambda: dylib)
+    target = tmp_path / "runtime"
+    manifest = t1_bundle.build(tmp_path / "fake.whl", target, prepare=fake_package)
+    dylib.write_bytes(b"second")
+    with pytest.raises(ValueError, match="interpreter"):
+        t1_bundle.verify(target, manifest)

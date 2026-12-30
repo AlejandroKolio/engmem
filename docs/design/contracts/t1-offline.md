@@ -5,6 +5,9 @@ No pilot or model call is made by these commands. The product under test is the
 P0 checkout at `611b94195582b60ed2f105bdc083dd2adab6c601`. The harness lives
 in a separate worktree. Never mount it, the answer key or the logs in a participant's sandbox.
 
+For a separate product installation and offline check of the actual
+Git, date, ripgrep and EngMem commands, see the [tool check](t1-bundle.md).
+
 ## Machine check and registration
 
 Two further commands run offline. The first requires macOS and permission to
