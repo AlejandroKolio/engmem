@@ -4,14 +4,15 @@ description: Save a decision, reason, rejected alternative, source and context
 
 # /engmem.save.quick — save the useful core
 
-Close `/engmem`. Omit credentials before preview.
+Close `/engmem`. Omit credentials.
 On `sensitive input` (including `check unavailable`), stop that write.
 Never echo or retry the rejected input. Never save it by hand.
 Use `<placeholder>` and reconfirm any corrected document.
 
 ## The five components
 
-Decision, reason, rejected alternative, source and an actionable primer for the next task.
+Check allowed projects via `engmem conflicts --entity <name> --repo <repo>`
+or scoped MCP search. Offer full save for overlaps or multiple decisions.
 
 <!-- engmem-branch: research -->
 The first four go in `## Decision Log`, one labelled line each. The fifth is
@@ -22,12 +23,12 @@ Pre-reg (step 5) when it has one, no other section needs filling.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
-Daily body: steps 1–2.
+
 
 <!-- engmem-branch: end -->
 ## Rules
 
-- **Never invent.** Prefer current evidence from the conversation, diff and git history.
+- Prefer current evidence from chat, diff and git.
   Copy Source exactly from them. Never build links or IDs from patterns.
 - **After resume.** Never fetch a checkpoint. Only use a successful `engmem resume` for this
   task in this session with the note body and both ID and revision from the CLI header.
@@ -92,7 +93,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    - Source: <PR, commit, ticket, path or link>
    ```
 
-   Record a pitfall actually hit under `## Lessons Learned`; otherwise leave that section out.
+   Record pitfalls in `## Lessons Learned`; otherwise leave that section out.
 
    ```
    - Tried: <what was done, one sentence ending with a full stop>
@@ -101,20 +102,19 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
      Files: <paths as git ls-files prints them, comma-separated>
    ```
 
-   Nothing precedes the first bullet in the section: search shows its first sentence. `Tried:`
-   is always filled.
+   Nothing precedes the first bullet in the section: search shows its first sentence. Fill `Tried:`.
 2. Write `## Future LLM Context (cold-start primer)` in 2–4 lines. The first two form a
    standalone search preview of about 240 characters.
 <!-- engmem-branch: daily -->
 3. *Daily only (research: next step 3).* Use the example's fields, `status: active`,
    `mode: daily`, `id` as `<YYYYMMDD>-<slug>`
    (lowercase letters, digits, hyphens), `date` and `task_date` today. With a shell, run
-   `git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name` once: the
-   directory name gives `repos`, then candidate SHA, `branch` (blank for `HEAD`) and `author`.
+   `git rev-parse --show-toplevel --git-dir HEAD --abbrev-ref HEAD; git config user.name` once: the
+   directory name gives `repos` (but `orders` if line 2 is `…/orders/.git/worktrees/…`), then candidate SHA, `branch` (blank for `HEAD`) and `author`.
    Without a shell leave unknowns blank. If proven: `verified_at: {platform-core: <sha>}`.
    Use `git ls-files` paths in `covers_files`. Search favours `title` and `entities`.
    `related` lists ids (before `@`) of prior documents this work used. No heading numbers.
-4. **The preview.** Show the document and ask once whether to save it.
+4. **The preview.** Show the document. Ask to save.
    After edits show the result and ask again. Require approval.
    Declined, or a reply you cannot read as either: publish nothing.
 5. **Publish** in two calls. Never write `sessions/<id>.md` yourself.

@@ -216,8 +216,8 @@ measurement protocol.
 - **The save creates and completes.** It composes the document, then `engmem draft create` with
   the front matter and `engmem draft complete` with the whole document (MCP:
   `engmem_create_draft`, `engmem_complete_draft`). One shell call,
-  `git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name`, gives the
-  repository, a candidate SHA, the branch and the author. Only a commit supported by
+  `git rev-parse --show-toplevel --git-dir HEAD --abbrev-ref HEAD; git config user.name`, gives the
+  repository (the main checkout's name in a linked worktree), a candidate SHA, the branch and the author. Only a commit supported by
   verification evidence qualifies for `verified_at` (see `contracts/provenance.md`).
   `store show` is only where
   the save needs it, naming the store for a file the user asks to write by hand.
@@ -733,7 +733,11 @@ Reasons the templates no longer spell out:
   their spelling, since `gate1_audit` matches them exactly.
 - Explicit replacements stop before the short capture writes anything. Offer the
   full workflow and let the user decide. Shared words alone imply no replacement.
-- **What the short capture skips.** With no supersede question, a document the decision
-  overturns keeps surfacing as current until someone marks it. With no Reuse Log review, reuse
-  evidence may be missing. Its headings carry no numbers because a short record numbered 8 and
-  13 reads as a full one with gaps.
+- **Before a short capture.** Check the proposed entity in allowed repositories.
+  Offer a full save for overlaps or multiple decisions. An entity match alone
+  never authorizes a link. The user can also supply an ID and version.
+  Only a confirmed replacement sets `supersedes`. Verify that version before
+  publication and again when marking the predecessor. Retry only the missing
+  step after interruption. A bodyless draft requires the body again.
+- **What the short capture skips.** Without a Reuse Log review, reuse evidence
+  may be missing. Its headings carry no numbers.

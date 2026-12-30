@@ -37,7 +37,8 @@ from engmem.install import _ensure_store
 from engmem.mcp_clients import shell_argument
 from engmem.user_files import SetupError
 from engmem.runtime import fail
-from engmem.spine import Doc, load_store
+from engmem.scoring import repo_key
+from engmem.spine import Doc, linked_repos, load_store
 from engmem.telemetry import read_session_rows
 
 MARKER_TEXT = "engmem walkthrough codex\n"
@@ -202,6 +203,8 @@ def _set_up_codex(root: Path) -> int:
 
 def _print_steps(layout: Layout) -> None:
     store = shell_argument(str(layout.store))
+    print("Daily searches are unattributed. Verify the cited ID and Source in chat. "
+          "Automatic recall checks require searches attributed to another session.")
     print("ready: the demo wiring has no blocking finding. In a new terminal:")
     print("step 1 — start Codex on the demo workspace:")
     print(f"  cd {shell_argument(str(layout.workspace))}")
@@ -289,6 +292,8 @@ def _record_check(layout: Layout) -> tuple[list[Doc], Check]:
             absent = missing_labels(group)
             if doc.status == "draft":
                 incomplete.append(f"{doc.id} is still a draft")
+            elif doc.status != "active":
+                incomplete.append(f"{doc.id} is not active")
             elif absent:
                 incomplete.append(f"{doc.id} states no {' and no '.join(absent)}")
             else:
@@ -314,11 +319,17 @@ def _recall_check(layout: Layout, records: list[Doc]) -> tuple[Doc | None, Check
         finds = _finds(read_session_rows(telemetry))
     except (OSError, UnicodeDecodeError) as exc:
         return None, Check("recall", False, f"cannot read {telemetry} ({exc})")
+    sessions = load_store(layout.store / "sessions")
+    attributed = {
+        doc.id for doc in sessions.docs
+        if doc.id not in sessions.duplicate_ids and doc.status in {"active", "draft"}
+        and repo_key(layout.workspace.name) in map(repo_key, linked_repos(doc))
+    }
     recalls = sorted(
         (session, record.id)
         for record in records
         for session, shown in finds.items()
-        if record.id in shown and not shown[record.id]
+        if session in attributed and record.id in shown and not shown[record.id]
     )
     if recalls:
         session, record_id = recalls[0]
@@ -328,8 +339,9 @@ def _recall_check(layout: Layout, records: list[Doc]) -> tuple[Doc | None, Check
     return None, Check(
         "recall", False,
         f"no search attributed to another session showed {ids} as a find (a search with no "
-        f"--session, the record's own session, or a weak candidate does not count) — repeat "
-        f"step 4 in a new Codex session; $engmem creates its draft and searches with --session",
+        "--session, the record's own session, or a weak candidate does not count) — "
+        "In daily mode check the transcript for the ID and Source. In research mode "
+        "check that step 4 used the new draft ID linked to workspace.",
     )
 
 

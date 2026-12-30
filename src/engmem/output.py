@@ -97,8 +97,10 @@ def _primer_section(doc: Doc) -> Section | None:
     return None
 
 
-def _primer_excerpt(doc: Doc) -> str:
+def _primer_excerpt(doc: Doc, *, replacement: bool = False) -> str:
     section = _primer_section(doc)
+    if replacement and section is None:
+        section = next((s for s in split_sections(doc.body) if s.canonical == "decisions"), None)
     if section is None:
         return ""
     lines: list[str] = []
@@ -400,6 +402,7 @@ def _hit_block(
     checkout: SessionCheckout | None = None,
     strength: Strength | None = None,
     strict_scope: Scope | None = None,
+    replacement: bool = False,
 ) -> str:
     lines = [header, f"path: {_escape_controls(doc.path)}"]
     if show_repos:
@@ -411,7 +414,7 @@ def _hit_block(
         lines.append(f"matched: {why}")
     if strength is not None and strength.weak:
         lines.append(_weak_line(strength))
-    primer = _primer_excerpt(doc)
+    primer = _primer_excerpt(doc, replacement=replacement)
     for section_hit in (section_hits or [])[:SECTION_DISPLAY_MAX]:
         lines.append(_section_line(section_hit, _primer_for(doc, section_hit, primer)))
     if primer:
@@ -451,7 +454,7 @@ def _near_duplicates(hits: list[Hit]) -> list[list[Hit]]:
     ordered: list[list[Hit]] = []
     for hit in hits:
         subject = _subject(hit.doc)
-        if subject is None:
+        if subject is None or hit.named:
             ordered.append([hit])
             continue
         key = (hit.weak, subject)
@@ -471,7 +474,7 @@ def _selected(outcome: SearchOutcome) -> Selection:
     groups = _near_duplicates(outcome.hits)[:TOP_N]
     # a redirect applies only to a doc that would have WON a top-3 place
     cutoff = _rank(groups[-1][0]) if len(groups) == TOP_N else None
-    notes = [n for n in outcome.superseded_notes if cutoff is None or _rank(n) < cutoff]
+    notes = [n for n in outcome.superseded_notes if n.named or cutoff is None or _rank(n) < cutoff]
     shown = []
     for group in groups:
         newest = max(group, key=lambda hit: hit.doc.date)
@@ -509,10 +512,17 @@ def _weak_line(strength: Strength) -> str:
     """Why a hit is only a weak candidate, from the words it matched; never a likelihood."""
     if strength.word_forms:
         return f"weak candidate: word forms ({strength.word_forms}) — verify the meaning"
+    if strength.partial:
+        counted = ", ".join(map(_escape_controls, strength.counted))
+        detail = f" ({counted})" if counted else ""
+        return (
+            f"weak candidate: partial compound name — {len(strength.counted)} of {strength.n_words} "
+            f"query words counted{detail}. Verify the full name in the source."
+        )
     covered = ", ".join(_escape_controls(word) for word in strength.covered)
     short = (
         f"; words of {SHORT_WORD_MAX_CHARS} characters or fewer count only as identifiers"
-        if strength.counted != strength.covered
+        if any(len(w) <= SHORT_WORD_MAX_CHARS for w in strength.covered)
         else ""
     )
     return (
@@ -567,6 +577,7 @@ def render_search_results(
                 hit.doc, docs_by_id, header, _why_matched(hit) if show_query_terms else "",
                 hit.section_hits, show_repos, checkout,
                 strength=hit.strength if show_query_terms else None, strict_scope=strict_scope,
+                replacement=hit.named and bool(hit.doc.supersedes),
             )
         )
 

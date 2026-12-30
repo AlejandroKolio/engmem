@@ -19,6 +19,7 @@ from engmem.mcp_clients import (
     CODEX_MCP_NOTES,
     MCP_CONFIGS,
     CodexMcpOutcome,
+    claude_desktop_config_path,
     claude_desktop_entry_present,
     codex_config_path,
     codex_home,
@@ -819,11 +820,36 @@ def cmd_install(args: argparse.Namespace) -> int:
         return 2
 
 
+def _profile_snapshot(agent: str, local: bool) -> dict[Path, tuple[int, int, int] | None]:
+    paths = set(_template_paths_for_agent(agent, local))
+    paths.update(pending_path(path) for path in list(paths))
+    if instructions := _agent_instructions_file(agent, local):
+        paths.add(instructions)
+    if agent == "codex":
+        paths.add(codex_config_path())
+    if agent == "claude-desktop":
+        paths.add(claude_desktop_config_path())
+    if agent in _SHARED:
+        paths.add(_agent_command_dir(agent, local) / shared_skills.RECEIPT)
+    snapshot = {}
+    for path in sorted(paths):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            snapshot[path] = None
+        except OSError:
+            continue
+        else:
+            snapshot[path] = (info.st_ino, info.st_size, info.st_mtime_ns)
+    return snapshot
+
+
 def _run_install(args: argparse.Namespace) -> int:
     choice = locate_store(args.store)
     store = choice.path
     explicit_store = choice.source is StoreSource.FLAG
     kept_workspace = False
+    before = _profile_snapshot(args.agent, args.local)
     _ensure_store(store)
 
     trigger_outcome: TriggerRuleOutcome | None = None
@@ -863,6 +889,10 @@ def _run_install(args: argparse.Namespace) -> int:
     verb = "engmem install incomplete" if conflicts else "engmem installed"
     label = "CLI store" if kept_workspace else "store"
     print(f"{verb}: {label}={store}, agent={args.agent}{trigger_note}")
+    for path, state in _profile_snapshot(args.agent, args.local).items():
+        if path in before and state is not None and before[path] != state:
+            action = "created" if before[path] is None else "updated"
+            print(f"{action}: {path}")
     if kept_workspace:
         print(
             "The MCP server kept its --workspace setting. "

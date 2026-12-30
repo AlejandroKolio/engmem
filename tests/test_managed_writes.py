@@ -493,3 +493,89 @@ def test_unreadable_store_blocks_decision_check_without_blaming_new_content(stor
     version = version_of((store / "sessions" / f"{DOC_ID}.md").read_bytes())
     with pytest.raises(drafts.WriteRefused, match="cannot validate decisions.*broken.md"):
         drafts.complete_draft(store, DOC_ID, _with_decisions(_ONE), version, drafts.CLI)
+
+
+def test_decision_publishers_serialize_graph_validation_and_commit(store, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from engmem import staging
+
+    sessions = store / "sessions"
+    ids = ("orders-retry", "billing-retry")
+    for name in ids:
+        drafts.create_draft(store, name, DRAFT.replace(DOC_ID, name), drafts.CLI)
+    commit = drafts.commit
+    take = staging._take_lock
+    ready = threading.Event()
+    competing = threading.Event()
+
+    def record_contention(lock):
+        acquired = take(lock)
+        if not acquired:
+            competing.set()
+        return acquired
+
+    def overlap(staged, target):
+        if target.stem == ids[0]:
+            ready.set()
+            assert competing.wait(5)
+        else:
+            competing.set()
+        commit(staged, target)
+
+    def complete(name):
+        version = version_of((sessions / f"{name}.md").read_bytes())
+        content = _with_decisions(_ONE).replace(DOC_ID, name)
+        try:
+            drafts.complete_draft(store, name, content, version, drafts.CLI)
+        except drafts.WriteRefused as exc:
+            assert "duplicate decision id beacon-retry" in str(exc)
+            return False
+        return True
+
+    monkeypatch.setattr(staging, "_take_lock", record_contention)
+    monkeypatch.setattr(drafts, "commit", overlap)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(complete, ids[0])
+        assert ready.wait(5)
+        second = pool.submit(complete, ids[1])
+        assert [first.result(), second.result()] == [True, False]
+    assert sorted(p.name for p in sessions.iterdir()) == sorted(f"{name}.md" for name in ids)
+
+
+@pytest.mark.parametrize("cycle", [False, True])
+def test_bad_decision_edges_leave_no_lock(store, cycle):
+    edge = _ONE.replace("active", "superseded") + "    superseded_by: beacon-new\n"
+    if cycle:
+        edge += "  - id: beacon-new\n    status: superseded\n    superseded_by: beacon-retry\n"
+    drafts.create_draft(store, DOC_ID, DRAFT, drafts.CLI)
+    target = store / "sessions" / f"{DOC_ID}.md"
+    original = target.read_bytes()
+    with pytest.raises(drafts.WriteRefused, match="decision cycle" if cycle else "missing successor"):
+        drafts.complete_draft(store, DOC_ID, _with_decisions(edge), version_of(original), drafts.CLI)
+    assert list(target.parent.iterdir()) == [target] and target.read_bytes() == original
+
+
+def test_cross_repo_replacement_requires_current_version_and_resumes_without_third_record(store):
+    prior = store / "sessions" / "old-retry.md"
+    prior.write_text(ACTIVE.replace(DOC_ID, "old-retry"), encoding="utf-8")
+    old_version = version_of(prior.read_bytes())
+    drafts.create_draft(store, DOC_ID, DRAFT, drafts.CLI)
+    target = prior.with_name(f"{DOC_ID}.md")
+    version = version_of(target.read_bytes())
+    new = ACTIVE.replace("orders-api", "storefront").replace(
+        "status: active", f"status: active\nsupersedes: old-retry@{old_version}"
+    )
+    prior.write_bytes(prior.read_bytes() + b"\nChanged\n")
+    with pytest.raises(drafts.WriteRefused, match="predecessor"):
+        drafts.complete_draft(store, DOC_ID, new, version, drafts.CLI)
+    assert version_of(target.read_bytes()) == version
+    current = version_of(prior.read_bytes())
+    drafts.complete_draft(store, DOC_ID, new.replace(old_version, current), version, drafts.CLI)
+    from engmem.integrity import integrity_errors
+    assert "pending replacement" in str(integrity_errors(store))
+    args = {"id": "old-retry", "superseded_by": DOC_ID, "expected_version": current}
+    for _ in range(2):
+        result, error = rpc.call(store, name="engmem_mark_superseded", arguments=args)
+        assert not error, result
+    assert not integrity_errors(store)
+    assert set(prior.parent.iterdir()) == {prior, target}

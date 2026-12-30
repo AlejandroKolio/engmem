@@ -8,12 +8,14 @@ bodies (`ENGMEM-SPEC.md` §9, "Built after all") and the shape of the ambiguity 
 `search`, `search_with_role_sections` and `role_coverage` deliberately share one built section
 index, so they stay together in `scoring.py` (ENGMEM-SPEC "Large modules").
 
-## Word forms after a miss
+## Word forms after a miss or a weak result
 
-Run this pass only when ordinary ranking in the selected scope produces no
-hits and no superseded notes. Check before role projection. Exact searches
-and draft suggestions skip the pass. Only active documents in scope can
-supply candidates. A match never competes with an ordinary hit.
+Run this pass when ordinary ranking in the selected scope finds nothing, or only
+weak hits and weak redirects. One reliable hit or redirect prevents it. Check before
+role projection. Exact searches and draft suggestions skip the pass. Only active
+documents in scope can supply candidates. A phrase match goes before the ordinary weak
+hits, since the whole phrase says more than one shared word, and a record found both
+ways appears once, with its phrase.
 
 Accept one to six whitespace-separated words of up to 64 characters each,
 made of ASCII Latin or Russian
@@ -140,7 +142,7 @@ word.
 Limits, all deliberate and each its own slice if demand appears:
 
 - Diacritics are significant: `cafe` does not find `café`.
-- Ordinary scoring preserves inflections. See “Word forms after a miss” above.
+- Ordinary scoring preserves inflections. See “Word forms after a miss or a weak result” above.
 - Case folding is `str.casefold`, with no locale: Turkish `İ` folds to `i̇`, not `i`.
 - No segmentation for text written without spaces (Chinese, Japanese, Thai): such a run is
   one token.
@@ -359,7 +361,7 @@ common text such as template labels. Section frequency alone can also erase a sp
 term. The daily quick-save example repeats `nightly window` in both sections. In a new
 store each word then has `df / n = 2 / 2` and the old filter lost the only answer.
 
-Two forms of literal evidence can recover such words:
+Three forms of literal evidence can recover such words:
 
 - The query word occurs literally in just one indexed document. Repetition in that
   document's sections does not make it common across records. Check the actual body
@@ -371,11 +373,32 @@ Two forms of literal evidence can recover such words:
   generated acronym. Each exact section receives `PHRASE_BONUS = 0.25` once, even below
   the ceiling, to break otherwise equal word scores. This is a ranking preference smaller
   than one full tag weight. Other evidence can outweigh it.
+- A section holds a compound name from the query whole, in either spelling
+  ([Compound names](#compound-names)). This holds beside other query words and in any number
+  of documents. It recovers the name and its parts in that section only, so a fragment or an
+  acronym elsewhere stays filtered.
 
-Both exceptions use literal term and section frequencies. The ordinary BM25 formula still
+All three exceptions use literal term and section frequencies. The ordinary BM25 formula still
 discounts a frequent term. Word coverage, the best-section rule and status handling apply
 as before. The same scoped entries supply all counts. Candidate sections come from cached
 literal counts, so the check can inspect the stored text without rebuilding token tables.
+
+## Compound names
+
+`WidgetCache` and `widget_cache` in a query are compound names (`_compound_names`). Each has its
+parts and two spellings, `widgetcache` and `widget_cache`, compared after NFKC and case folding.
+A record *carries* a name when either spelling stands at token boundaries in its spine fields or
+in a matched section, so `LongerWidgetCache` does not carry `WidgetCache`.
+
+- A carried name is an identifier (below, "Weak candidates").
+- The parts side by side, `invoice service` or `invoice-service`, count as a matched word, not as
+  an identifier.
+- Anything less is a partial match: `service` or the prose word `is` for `InvoiceService`, `pool`
+  for `db_pool`, or `invoice` and `service` in different places. It never counts toward
+  `MIN_COVERED_WORDS`, and the weak line reports the partial match without supplying a missing name.
+
+Separate words (`db pool`) form no name and keep the word rules. `--exact` compares the query as
+typed, so there the two spellings stay different. Ranking formulas and weights are unchanged.
 
 ## One rule per query token (`_build_query_tokens`)
 
@@ -416,7 +439,8 @@ rule, in order:
      entity (`brand policy`) only when the query matched all its words, so `policy` alone does
      not borrow it (owner decision D5). `ledger` from `LedgerReplayGuard` is not one, since the
      entity's token is `ledgerreplayguard`;
-   - a CamelCase word matched whole anywhere, body included (`JitterSource`).
+   - a CamelCase or underscore name carried whole anywhere, body included (`JitterSource`,
+     `jitter_source`).
 
    A slug word of the id, a title or tag word and an entity fragment are not identifiers.
 3. **A short word counts only as an identifier** (owner decision D4). A matched word of
@@ -448,7 +472,7 @@ What it does not do, on purpose:
   and reliable.
 - Longer function words still count: `what`, `with`, `that`, `this`, `when` clear the count with
   one real word if they pass the frequency filter or its literal exceptions.
-- A CamelCase identifier typed in lower case is an identifier only when it is a declared entity.
+- A CamelCase identifier typed in lower case without an underscore is an identifier only when it is a declared entity.
   In a body it counts as a plain word.
 - A short id slug word (`api` in `api-limits`) is not an id component in this sense; only the
   numeric ticket component and the whole id are.
@@ -593,6 +617,23 @@ Recorded, not fixed. Two classes of fix, both rejected for now:
   distrusts.
 
 That is a ranking decision to be taken against a corpus, not a bug fix.
+
+## A whole id leads
+
+A query that equals one record's whole id, after trimming, NFKC and case folding, asks for that
+record (`_lead_with_named`). The table above is about a ticket number, one component of an id,
+and still holds. A whole id needs no weight: the record goes first, whatever the scores, in both
+ordinary and `--exact` search. The corpus is the scoped one, so drafts, unconfirmed statuses,
+conflicting copies and records outside the scope never take part.
+
+- An active record leads even when a replacement of it is pending, and the pending line is
+  printed (`contracts/output.md`, "Unfinished replacements").
+- A superseded record's redirect is always shown. The current record leads when the chain ends
+  at an active record in the scope that has a body and no successor on it names another predecessor. A successor
+  the query did not match itself is shown as `matched: replaces=<id>`.
+- A named record is not folded into a newer near-duplicate, which can still appear below it.
+
+Any other query, including an id followed by another word, keeps the ordinary order.
 
 ## Sharing one parse across ranking and role lookup
 

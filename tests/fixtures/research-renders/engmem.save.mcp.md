@@ -50,7 +50,8 @@ Derive these fields; never guess them:
   available. Never invent a name.
 - `repos` — the repositories this work touched, as a list: `[platform-core]`, or
   `[platform-core, widget-cache-client]` only where `covers_files` spans more than one checkout.
-  Spell each as its directory name, every time: `engmem search --repo` filters on it.
+  Spell each as its directory name, every time: `engmem search --repo` filters on it. If
+  `--git-dir` is `…/orders/.git/worktrees/…`, use `orders`.
 - `branch` — `git rev-parse --abbrev-ref HEAD`; blank on a detached HEAD or without a shell.
   Never fabricate a name.
 - `pr` — the pull request number (`#482`) or URL; blank if no PR exists yet. Never invent one.
@@ -66,14 +67,11 @@ For an empty section, keep its heading and say why in one line. Never invent con
 A **hub or census document** (a survey such as a glossary or status board) often has
 no decisions or lessons.
 
-**Gather ground truth before writing.** Read the actual diff, git history and ticket, and ask
-the user where something is unclear; never infer what "probably" happened. Name a source you
-could not reach; never invent its contents.
+Read the diff, history and ticket. Name unavailable sources. Ask about gaps.
 
 **Tag every factual claim.** `[Verified]` — read in the code, history or ticket, or confirmed
 by the user. `[Assumed]` — an inference; say what it rests on. `[Open]` — a real gap. Never
-upgrade `[Assumed]` to `[Verified]` to read better. A mostly `[Assumed]` section means: gather
-more ground truth.
+upgrade `[Assumed]` to `[Verified]` to read better. Verify assumptions.
 
 **Explain WHY, not only HOW**: for each non-obvious choice, name the problem it solves and what
 the alternative would have cost. **Define every domain term before using it in a flow.**
@@ -205,16 +203,15 @@ One row per prior document that **actually influenced** this work:
 
 ## 3. Supersede check
 
-Ask the user which earlier decision this replaces, if any. If none, skip to step 4.
-Otherwise add
-`supersedes: "<old-id>@<version>"` to the new front matter. Do not edit the earlier document.
+Review scoped entity hits or a manual ID@version. Ask which relation applies
+(replaces, complements, unrelated). Only for replacement, confirm the exact
+`supersedes: "<old-id>@<version>"` in YAML. Do not edit the earlier document.
 Use the version of the earlier document this document was built on.
 In research mode use its `<id>@<version>` row in your Reuse Log.
 Do not read the earlier document again to get a newer version. Only if you have no such
 version, read it now with `engmem_read` or `engmem read` and check it really is replaced.
-If the earlier version is stale in step 4, the refusal carries its current text and
-version. Read the changes, tell the user and call again with that version only if this
-document still replaces it.
+Stop on stale versions. For stale supersede, the refusal carries its current text and version.
+Review and reconfirm, then call again with that version only if this document still replaces it.
 
 ## 4. Close out
 
@@ -258,7 +255,8 @@ Only after successful publication and the user's confirmation in step 3, call
 `engmem_mark_superseded` with `id=<old-id>`, `superseded_by=<id>`, `expected_version=<version>`
 from step 3, or run `engmem supersede <old-id> --by <id> --expected-version <version>`.
 On refusal tell the user the new document is published and this call left the old one unchanged.
-After interruption check `engmem doctor --integrity` and confirm the replacement before retrying.
+After interruption check `engmem doctor --integrity`. Confirm and retry only the missing step,
+never create a third record. For an empty draft re-enter the body and reconfirm.
 
 ### Usefulness feedback (optional)
 

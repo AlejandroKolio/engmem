@@ -53,8 +53,8 @@ search shows. `_handle_read_only_tools_call` passes `read_only=True`, which reac
 (`contracts/gate1.md`, "Versioned citations"). The last keeps the `unsaved drafts also match`
 line off a read-only result (owner decision, 2026-10-12): it would name draft ids to a URL
 holder, who before saw only the `drafts: N` count, and point to an `engmem_read` this server
-does not offer. Prompts are still served, on purpose: `/engmem` is useful for its search step,
-and the save prompts reach their write calls and get the `--read-only` refusal by name. A
+does not offer. Only the search-only `/engmem` prompt is available. Requests for save
+prompts return `-32602` before any publication workflow starts. A
 bridge stays a test setup. The tunnel is the supported way to limit who reads a store, and that
 limit is OpenAI's, not engmem's.
 
@@ -804,9 +804,11 @@ anything:
   on a transient error could check, find nothing, and replace a document another creator
   had just linked. `os.mkdir` is exclusive on every filesystem, so creating
   `.<target>.create-lock` serialises the check (`os.path.lexists`) and the `os.replace`
-  between engmem creators; the lock is removed in a `finally`. On Windows a `PermissionError`
-  from that `mkdir` is also a busy lock: NTFS answers access denied for a directory name still
-  pending delete, which is a lock another creator has just released. A failed release is ignored,
+  between engmem creators. The lock is removed in a `finally`. On Windows, NTFS can deny
+  `mkdir` while a released lock is pending deletion. A visible lock means contention. If
+  the lock name is not visible, retry once. If access is still denied, a published target
+  establishes a create conflict. With neither entry visible, propagate the permission error.
+  A failed release is ignored,
   because by then the document is published and an error would report a create that happened
   as one that did not. A lock left by a killed process fails closed: later creates of that one
   id are refused with a message naming the lock to remove. Neither file name ends in `.md`,
@@ -875,3 +877,12 @@ must spawn the child without `PYTHONUNBUFFERED`, which
 `test_a_block_buffered_stdout_leaves_nothing_for_the_interpreter_shutdown_flush` does;
 `test_broken_pipe_on_the_real_process_stdout_exits_cleanly_without_a_traceback` holds the
 guarantee under whatever environment the suite inherits.
+
+## Decision publication order
+
+Completion takes the individual document lock first. For a nonempty
+`decisions` list it then takes `sessions/.publication-graph.write-lock`,
+checks the combined graph, verifies the draft identity and commits under both
+locks. The graph check reads published files without taking other document
+locks. Manual editors do not participate. An invalid graph blocks new
+decisions while ordinary notes and repairs remain possible.

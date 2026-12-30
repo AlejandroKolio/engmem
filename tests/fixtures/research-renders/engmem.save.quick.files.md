@@ -4,14 +4,15 @@ description: Save a decision, reason, rejected alternative, source and context
 
 # /engmem.save.quick — save the useful core
 
-Close `/engmem`. Omit credentials before preview.
+Close `/engmem`. Omit credentials.
 On `sensitive input` (including `check unavailable`), stop that write.
 Never echo or retry the rejected input. Never save it by hand.
 Use `<placeholder>` and reconfirm any corrected document.
 
 ## The five components
 
-Decision, reason, rejected alternative, source and an actionable primer for the next task.
+Check allowed projects via `engmem conflicts --entity <name> --repo <repo>`
+or scoped MCP search. Offer full save for overlaps or multiple decisions.
 
 The first four go in `## Decision Log`, one labelled line each. The fifth is
 `## Future LLM Context (cold-start primer)`: `engmem search` shows its first two lines as the
@@ -21,7 +22,7 @@ Pre-reg (step 5) when it has one, no other section needs filling.
 
 ## Rules
 
-- **Never invent.** Prefer current evidence from the conversation, diff and git history.
+- Prefer current evidence from chat, diff and git.
   Copy Source exactly from them. Never build links or IDs from patterns.
 - **After resume.** Never fetch a checkpoint. Only use a successful `engmem resume` for this
   task in this session with the note body and both ID and revision from the CLI header.
@@ -71,7 +72,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    - Source: <PR, commit, ticket, path or link>
    ```
 
-   Record a pitfall actually hit under `## Lessons Learned`; otherwise leave that section out.
+   Record pitfalls in `## Lessons Learned`; otherwise leave that section out.
 
    ```
    - Tried: <what was done, one sentence ending with a full stop>
@@ -80,8 +81,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
      Files: <paths as git ls-files prints them, comma-separated>
    ```
 
-   Nothing precedes the first bullet in the section: search shows its first sentence. `Tried:`
-   is always filled.
+   Nothing precedes the first bullet in the section: search shows its first sentence. Fill `Tried:`.
 2. Write `## Future LLM Context (cold-start primer)` in 2–4 lines. The first two form a
    standalone search preview of about 240 characters.
 3. Write `## Reuse Log` from what this session found: with a shell, run

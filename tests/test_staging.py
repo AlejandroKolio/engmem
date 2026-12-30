@@ -454,3 +454,28 @@ def test_version_of_is_a_digest_of_the_exact_bytes():
     assert staging.version_of(b"---\nid: a\n---\n") == staging.version_of(b"---\nid: a\n---\n")
     assert staging.version_of(b"body\n") != staging.version_of(b"body\r\n")
     assert staging.version_of(b"body") != staging.version_of(b"\xef\xbb\xbfbody")
+
+
+@pytest.mark.parametrize("windows, published, expected", [
+    (True, True, FileExistsError),
+    (True, False, PermissionError),
+    (False, True, PermissionError),
+])
+def test_create_lock_denied_after_the_lock_name_disappears(tmp_path, monkeypatch, windows, published, expected):
+    target = tmp_path / "widget-cache.md"
+    tmp = stage(target, b"loser")
+    _link_failing_with(monkeypatch, PermissionError(errno.EPERM, "Operation not permitted"))
+    monkeypatch.setattr(staging, "_WINDOWS", windows)
+
+    def denied(path, *args, **kwargs):
+        assert path == staging.create_lock_path(target)
+        if published and not target.exists():
+            target.write_bytes(b"winner")
+        raise PermissionError(errno.EACCES, "Access is denied")
+
+    monkeypatch.setattr(staging.os, "mkdir", denied)
+    with pytest.raises(expected):
+        commit_new(tmp, target)
+    assert tmp.read_bytes() == b"loser"
+    assert (target.read_bytes() if target.exists() else None) == (b"winner" if published else None)
+    discard(tmp)

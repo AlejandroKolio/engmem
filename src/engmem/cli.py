@@ -418,7 +418,9 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     telemetry_parser.set_defaults(func=cmd_telemetry)
 
     review = subparsers.add_parser("conflicts", help="find potential conflicts for review")
-    review.add_argument("--doc", metavar="ID", help="compare one active document with others")
+    selector = review.add_mutually_exclusive_group()
+    selector.add_argument("--entity", help="find active candidates before saving a decision")
+    selector.add_argument("--doc", metavar="ID", help="compare one active document with others")
     review.add_argument("--repo", type=_repo_name, metavar="NAME", help="require both repository links")
     review.add_argument("--limit", type=int, choices=range(1, 101), default=20, metavar="N",
                         help="show 1 to 100 pairs (default 20)")

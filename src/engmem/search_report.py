@@ -38,7 +38,7 @@ from engmem.scoring import (
     search_with_role_sections,
 )
 from engmem.settings import Mode, ModeSettingError, effective_mode
-from engmem.spine import UNCONFIRMED, Doc, LoadResult, Problem, SharedId
+from engmem.spine import UNCONFIRMED, Doc, LoadResult, Problem, SharedId, validate_doc_id
 from engmem.telemetry import (
     UNATTRIBUTED_CLI_NOTE,
     UNATTRIBUTED_MCP_NOTE,
@@ -154,13 +154,19 @@ DRAFTS_NAMED_MAX = 5
 
 
 def named_ids(docs: list[Doc], limit: int) -> str:
-    """The first `limit` ids, escaped, then `+N more` for the rest."""
-    ids = ", ".join(_escape_controls(doc.id) for doc in docs[:limit])
-    return ids + (f" +{len(docs) - limit} more" if len(docs) > limit else "")
+    valid = [doc.id for doc in docs if validate_doc_id(doc.id) is None]
+    ids = ", ".join(valid[:limit])
+    if len(valid) > limit:
+        ids += f" +{len(valid) - limit} more"
+    if invalid := len(docs) - len(valid):
+        ids += f" ({invalid} invalid ID(s) hidden, check id fields in sessions/)"
+    return ids.strip()
 
 
 def drafts_note(drafts: list[Doc]) -> str:
     ids = named_ids(drafts, DRAFTS_NAMED_MAX)
+    if all(validate_doc_id(d.id) for d in drafts):
+        return f"unsaved drafts also match: {ids}"
     # one text on both channels: a search's result lines are the same on CLI and MCP (AC-09.4)
     return (
         f"unsaved drafts also match (not reviewed at save, not ranked, not citable): {ids} -- "
@@ -394,6 +400,14 @@ def compose(
         exact=exact, show_query_terms=finding is None,
     )
     before.append(rendered.text)
+    failed = [p for p in loaded.errors if p.category != "conflict"]
+    if failed:
+        names = ""
+        if name_drafts and not (scope and scope.strict_repo):
+            names = " (" + _escape_controls(", ".join([p.path.name for p in failed[:3]])) + ")"
+        before.append(
+            f"warning: incomplete results, {len(failed)} document(s) could not be loaded{names}"
+        )
     before += withheld_notes(loaded, query, scope, rendered, exact=exact, name_drafts=name_drafts)
     before += _state_notes(loaded.docs, rendered, name_drafts=name_drafts)
     # store housekeeping, deliberately outside `rendered.text` and so outside `context_bytes`

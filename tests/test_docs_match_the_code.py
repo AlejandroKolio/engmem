@@ -1142,7 +1142,7 @@ def test_the_draft_and_the_full_save_spell_repos_by_the_same_rule():
     line = _draft_line("repos")
 
     assert line.startswith("repos: [<repository>]")
-    assert "this checkout's top-level directory name; [] if unknown" in line
+    assert "this checkout's top-level directory name (a linked worktree: the main checkout's); [] if unknown" in line
     assert "Spell each as its directory name, every time" in _save_text()
 
 

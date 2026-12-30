@@ -2,7 +2,7 @@ import pytest
 
 from support.docs import write_file
 
-from engmem.scoring import search
+from engmem.scoring import Scope, search
 from engmem.spine import load_store
 
 
@@ -84,3 +84,45 @@ def test_a_filename_is_not_a_title_for_word_forms(store):
 @pytest.mark.parametrize("title", ["retries\u0301abc", "e\u0301retries"])
 def test_marks_are_part_of_the_word(store, title):
     assert not search(_write(store, "Details", title=title), "retry").hits
+
+
+def test_b15_a_weak_partial_match_does_not_hide_the_whole_phrase(store):
+    _write(store, "Защита от повторной обработки платежей")
+    docs = _write(store, "Обработка изображений", "signal-two")
+    for _ in range(2):
+        hits = search(docs, "повторная обработка").hits
+        assert [h.doc.id for h in hits] == ["signal-one", "signal-two"]
+        assert hits[0].strength.word_forms == "повторной обработки"
+        assert all(h.weak for h in hits)
+    assert not search(docs, "повторная обработка", exact=True).hits
+
+
+def test_b15_a_record_found_both_ways_appears_once(store):
+    docs = _write(store, "Обработка идёт. Защита от повторной обработки платежей")
+    hit, = search(docs, "повторная обработка").hits
+    assert hit.strength.word_forms == "повторной обработки" and hit.section_hits
+
+
+def test_b15_a_reliable_hit_still_prevents_the_second_pass(store):
+    _write(store, "Защита от повторной обработки платежей")
+    docs = _write(store, "Повторная обработка запрещена", "signal-two")
+    assert [h.doc.id for h in search(docs, "повторная обработка").hits] == ["signal-two"]
+
+
+def test_b15_one_weak_redirect_does_not_hide_the_phrase(store):
+    _write(store, "Защита от повторной обработки платежей")
+    _write(store, "Lamp.", "signal-new")
+    write_file(store / "sessions", "signal-old.md", (
+        "---\nid: signal-old\ntitle: Lamp\nstatus: superseded\nsuperseded_by: signal-new\n---\n\n"
+        "Обработка изображений\n"
+    ))
+    outcome = search(load_store(store / "sessions").docs, "повторная обработка")
+    assert outcome.hits[0].doc.id == "signal-one"
+    assert [note.doc.id for note in outcome.superseded_notes] == ["signal-old"]
+
+
+def test_b15_the_phrase_must_be_in_scope(store):
+    _write(store, "Защита от повторной обработки", extra="repos: [beacon]\n")
+    docs = _write(store, "Обработка изображений", "signal-two", extra="repos: [harbor]\n")
+    hits = search(docs, "повторная обработка", Scope(repos=("harbor",))).hits
+    assert [h.doc.id for h in hits] == ["signal-two"]

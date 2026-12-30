@@ -132,3 +132,13 @@ def test_q08_route_replacements_before_preview(mode, mcp):
     rule = "For explicit replacements stop before writing and offer the full save."
     assert text.index(rule) < text.index("**The preview.**")
     assert "Never infer replacement." in text
+
+
+@pytest.mark.parametrize("mode", [Mode.DAILY, Mode.RESEARCH])
+def test_review_overlap_before_writing_and_resume_confirmed_replacement(mode):
+    quick = _save("engmem.save.quick.md", mode, False)
+    full = _save("engmem.save.md", mode, True)
+    assert quick.index("conflicts --entity") < quick.index("**The preview.**")
+    assert "multiple decisions" in quick
+    assert "complements" in full and "unrelated" in full and "confirm the exact" in full
+    assert "never create a third" in full and "re-enter" in full

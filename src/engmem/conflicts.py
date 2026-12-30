@@ -8,9 +8,11 @@ from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 
+from engmem import confined
+from engmem.staging import version_of
 from engmem.output import _escape_controls
 from engmem.scoring import repo_key
-from engmem.spine import Doc, linked_repos, load_store
+from engmem.spine import Doc, linked_repos, load_store, validate_doc_id
 
 PAIR_BUDGET = 50_000
 _INSTRUCTIONS = (
@@ -74,7 +76,7 @@ def _pairs(docs: dict[str, _Signals], target: str | None) -> Iterator[tuple[str,
 
 
 def review(
-    store: Path, target: str | None, repo: str | None, limit: int
+    store: Path, target: str | None, repo: str | None, limit: int, *, entity: str | None = None
 ) -> tuple[list[str], bool]:
     result = load_store(store / "sessions")
     if result.scan_error:
@@ -85,7 +87,7 @@ def review(
         if doc.status != "active" or doc.id in result.duplicate_ids:
             continue
         if doc.repos is None:
-            damaged.append(doc.path.name)
+            damaged.append(doc.path.name if repo is None else "unknown scope")
             continue
         signals = _Signals.from_doc(doc)
         if repo is None or repo in signals.repos:
@@ -99,6 +101,23 @@ def review(
         )
     if result.errors:
         lines.append(f"Review incomplete: {len(result.errors)} load error(s). Check doctor --integrity.")
+    if entity is not None:
+        candidates = []
+        for doc in result.docs:
+            if doc.id not in docs or entity.strip().casefold() not in docs[doc.id].entities:
+                continue
+            if validate_doc_id(doc.id) or doc.path.stem != doc.id or not doc.body.strip():
+                continue
+            if len(candidates) == limit:
+                candidates.append("More results available: raise --limit to see more candidates.")
+                break
+            try:
+                version = version_of(confined.read_bytes(doc.path, confined.SESSION_DEPTH))
+            except OSError:
+                lines.append("Review incomplete: could not verify a candidate.")
+                continue
+            candidates.append(f"- {doc.id}@{version}")
+        return lines + (candidates + [_INSTRUCTIONS] if candidates else []), bool(lines)
     if target is not None and target not in docs:
         return [*lines, "No unique active document with that ID in scope."], True
     matches = {}

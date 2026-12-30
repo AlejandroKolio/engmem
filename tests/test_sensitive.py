@@ -104,7 +104,7 @@ def test_nested_delimiters_are_not_a_template(opening):
 
 
 def test_engine_exception_returns_one_generic_finding(monkeypatch):
-    def fail(line):
+    def fail(line, following):
         raise RuntimeError(line)
 
     monkeypatch.setattr(sensitive, "_detect", fail)

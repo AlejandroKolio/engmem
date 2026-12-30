@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import os
 import posixpath
 import re
@@ -117,6 +118,7 @@ class BackfillProposal:
     # — not as of `propose_backfill`, which runs later. `apply_backfill` refuses to write
     # these values into anything else
     source_identity: tuple[int, int] | None = None
+    adr_number: str | None = None
 
 
 def _split_terms(text: str) -> list[str]:
@@ -242,6 +244,8 @@ def _import_status(body: str, doc_id: str) -> tuple[str, str | None]:
     value = values[0]
     if re.fullmatch(r"accepted(?: \(\d{4}-\d{2}-\d{2}\))?\.?", value, re.I):
         return "active", value
+    if re.fullmatch(r"superseded by (?:ADR[- ]?|#)?(\d{4})\.?", value, re.I):
+        return "redirect", value
     if not (headers or rows or _ADR_ID.match(doc_id)):
         legacy = re.fullmatch(
             r"(?:active|delivered|in progress)(?: (?:\(PR #?\d+\)|\d{4}-\d{2}-\d{2}))?"
@@ -404,7 +408,73 @@ def _entities_empty_note(locator: str) -> str:
     )
 
 
-def propose_backfill(doc: Doc) -> BackfillProposal:
+def _source_date(doc: Doc, raw: dict) -> tuple[datetime.date, str]:
+    if stated(raw, "date"):
+        return doc.date, "front matter date"
+    label = re.search(
+        r"^(?:[-*][ \t]*)?\**(Date|Updated)\**[ \t]*:\**[ \t]*(\d{4}-\d{2}-\d{2})\b",
+        preamble(doc.body), re.I | re.M,
+    )
+    if label:
+        try:
+            return datetime.date.fromisoformat(label[2]), f"{label[1]}: {label[2]}"
+        except ValueError:
+            pass
+    return doc.date, "file mtime fallback, historical date unverified"
+
+
+def resolve_adr_pairs(
+    pairs: list[tuple[Doc, BackfillProposal]], docs: list[Doc], blocked: set[str]
+) -> list[tuple[Doc, BackfillProposal]]:
+    publishing = {
+        doc.id for doc, proposal in pairs
+        if any(f.name == "status" and f.value == "active" for f in proposal.fields)
+    }
+    resolved = [(doc, proposal) for doc, proposal in pairs if not proposal.adr_number]
+    pending = {}
+    for doc, proposal in pairs:
+        number = proposal.adr_number
+        if not number:
+            continue
+        pattern = re.compile(rf"^(?:adr-?)?{number}(?:-|$)", re.I)
+        matches = [d for d in docs if pattern.match(d.id)]
+        if len(matches) != 1 or any(pattern.match(key) for key in blocked):
+            proposal.notes = [f"skipped: ambiguous or missing successor status for ADR {number}"]
+            resolved.append((doc, proposal))
+            continue
+        target = matches[0]
+        if (
+            target.path.stem != target.id or not target.body.strip()
+            or validate_doc_id(target.id) or validate_doc_id(doc.id)
+            or doc.path.stem != doc.id or doc.id in blocked
+        ):
+            resolved.append((doc, proposal))
+            continue
+        pending[doc.id] = (doc, proposal, target.id)
+
+    while pending:
+        ready = [key for key, (_, _, target) in pending.items() if target not in pending]
+        if not ready:
+            for doc, proposal, _ in pending.values():
+                proposal.notes = ["skipped: cycle in ADR status chain"]
+                resolved.append((doc, proposal))
+            break
+        for key in ready:
+            doc, proposal, target = pending.pop(key)
+            if target not in publishing:
+                try:
+                    links.published_successor(doc.path, target, replay=True)
+                except ValueError:
+                    resolved.append((doc, proposal))
+                    continue
+            proposal = propose_backfill(doc, adr_target=target)
+            if any(f.name == "superseded_by" for f in proposal.fields):
+                publishing.add(doc.id)
+            resolved.append((doc, proposal))
+    return resolved
+
+
+def propose_backfill(doc: Doc, *, adr_target: str | None = None) -> BackfillProposal:
     """What `engmem backfill` would write for `doc`, without writing it."""
     if doc.spine_complete:
         return BackfillProposal(doc.id, doc.path, True, [], [])
@@ -415,22 +485,28 @@ def propose_backfill(doc: Doc) -> BackfillProposal:
 
     body = doc.body
 
+    date, source = _source_date(doc, raw)
     candidates: list[FieldProposal] = [
         FieldProposal("id", doc.id, "filename stem"),
         FieldProposal(
             "title", doc.title,
             "first '# H1' heading ('Knowledge Base — ' prefix stripped), else filename stem",
         ),
-        FieldProposal(
-            # a real datetime.date, not its isoformat() string, so PyYAML
-            # renders it unquoted like every hand-written document's own `date:`
-            "date", doc.date,
-            "stated '- Date:'/'- Updated:' preamble line, else file mtime",
-        ),
-        FieldProposal("task_date", doc.date, "= date"),
+        FieldProposal("date", date, source),
+        FieldProposal("task_date", date, f"= date ({source})"),
     ]
 
     status, status_source = _import_status(body, doc.id)
+    number = None
+    if status == "redirect":
+        number = re.search(r"\d{4}", status_source)[0]
+        if not adr_target or stated(raw, "status") or stated(raw, "superseded_by"):
+            return BackfillProposal(
+                doc.id, doc.path, False, [], ["skipped: verify successor status before import"],
+                adr_number=number if not stated(raw, "status") else None,
+            )
+        status = "superseded"
+        candidates.append(FieldProposal("superseded_by", adr_target, f"ADR {number}"))
     if status == "skip":
         return BackfillProposal(doc.id, doc.path, False, [], [f"skipped: {status_source}"])
     candidates.append(FieldProposal(
@@ -521,7 +597,7 @@ def propose_backfill(doc: Doc) -> BackfillProposal:
     if not stated(raw, "status") and status == "active" and stated(raw, "superseded_by"):
         fields = [f for f in fields if f.name != "status"]
         notes.append("Existing superseded_by without a status: review the link before setting status.")
-    return BackfillProposal(doc.id, doc.path, False, fields, notes, doc.source_identity)
+    return BackfillProposal(doc.id, doc.path, False, fields, notes, doc.source_identity, number)
 
 
 _YAML_NULL_TAG = "tag:yaml.org,2002:null"
@@ -658,7 +734,9 @@ def _apply_backfill_locked(doc: Doc, proposal: BackfillProposal, successor: str 
         )
 
     try:
-        published = links.published_successor(doc.path, successor) if successor else None
+        published = links.published_successor(
+            doc.path, successor, replay=bool(proposal.adr_number)
+        ) if successor else None
     except ValueError as exc:
         raise BackfillWriteError(f"{doc.path.name}: {exc}") from exc
 
@@ -677,7 +755,7 @@ def _apply_backfill_locked(doc: Doc, proposal: BackfillProposal, successor: str 
             parse_document(tmp_path)
             if published:
                 edge = links.parse_links(staged_text, doc.id)
-                if edge.status != "superseded" or edge.successor != published.id:
+                if edge.status != "superseded" or edge.successor != successor:
                     raise BackfillWriteError(
                         f"{doc.path.name}: staged supersession differs from the proposal"
                     )

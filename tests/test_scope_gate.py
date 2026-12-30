@@ -18,8 +18,8 @@ SKIP_LINE = "`engmem: skipped — not an engineering task`"
 GATE_HEADING = "## Scope\n"
 GATE_MAX_BYTES = 450
 RESEARCH_WITHOUT_GATE = {
-    "files-research": ({"mcp": False, "mode": Mode.RESEARCH}, 13009, "c70834561ca567ca"),
-    "mcp-research": ({"mcp": True, "mode": Mode.RESEARCH}, 12803, "b57b5138576b3607"),
+    "files-research": ({"mcp": False, "mode": Mode.RESEARCH}, 13050, "f6ed3e16e5979983"),
+    "mcp-research": ({"mcp": True, "mode": Mode.RESEARCH}, 12844, "b63bc5648b23fc9b"),
 }
 
 

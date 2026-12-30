@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +15,7 @@ import yaml
 
 from engmem import confined, conflicts, cost, feedback, gate1, links, sensitive
 from engmem.cache import identity_for
-from engmem.decisions import parse_decisions
+from engmem.decisions import Decision, parse_decisions
 from engmem.publication_graph import check_proposed_decisions
 from engmem.output import _escape_controls
 from engmem.settings import Mode, ModeSettingError, effective_mode, mode_setting_file
@@ -214,7 +214,7 @@ def _mode_note(doc: Doc) -> str:
     return "Recorded mode: research — the baseline is on disk before the first search."
 
 
-def _check_publication(content: str, doc: Doc) -> None:
+def _check_publication(content: str, doc: Doc) -> tuple[Decision, ...]:
     try:
         fields, raw, node, body = links.parse_metadata(content, doc.id)
     except (ValueError, yaml.YAMLError) as exc:
@@ -224,16 +224,13 @@ def _check_publication(content: str, doc: Doc) -> None:
     if fields.status != doc.status:
         raise WriteRefused(f"expected explicit status: {doc.status}")
     if fields.status != "active":
-        return
+        return ()
     if not body.strip():
         raise WriteRefused("a published document needs a non-empty body")
-    if "decisions" in raw:
-        try:
-            proposed = tuple(parse_decisions(raw, node, f"{doc.id}.md", fields.status, body))
-            if proposed:
-                check_proposed_decisions(doc.path.parent.parent, proposed)
-        except ValueError as exc:
-            raise WriteRefused(f"cannot validate decisions: {exc}") from exc
+    try:
+        return tuple(parse_decisions(raw, node, f"{doc.id}.md", fields.status, body))
+    except ValueError as exc:
+        raise WriteRefused(f"cannot validate decisions: {exc}") from exc
 
 
 def create_draft(store: Path, doc_id: object, content: str, surface: Surface) -> str:
@@ -365,9 +362,16 @@ def complete_draft(
     `WriteRefused`."""
     check_write_input(doc_id, content=content, expected_version=expected_version)
     target = resolve_write_target(store, doc_id)
-    # held from the first look at the document to the replace: two completions of one
-    # draft can no longer both see `status: draft` and both commit
-    with locked(target, doc_id, surface):
+    targets = [target]
+    try:
+        fields = links.parse_links(content, doc_id)
+    except (ValueError, yaml.YAMLError):
+        fields = None
+    if fields and fields.predecessor:
+        targets.append(resolve_write_target(store, fields.predecessor))
+    with ExitStack() as locks:
+        for path in sorted(targets, key=lambda p: p.name):
+            locks.enter_context(locked(path, path.stem, surface))
         doc, daily = _complete_draft_locked(target, doc_id, content, expected_version, surface)
 
     message = f"completed sessions/{doc_id}.md (status: draft -> active)"
@@ -375,6 +379,26 @@ def complete_draft(
     for note in [*_snapshot_notes(doc), *citation_notes, *conflicts.publication_notes(store, doc.id)]:
         message += f"\n{note}"
     return message
+
+
+def _check_predecessor(target: Path, reference: str) -> None:
+    name, version = split_reference(reference)
+    loaded = load_store(target.parent)
+    prior = next((doc for doc in loaded.docs if doc.id == name), None)
+    if (
+        not prior or prior.status != "active" or prior.path.stem != name
+        or name in loaded.duplicate_ids or prior.superseded_by or not prior.body.strip()
+        or any(d.id != target.stem and d.status == "active" and d.supersedes
+               and split_reference(d.supersedes)[0] == name for d in loaded.docs)
+    ):
+        raise WriteRefused("cannot confirm a unique active predecessor, check doctor --integrity")
+    try:
+        data = confined.read_bytes(prior.path, confined.SESSION_DEPTH)
+        fields = links.parse_links(data.decode("utf-8-sig"), name)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise WriteRefused("cannot verify predecessor") from exc
+    if not fields.explicit_id or fields.status != "active" or version_of(data) != version:
+        raise WriteRefused("predecessor changed or unverified, review and confirm the exact version")
 
 
 def _complete_draft_locked(
@@ -428,7 +452,7 @@ def _complete_draft_locked(
                 f"'draft' and simply {surface.again} later if the "
                 "document is not actually ready to finish yet."
             )
-        _check_publication(content, doc)
+        proposed = _check_publication(content, doc)
         _refuse_a_changed_observation(existing, doc, doc_id)
         daily = existing.mode == Mode.DAILY
         rejections = [] if daily else _reuse_log_rejections(doc, target.parent)
@@ -443,10 +467,17 @@ def _complete_draft_locked(
                     ]
                 )
             )
-        # the lock excludes engmem writers only; a hand edit or another tool landing since the
-        # read above is caught here, in a window the lock cannot close
-        refuse_if_changed_since_read(target, existing, doc_id, surface.again.capitalize())
-        commit(tmp_path, target)
+        graph = target.with_name("publication-graph")
+        with document_lock(graph) if proposed else nullcontext():
+            if proposed:
+                try:
+                    check_proposed_decisions(target.parent.parent, proposed)
+                except ValueError as exc:
+                    raise WriteRefused(f"cannot validate decisions: {exc}") from exc
+            if doc.supersedes:
+                _check_predecessor(target, doc.supersedes)
+            refuse_if_changed_since_read(target, existing, doc_id, surface.again.capitalize())
+            commit(tmp_path, target)
     # BaseException, not WriteRefused: `commit` chmods and replaces, so it can raise
     # OSError of its own, and the staged file must go either way
     except BaseException:

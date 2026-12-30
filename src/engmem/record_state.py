@@ -123,6 +123,8 @@ def current_record_note(doc: Doc, docs: list[Doc], errors: list[Problem]) -> lis
             return [f"no current record: successor {safe} names a different predecessor"]
         seen.add(name)
         doc = successor
+    if doc.status == "active" and not doc.body.strip():
+        return [f"no current record: successor {_escape_controls(doc.id)} has no body"]
     label = successor_label(doc)
     if label:
         return [f"no current record: successor {_escape_controls(doc.id)} {label[1]}"]

@@ -571,7 +571,7 @@ def installed_mcp_wirings() -> tuple[list[McpWiring], list[str]]:
 
 def shell_quoted_mcp_command(store: Path) -> str:
     """The launch line as one shell argument, quoted for the shell the user will paste it into."""
-    entry = stdio_mcp_entry(store)
+    entry = stdio_mcp_entry(store, read_only=True)
     argv = [entry["command"], *entry["args"]]
     if sys.platform == "win32":
         return subprocess.list2cmdline([subprocess.list2cmdline(argv)])
@@ -604,5 +604,6 @@ def print_chatgpt_steps(store: Path) -> None:
         "  3. in ChatGPT: Settings -> Apps & Connectors -> Advanced -> Developer mode, then "
         "Create app, Connection: Tunnel"
     )
+    print("Search only. To enable writes, explicitly remove --read-only from the tunnel command.")
     print(f"bridge: {TUNNEL_BRIDGE_STATUS}")
     print(f"public bridge: {PUBLIC_BRIDGE_STATUS}")

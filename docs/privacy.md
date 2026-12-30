@@ -21,11 +21,21 @@ the source it describes.
 ## Sensitive input
 
 Keep credentials out of notes and commands. Before a managed write, engmem
-checks new text locally for common PEM private key headers, GitHub and Slack
-tokens, AWS access key IDs, Bearer credentials, passwords in URLs and literal
-password, secret, token or API key assignments. This includes examples in code
-blocks. The check can reject a realistic fake and miss unfamiliar formats,
-encoded or split values. It does not classify personal data.
+checks new text locally for common PEM private key headers, GitHub, GitLab, npm and
+Slack tokens, AWS access key IDs, OpenAI, Anthropic, Stripe and Google API keys,
+JSON Web Tokens, Bearer credentials, passwords in URLs and literal password,
+secret, token or API key assignments. Compound names such as `jwtSecret` and `DB_PASS` count,
+and so does a value in a YAML block or on the next line. This includes examples
+in code blocks.
+
+A data type (`password: str`), a reference (`$TOKEN`, `os.environ["TOKEN"]`,
+`settings.api_token`, `get_token()`) and a placeholder pass. The refusal names the
+field, line and kind, never the value.
+
+This is a check for common mistakes, not a guarantee. It can reject a realistic fake
+and miss unfamiliar formats, encoded or split values, a password that looks like a
+type or reference, or a default inside `${NAME:-default}`. It does not classify
+personal data.
 
 | Operation | New input checked |
 | --- | --- |
@@ -99,7 +109,7 @@ written only by `engmem store set` and `engmem mode set`, each holding one line.
 default.
 
 **`engmem search` runs read-only git commands.** When a hit has an anchor to compare, the
-search runs `git rev-parse --show-toplevel HEAD` once in its working directory. When `HEAD` has
+search runs `git rev-parse --show-toplevel --git-dir HEAD` once in its working directory. When `HEAD` has
 moved and the record lists `covers_files`, it runs one `git cat-file --batch` per such result,
 which reads commits and trees only and never fetches. Each is bounded to 5 seconds, with git
 taken from an absolute `PATH` entry, never from the project directory. It runs neither

@@ -205,7 +205,13 @@ def _commit_new_under_lock(tmp_path: Path, target: Path) -> None:
     """For a filesystem without hard links (FAT, exFAT): `mkdir` is exclusive everywhere, so it
     serialises the check and the rename between engmem creators."""
     lock = create_lock_path(target)
-    if not _take_lock(lock):
+    try:
+        acquired = _take_lock(lock)
+    except PermissionError as exc:
+        if not _WINDOWS or not os.path.lexists(target):
+            raise
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(target)) from exc
+    if not acquired:
         raise FileExistsError(
             errno.EEXIST,
             f"another create of {target.name} is in progress, or one was interrupted "

@@ -14,7 +14,10 @@ does not measure how long that takes.
   `~/.agents/skills` (`$engmem`, `$engmem-save-quick`). It does not install them.
 - `git` is on `PATH`. The demo store and the demo workspace are both git repositories.
 - The demo sessions record your saved mode (`engmem mode show`). In research mode `$engmem`
-  also runs the Gate 1 baseline step. Daily mode is enough for the walkthrough.
+  also runs the Gate 1 baseline step. In daily mode check the ID and Source in the
+  second chat yourself. The manual search in step 3 and ordinary daily searches lack
+  attribution, so automatic recall remains incomplete even if the order test passes.
+  For an automated recall check use an isolated research profile with matching skills.
 
 ## Build the demo
 
@@ -83,8 +86,10 @@ The command prints each step with the exact text to type. In short:
   saves a `request_id` record too, each one is a candidate.
 - **recall**: a search attributed to another session showed one of those records as a find. A
   search without `--session`, the record's own session, or a search that showed it only as a
-  weak candidate does not count. It does not check that the session came later, or that its id
-  names a demo document.
+  weak candidate does not count. The ID must name a unique active record or draft linked to the demo
+  repository `workspace`. This checks attribution, not the chronological order.
+  Without a session ID, inspect the transcript for the record ID and Source.
+  Code correctness and the saved record have separate results.
 - **acceptance check**: the check engmem ships exits 0. `--verify` never runs the workspace's
   `demo_orders/check.py`, because the agent can edit it, and says so in a `note:` line when that
   copy was changed. The check imports the workspace's `demo_orders`, which is code the agent

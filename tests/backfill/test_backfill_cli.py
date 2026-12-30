@@ -565,3 +565,59 @@ def test_distinguish_adr_from_legacy_product_note(store, capsys, name, status, a
     assert code == 0
     assert ("status: active" in path.read_text(encoding="utf-8")) is accepted
     assert ("skipped" in out) is not accepted
+
+
+@pytest.mark.parametrize("date_line", ["Date: 2020-05-04", "- Date: 2020-05-04"])
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_adr_pair_uses_source_date_and_only_a_unique_successor(tmp_path, capsys, date_line, ambiguous):
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    old = sessions / "0001-old.md"
+    original = f"# Old\n\n{date_line}\n\n## Status\nSuperseded by ADR 0002\n\n## Context\nOrders\n"
+    old.write_text(original, encoding="utf-8")
+    new = sessions / "0002-new.md"
+    new.write_text("# New\n\nDate: 2021-06-05\n\n## Status\nAccepted\n\n## Context\nRetry\n",
+                   encoding="utf-8")
+    if ambiguous:
+        (sessions / "0002-other.md").write_bytes(new.read_bytes())
+    args = ["--all", "--store", str(tmp_path)]
+    code, preview, _ = _run([*args, "--dry-run"], capsys)
+    assert code == 0 and old.read_text(encoding="utf-8") == original
+    assert ("superseded_by: 0002-new" in preview) is not ambiguous
+    code, out, err = _run([*args, "--yes"], capsys)
+    assert code == 0, (out, err)
+    if ambiguous:
+        assert "ambiguous" in preview and old.read_text(encoding="utf-8") == original
+    else:
+        text = old.read_text(encoding="utf-8")
+        assert "status: superseded" in text and "superseded_by: 0002-new" in text
+        assert "date: 2020-05-04" in text and "Date: 2020-05-04" in preview
+    assert "date: 2021-06-05" in new.read_text(encoding="utf-8")
+    before = {p: p.read_bytes() for p in sessions.iterdir()}
+    assert _run([*args, "--yes"], capsys)[0] == 0
+    assert before == {p: p.read_bytes() for p in sessions.iterdir()}
+
+
+@pytest.mark.parametrize("cycle", [False, True])
+def test_adr_chain_previews_and_publishes_tail_first(tmp_path, capsys, cycle):
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    for i, status in enumerate(["Superseded by ADR 0002", "Superseded by ADR 0003",
+                                "Superseded by ADR 0001" if cycle else "Accepted"], 1):
+        (sessions / f"{i:04d}-rule.md").write_text(
+            f"# Rule\n\n## Status\n{status}\n\n## Context\nOrders\n", encoding="utf-8"
+        )
+    for flag in ("--dry-run", "--yes"):
+        code, result, err = _run(["--all", "--store", str(tmp_path), flag], capsys)
+        assert code == 0, (result, err)
+        if cycle:
+            assert "cycle" in result and "nothing to write" in result
+        else:
+            assert result.index("0003-rule (") < result.index("0002-rule (") < result.index("0001-rule (")
+    if cycle:
+        assert all(p.read_bytes().startswith(b"# Rule") for p in sessions.iterdir())
+    else:
+        docs = {d.id: d for d in load_store(sessions).docs}
+        assert docs["0001-rule"].superseded_by == "0002-rule"
+        assert docs["0002-rule"].superseded_by == "0003-rule"
+        assert docs["0003-rule"].status == "active"

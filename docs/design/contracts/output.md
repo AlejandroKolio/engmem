@@ -389,6 +389,9 @@ and ranks them after every reliable find; the renderer only says so, in the same
   before relying on it`. When a matched word did not count for being short, the parenthesis
   says so: `(policy, for; words of 3 characters or fewer count only as identifiers)`. It
   names a count, never a score or a likelihood.
+- For a partial compound name the line lists only the words that counted toward a reliable
+  match. It must not repeat a missing identifier. Otherwise a reader checking the visible
+  result for query terms can mistake the warning itself for evidence from the document.
 - When every hit and every redirect shown is a weak candidate (`only_weak_shown`), the result
   opens with `prior context: no reliable match — only weak candidates below`
   (`NO_RELIABLE_MATCH`), directly under the `scope:` line of a scoped search and the `role:`
@@ -796,3 +799,8 @@ kind the higher score wins. A superseded document tied with the third hit would 
 place on the `(weak, -score, -date, id)` order `scoring` actually sorts by, and its redirect is
 dropped. The failure is silence about a stale document, never handing one over, and closing it
 would mean restating `scoring`'s sort key in the renderer.
+
+Search reports incomplete loads directly after the results. It lists up to three
+failed file names on ordinary local searches. Strict repository filters and
+read-only MCP return the count alone because an unreadable file might be
+outside the requested scope or contain a draft.
