@@ -129,6 +129,7 @@ def test_cycles_are_reported_once_each_and_not_for_feeding_chains(store, capsys)
 
 def test_locks_are_named_and_never_stolen(store, capsys):
     names = [".plan-a.md.create-lock", ".plan-b.md.write-lock", ".plan-c.md.write-lock"]
+    names.append(".publication-graph.write-lock")
     for name in names:
         (store / "sessions" / name).mkdir()
     out = _check(store, capsys)
