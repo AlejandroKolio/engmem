@@ -5,6 +5,57 @@ No pilot or model call is made by these commands. The product under test is the
 P0 checkout at `611b94195582b60ed2f105bdc083dd2adab6c601`. The harness lives
 in a separate worktree. Never mount it, the answer key or the logs in a participant's sandbox.
 
+## Machine check and registration
+
+Two further commands run offline. The first requires macOS and permission to
+use the host's sandbox-exec. It fails if the sandbox cannot be applied.
+
+```sh
+PYTHONPATH=tools .venv/bin/python -m agentsim.t1_macos
+PYTHONPATH=tools .venv/bin/python -m agentsim.t1_launch check
+```
+
+The macOS check runs a local replacement via Python and checks a loopback
+bind, reads of synthetic home, store, answer key and external files, a read
+through a symlink and a write outside the chain. It reports the OS version.
+Repeat on the intended machine. The system dyld profile can change. This
+policy only executes Python and cannot run a live client. Before a live run
+repeat these file checks under the actual isolator and test that outbound
+access to the provider works while unrelated destinations are denied.
+The bind check alone cannot establish this.
+
+The check command prints a registration template. With
+`--isolator /absolute/path` it resolves and hashes that executable without
+starting it. Keep the executable, its dependencies and configuration immutable.
+The check covers the local Git revision, tracked product inputs, changes in the
+harness and the editable import location. It cannot certify the external
+service, authentication, installed launcher contents or model availability.
+A template with empty fields cannot run. Record the approved cutoff, budget,
+judging reserve and per-call cap in the private registration. The cutoff
+identifies the build decision date. It does not schedule a run.
+
+## Authorized stages only
+
+Each stage of `agentsim.t1_launch` requires `--registration` pointing to the
+completed JSON, `--out` naming a new private directory under the system temp
+directory or the checkout's `.tmp/`, and the full `--execute` flag. These
+operations can incur charges. Obtain authorization before invoking either.
+The pilot never starts the confirmatory stage. Inspect the pilot and verify
+billing, the E lookups, labels and client behavior before continuing.
+Confirmatory also takes `--pilot` pointing to the complete pilot directory.
+It checks matching registration, accounting, receipts, decoded observations
+and projected cost. Keep one private archive per stage. Receipts detect
+accidental changes and cannot authenticate a rewritten archive.
+
+The terminal operator reads the last save message on stderr and enters a
+kind by name or number on stdin. The interface withholds experiment metadata.
+The agent's own text can still reveal its tools. For `final`, enter the exact
+first and last document line, then `y` to confirm the selection. This selects
+text for the scripted reply. Use `other` if an exact line range cannot show
+the document. Use `b` to go back at line selection. Input ending early or
+`q` stops collection. Only malformed labels allow one correction before a
+reply. Review the annotation procedure on synthetic cases first.
+
 ## Plan
 
 Run from the harness checkout with the locked development dependencies.

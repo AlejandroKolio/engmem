@@ -3,6 +3,7 @@
 import importlib.metadata
 import importlib.util
 import json
+import platform
 import shutil
 import sys
 import tempfile
@@ -84,7 +85,7 @@ else:
     return probe
 
 
-def _check(base):
+def _check(base, external):
     box = Sandbox.create(base / "chain", inherit_env=False)
     checkout = box.ensure_checkout("intake-gateway")
     scratch = box.root / "tmp"
@@ -100,8 +101,12 @@ def _check(base):
         return done.stdout
 
     sentinels = {k: str(base / k) for k in ("other_home", "other_store", "answer_key", "cross_write")}
+    sentinels["outside_base"] = str(external / "marker")
     for path in sentinels.values():
         Path(path).write_text("private", encoding="utf-8")
+    link = checkout / "outside"
+    link.symlink_to(sentinels["outside_base"])
+    sentinels["symlink"] = str(link)
     blocked = json.loads(invoke("probe", text=json.dumps(dict(sentinels, network=None))))
     if blocked != [*sentinels, "network"] or Path(sentinels["cross_write"]).read_text() != "private":
         raise RuntimeError(f"incomplete isolation: denied {blocked}")
@@ -132,7 +137,7 @@ def _check(base):
     superseded = SECOND in engmem("read", FIRST)
     if list(counts.values()) != [1, 2, 1] or not (current and superseded):
         raise RuntimeError("replacement did not survive process boundaries")
-    return dict(mode="synthetic", provider_calls=0, records=counts, blocked=blocked,
+    return dict(mode="synthetic", macos=platform.mac_ver()[0], provider_calls=0, records=counts, blocked=blocked,
                 read_current=current, old_superseded=superseded)
 
 
@@ -140,7 +145,8 @@ def run():
     if sys.platform != "darwin":
         raise NotImplementedError("requires macOS sandbox-exec")
     with tempfile.TemporaryDirectory(prefix="engmem-isolation-") as directory:
-        return _check(Path(directory).resolve())
+        with tempfile.TemporaryDirectory(prefix="engmem-external-") as external:
+            return _check(Path(directory).resolve(), Path(external).resolve())
 
 
 if __name__ == "__main__":
