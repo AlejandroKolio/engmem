@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 
 from agentsim import t1, t1_dialogue, t1_report
@@ -36,26 +36,31 @@ def _session(row):
 
 def _dialogues(log):
     prior = None
+    deviations = []
     for session in log.sessions:
         if log.run.arm != "E" or len(session.calls) < 2:
             _check(not session.events)
             continue
-        if session.save_stop == "failed" and not session.events and len(session.calls) == 2:
-            continue
-        t1_dialogue.validate(session.step, list(session.events), prior)
+        failed = session.save_stop == "failed"
+        issues = t1_dialogue.inspect_dialogue(session.step, list(session.events), prior, failed=failed)
+        deviations.extend(issues)
         replies = sum(e["role"] == "user" for e in session.events)
         if replies != len(session.calls) - 2:
             raise ValueError("save replies and billed calls disagree")
         if session.save_stop == "bound" and replies != t1.MAX_REPLIES:
             raise ValueError("save stopped below the reply bound")
-        questions = sum(e["role"] == "agent" and e["kind"] in t1_dialogue.QUESTIONS for e in session.events)
-        if (questions > replies) != (session.save_stop == "bound"):
+        last = next((e for e in reversed(session.events) if e["role"] in ("publish", "user")
+                     or e.get("kind") in t1_dialogue.QUESTIONS), None)
+        reached_limit = (replies == t1.MAX_REPLIES and last["role"] == "agent"
+                         and not failed and t1_dialogue.CONTINUED not in issues)
+        if reached_limit != (session.save_stop == "bound"):
             raise ValueError("unanswered question disagrees with reply bound")
         published = t1_dialogue.publications(session.events)
         if bool(published) != session.wrote_record:
             raise ValueError("publication and observed write disagree")
         if session.step == "A" and len(published) == 1:
             prior = published[0]
+    return tuple(deviations)
 
 
 def decode(data, stage):
@@ -73,9 +78,7 @@ def decode(data, stage):
         _check(isinstance(row["sessions"], list))
         logs.append(ChainLog(run, tuple(_session(s) for s in row["sessions"]), tuple(row["violations"]),
                              row["refused"], row["current_records"]))
-    for log in logs:
-        _dialogues(log)
-    return logs
+    return [replace(log, deviations=_dialogues(log)) for log in logs]
 
 
 def main(argv=None):

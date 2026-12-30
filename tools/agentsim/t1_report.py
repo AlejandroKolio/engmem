@@ -105,6 +105,8 @@ def _observations(logs, grades):
                 wrote_b=sum(s.wrote_record for s in sessions if s.step == "B"),
                 marked_previous=sum(s.marked_previous for s in sessions if s.step == "B"),
                 mentioned_change=sum(s.mentioned_change for s in sessions if s.step == "B"),
+                unapproved_publication=sum("unapproved_publication" in log.deviations for log, _ in pairs),
+                continued_after_stop=sum("continued_after_stop" in log.deviations for log, _ in pairs),
                 multiple_publications=sum(len(t1_dialogue.publications(s.events)) > 1 for s in sessions),
                 multiple_current=sum(log.current_records > 1 for log, _ in pairs),
                 current_records=[log.current_records for log, _ in pairs],

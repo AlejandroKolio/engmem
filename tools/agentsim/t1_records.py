@@ -48,6 +48,7 @@ class ChainLog:
     violations: tuple[str, ...]
     refused: bool
     current_records: int
+    deviations: tuple[str, ...] = ()
 
 
 def check_order(logs, stage):
