@@ -45,7 +45,6 @@ class SectionEntry:
 _PAYLOAD_FIELD_TYPES = {
     "anchor": (str,),
     "heading": (str,),
-    "body": (str,),
     "size_bytes": (int,),
     "level": (int,),
     "index": (int,),
@@ -58,7 +57,6 @@ def _section_to_payload(section: Section, literal: Counter[str], derived: Counte
     return {
         "anchor": section.anchor,
         "heading": section.heading,
-        "body": section.body,
         "size_bytes": section.size_bytes,
         "level": section.level,
         "canonical": section.canonical,
@@ -79,7 +77,7 @@ def _token_counts(table: dict, name: str) -> Counter[str]:
     return Counter(table)
 
 
-def _section_entry_from_payload(doc_id: str, data: dict) -> SectionEntry:
+def _section_entry_from_payload(doc_id: str, data: dict, section: Section) -> SectionEntry:
     canonical = data["canonical"]
     if canonical is not None and not isinstance(canonical, str):
         raise TypeError("canonical is neither a string nor null")
@@ -88,23 +86,14 @@ def _section_entry_from_payload(doc_id: str, data: dict) -> SectionEntry:
     # for it, so believing it here is the KeyError this whole block exists to prevent
     if canonical is not None and canonical not in CANONICAL_ROLES:
         raise TypeError(f"canonical is {canonical!r}, not a recognised role")
-    section = Section(
-        anchor=data["anchor"],
-        heading=data["heading"],
-        body=data["body"],
-        size_bytes=data["size_bytes"],
-        level=data["level"],
-        canonical=data["canonical"],
-        index=data["index"],
-    )
-    # every field, by type. `Counter` accepts any iterable, so a `literal_tf` that arrived as
-    # a list would count its elements and rank on a plausible index of all-ones; a non-string
-    # `body` reaches `output._section_snippet` and crashes the search there. Both are shapes
-    # that would otherwise pass, which is what "a mismatch is a miss, never a crash" claims
+    if "body" in data or canonical != section.canonical:
+        raise TypeError("section does not match the document")
     for name, expected in _PAYLOAD_FIELD_TYPES.items():
         value = data[name]
         if isinstance(value, bool) or not isinstance(value, expected):
             raise TypeError(f"{name} is {type(value).__name__}, not {expected[0].__name__}")
+        if expected != (dict,) and value != getattr(section, name):
+            raise TypeError(f"{name} does not match the document")
     literal_tf = _token_counts(data["literal_tf"], "literal_tf")
     derived_tf = _token_counts(data["derived_tf"], "derived_tf")
     return SectionEntry(
@@ -119,8 +108,13 @@ def _section_entry_from_payload(doc_id: str, data: dict) -> SectionEntry:
 def _entries_from_cache(doc: Doc, cached_payload: object) -> list[SectionEntry] | None:
     # a shape mismatch (payload predates a format bump) is a miss, not a crash
     try:
+        rows = cached_payload["sections"]
+        sections = split_sections(doc.body)
+        if not isinstance(rows, list) or len(rows) != len(sections):
+            raise TypeError("section count does not match the document")
         return [
-            _section_entry_from_payload(doc.id, s) for s in cached_payload["sections"]
+            _section_entry_from_payload(doc.id, row, section)
+            for row, section in zip(rows, sections, strict=True)
         ]
     except (KeyError, TypeError) as exc:
         cache._warn(

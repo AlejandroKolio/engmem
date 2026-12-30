@@ -129,12 +129,12 @@ Skills are the exception: Codex reads them from `~/.agents/skills` whatever `COD
 They name no store. The `$engmem` skill runs `engmem` commands, which take the demo store from
 `ENGMEM_HOME`.
 
-The search cache is not separated. Shell `engmem` commands under the sandbox cannot write
-`~/.cache/engmem` and continue without it, with a warning on stderr. The demo's MCP server
-shares the cache with your store, which can drop cached entries for your documents. They are
-rebuilt on your next search (contracts/cache.md). No document is touched.
+Shell `engmem` commands under the sandbox cannot write `~/.cache/engmem` and continue
+without it, with a warning on stderr. The demo MCP server can write to that directory.
+It uses a separate filename prefix, so its lexical searches keep your store's cache intact.
 
 ## Cleaning up
 
-Delete the demo directory. The walkthrough command writes nothing outside it. The search
-cache above is the one piece the demo sessions share with your store.
+Delete the demo directory. The walkthrough command writes nothing outside it.
+Derived cache entries from subsequent demo searches can remain in `~/.cache/engmem`.
+See [privacy](privacy.md) for what they contain.

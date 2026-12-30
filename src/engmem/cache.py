@@ -22,7 +22,7 @@ from typing import Generic, TypeVar
 # changing section boundaries. 4: Unicode tokenization. 5: keyed by the body's sha256, not the
 # file's `(mtime_ns, size)`. The Unicode database version rides along because NFKC, casefold and
 # the token character classes all come from it (contracts/cache.md).
-CACHE_FORMAT_VERSION = f"5/unicode-{unicodedata.unidata_version}"
+CACHE_FORMAT_VERSION = f"6/unicode-{unicodedata.unidata_version}"
 
 
 _override: ContextVar[Path | None] = ContextVar("cache_root", default=None)
@@ -87,6 +87,10 @@ class KeptByPath(Generic[V]):
         self._kept = {path: kept for path, kept in self._kept.items() if path in wanted}
 
 
+def _path_key(resolved: Path) -> str:
+    return hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:32]
+
+
 def _entry_path(path: Path) -> tuple[Path, Path]:
     """`(entry_path, resolved_document_path)` — resolved once, so a caller recording the path
     cannot name a different document than the filename addresses."""
@@ -94,8 +98,8 @@ def _entry_path(path: Path) -> tuple[Path, Path]:
     # and its target. A hard link or a case-variant name still gets its own — see
     # contracts/cache.md. Where an entry lives decides nothing about whether it is served.
     resolved = path.resolve()
-    digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()
-    return cache_root() / f"{digest}.json", resolved
+    name = f"{_path_key(resolved.parent)}-{_path_key(resolved)}.json"
+    return cache_root() / name, resolved
 
 
 def _warn(message: str) -> None:
@@ -194,55 +198,35 @@ def _discard(tmp_path: Path) -> None:
 
 
 # the cache root and store paths of this process's last completed prune
-_last_pruned: tuple[str, frozenset[str]] | None = None
+_last_pruned: tuple[str, str, frozenset[str]] | None = None
 
 
-def prune_orphans(current_paths: Iterable[Path]) -> None:
-    """Drops entries for documents no longer in the store, and any leaked write-temp files;
-    once per set of paths in a process — contracts/cache.md, "Kept between searches"."""
+def prune_orphans(current_paths: Iterable[Path], *, directory: Path | None = None) -> None:
+    """Prune only a known sessions directory, once per set of paths in a process."""
     global _last_pruned
-    root = cache_root()
     paths = list(current_paths)
-    current = (str(root), frozenset(str(path) for path in paths))
+    if directory is None:
+        if not paths:
+            return
+        directory = paths[0].parent
+    if any(path.parent != directory for path in paths):
+        return
+    root = cache_root()
+    current = (str(root), str(directory), frozenset(str(path) for path in paths))
     if current == _last_pruned:
         return
     try:
-        entries = list(root.glob("*.json"))
-        temp_entries = list(root.glob("*.json.*.tmp"))
-        # the pre-uuid pid-named form, `{digest}.json.tmp{pid}` — this code no longer writes
-        # it, so a match is usually pre-upgrade residue. Not categorically, though:
-        # `cache_root()` has no version and no store component, and during a mixed-version
-        # transition (a pinned older install, another venv) a concurrently running `store` still
-        # on the pid-named scheme can own one — the same benign race the loop below accepts for
-        # `temp_entries`. The two naming schemes never share a filename: a legacy name ends in
-        # the pid's decimal digits, not `.tmp`, so it never matches `*.json.*.tmp`; a uuid name
-        # never matches `*.json.tmp*` either, because its hex segment — the uuid after `.json.`,
-        # not the sha256 digest before it — can never start with "tmp" (hex digits are
-        # `0-9a-f`). See contracts/cache.md, "Writing".
-        legacy_temp_entries = list(root.glob("*.json.tmp*"))
+        prefix = _path_key(directory.resolve()) + "-"
+        entries = list(root.glob(prefix + "*.json"))
+        temps = list(root.glob(prefix + "*.json.*.tmp"))
+        temps.extend(root.glob(prefix + "*.json.tmp*"))
     except OSError:
         return
     _last_pruned = current
-    if not entries and not temp_entries and not legacy_temp_entries:
-        return
-
-    valid = {_entry_path(p)[0] for p in paths}
-    for entry_path in entries:
-        if entry_path not in valid:
-            try:
-                entry_path.unlink()
-            except OSError:
-                pass
-
-    # A temp file's name does not address a document, so it cannot be compared against
-    # `valid` the way an entry is: presence under this name is the whole criterion, with no age
-    # or ownership check. That also matches a temp file another `store` call is still writing,
-    # between `_write_private` and `replace` — its `replace` then raises `FileNotFoundError`, an
-    # `OSError` that call's own `except OSError` arm turns into one lost entry and one warning,
-    # not a crash. Accepted: it is the same entry loss already accepted where two stores share a
-    # cache root and prune each other's entries (contracts/cache.md).
-    for tmp_path in (*temp_entries, *legacy_temp_entries):
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
+    if entries:
+        valid = {_entry_path(path)[0] for path in paths}
+        for entry in entries:
+            if entry not in valid:
+                _discard(entry)
+    for temp in temps:
+        _discard(temp)
