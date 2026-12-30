@@ -382,3 +382,67 @@ No minimum number of priced pairs was specified. Check `priced_pairs` and
 `unpriced_instances` before interpreting cost claims. With only one priced pair,
 the ratio interval can collapse to a point. With no priced pairs cost estimates
 are null. A lack of evidence is insufficient to claim equivalence.
+
+### Literal input in tool transcripts
+
+For the pre-pilot review, the path and lookup counters skip literal Markdown
+between a quoted here-document marker and its matching line in the save
+template. Both `engmem draft create|complete … <<'EOF'` and
+`cat <<'EOF' | engmem draft create|complete …` are supported. Commands after
+the terminator and paths on the command line still count. Quoted arguments,
+a leading command such as `cd repo &&`, shell substitutions, line continuations
+and tab-stripping `<<-` are covered for the tested forms. A plain positional
+`engmem search` query such as `'/orders retries'` is search text. The separate
+redirection target `/dev/null` is ignored.
+
+These counters interpret a subset of shell notation. An unquoted marker,
+an unclosed document or an unsupported pipeline still uses the original
+line-based checks. Review unusual shell syntax against the private transcript.
+This change affects new observations only. Do not mix runs across revisions.
+
+### Review the pilot before deciding whether to continue
+
+The candidate harness adds a `review` object to the successful pilot output.
+For a completed pilot archive, reproduce those diagnostics offline in its
+matching harness checkout. This command needs neither credentials nor a
+spending registration. Give it the directory containing the private numbered
+folders, not the exported pilot JSON.
+
+```sh
+PYTHONPATH=tools .venv/bin/python -m agentsim.t1_launch review "$PILOT_DIRECTORY"
+```
+
+* `c_lookups` counts the two initial C calls in each writing arm. For E it
+  looks for a simple EngMem search or read. For GN and GN+ it looks for a
+  simple rg, Read or Grep with an explicit notes path. The normalizer pairs
+  the tool-use ID with a later tool result. `ok` means at least one result
+  without an error flag, `error` means only failures or failures plus
+  unresolved attempts, `unconfirmed` means no matched result, `unsupported` means the tool
+  or scope could not be verified, and `absent`
+  means no recognized attempt. A tool can succeed without finding a note.
+  Pipelines and other unsupported command forms can require manual review.
+* `billing` compares the increase over each previous session counter with
+  the cost from that call's tokens using Layer 2's frozen prices and
+  inclusive 0.5–2 agreement range. Inspect `suspect_resumes`,
+  `unchecked_resumes` and `missing_usage` against provider evidence. Counts
+  cannot prove the billing convention, even with zero suspect resumes. No estimated
+  amount is substituted for a reported bill.
+* `correct_controls` counts correct N answers. Check unexpected successes
+  for information crossing session boundaries. `save_stops` counts sessions
+  receiving the simulator's stop reply. `dialogue_deviations` counts events,
+  and `written_sessions` counts sessions with an observed record.
+
+If the review cannot be calculated, the launch summary retains the pilot
+costs and shows `review_error`. Review the private files before continuing.
+Resolve unexpected counts before authorizing a main run. These diagnostics
+preserve the registered rules for the pilot, blind grading and cost ratios.
+Always inspect `within_budget` in the pilot JSON. A successful command alone
+does not authorize spending. For a completed main run,
+`incomplete_cost_coverage` lists families with missing price pairs beside
+the original fixed reading. The protocol specifies no minimum number of
+priced pairs. Report how many contributed to each comparison.
+
+The review checks chain receipts and compares the initial C answer, model,
+status, usage and lookup count with the raw call. Raw events have no separate
+receipt. Preserve the private archive, including call files. Do not mix the
+new code with the original frozen checkout or reuse its registration.
