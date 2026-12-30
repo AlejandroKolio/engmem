@@ -61,6 +61,21 @@ def tokenize_raw(text: str) -> list[str]:
     return _token_run_re().findall(normalized)
 
 
+def underscore_names(text: str) -> list[list[str]]:
+    """The raw tokens of each `snake_case` name in `text`."""
+    normalized = unicodedata.normalize("NFKC", text)
+    names: list[list[str]] = []
+    end = -1
+    for match in _token_run_re().finditer(normalized):
+        gap = normalized[end:match.start()] if end >= 0 else ""
+        if gap and not gap.strip("_"):
+            names[-1].append(match.group())
+        else:
+            names.append([match.group()])
+        end = match.end()
+    return [name for name in names if len(name) > 1]
+
+
 def valid_exact_query(query: str) -> bool:
     return any(char.isalnum() for char in normalize_token(query))
 

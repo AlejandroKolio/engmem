@@ -512,9 +512,11 @@ def _weak_line(strength: Strength) -> str:
     covered = ", ".join(_escape_controls(word) for word in strength.covered)
     short = (
         f"; words of {SHORT_WORD_MAX_CHARS} characters or fewer count only as identifiers"
-        if strength.counted != strength.covered
+        if any(len(w) <= SHORT_WORD_MAX_CHARS for w in strength.covered)
         else ""
     )
+    if strength.partial:
+        short += f"; only part of {', '.join(map(_escape_controls, strength.partial))}"
     return (
         f"weak candidate: matched {len(strength.covered)} of {strength.n_words} query words "
         f"({covered}{short}) and no identifier — check it before relying on it"
