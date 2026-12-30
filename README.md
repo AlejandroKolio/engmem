@@ -16,7 +16,7 @@ before suggesting a change in the storefront repository.
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/AlejandroKolio/engmem/blob/main/LICENSE)
 
-[Try it](https://github.com/AlejandroKolio/engmem#quick-start) · [Connect an agent](https://github.com/AlejandroKolio/engmem#supported-agents) · [What’s new in 0.6.0](https://github.com/AlejandroKolio/engmem/blob/main/docs/releases/0.6.0.md) · [Guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) · [Privacy](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md)
+[Try it](https://github.com/AlejandroKolio/engmem#quick-start) · [Connect an agent](https://github.com/AlejandroKolio/engmem#supported-agents) · [What’s new in 0.7.0](https://github.com/AlejandroKolio/engmem/blob/main/docs/releases/0.7.0.md) · [Guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md) · [Privacy](https://github.com/AlejandroKolio/engmem/blob/main/docs/privacy.md)
 
 ## One timeout, two agents, one order
 
@@ -239,7 +239,7 @@ can suggest a save or checkpoint unfinished work. Neither publishes a decision.
 With the templates from engmem 0.6.0, the agent asks whether to publish the final document
 at the end of a full save. The published 0.5.0 templates omit this final question.
 After upgrading, refresh each client's instructions and restart it. The 0.6.0 quick save
-treats edits as approval. Updated templates ask again after edits. [Direct CLI and writable MCP calls](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#who-can-write)
+treats edits as approval. Templates from 0.7.0 ask again after edits. [Direct CLI and writable MCP calls](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#who-can-write)
 can publish without checking consent.
 
 [Workspaces](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#workspaces) route projects to separate stores.
