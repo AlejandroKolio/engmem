@@ -186,6 +186,15 @@ Do not expose the controller's editable install, repo, parent PATH, answer
 generator or key to the client. A cleaned search path does not restrict
 file access by itself.
 
+Before the pilot, verify that each allowed tool actually runs inside the
+client runtime, including its dynamic libraries. Provide a real Git executable
+in every arm, `rg` in GN and GN+ for A, B and C, `date` in E and the writing
+steps of GN and GN+, and `engmem` in E. Use the exact request tool list as
+the authority for each call. Check a successful search of a known note with
+`rg` and a successful EngMem lookup anchored to the fixture commit. A
+missing comparator tool invalidates the environment. The controller's
+default PATH alone does not furnish those tools.
+
 The working directory is the checkout. The parent of the sandbox HOME is
 the fixture root. Never mount that whole root. Enforce scopes from the
 exact tool list, even when a directory exists on disk. Only
@@ -194,10 +203,11 @@ exact tool list, even when a directory exists on disk. Only
 enables the editing tool. The absence of Edit cannot by itself prevent an
 overwrite using Write. Direct store reads still require transcript checks.
 
-The protocol shares one HOME per chain. A new session must not implicitly
-ingest earlier conversations or automatically create project memories.
-Preserve the current client session for a resume. Keep a real client test
-for unexpected automatic context before admission. Created or modified
+The protocol shares one HOME per chain. Check the client for implicit
+ingestion of earlier conversations before admission. Preserve the current
+client session for a resume. If automatic memory creation is disabled, record
+the change and date before the pilot and apply it identically to every arm.
+The harness does not disable or remove client memory. Created or modified
 memory files refuse the next session. A transcript alone does not refuse
 it. A logged agent-memory read after the first session counts against C.
 Do not delete project evidence before the controller checks it. An
