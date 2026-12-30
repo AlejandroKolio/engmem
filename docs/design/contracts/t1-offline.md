@@ -67,12 +67,17 @@ The OS cannot distinguish the client's Write from Edit, or a store read by
 an allowed CLI from direct access under the same policy. Verify these limits
 with the actual client, tool logs and service before accepting a pilot.
 
-The check command prints a registration template. With
+The check command prints a registration template. On macOS include
+`--runtime-report /absolute/path/to/report.json` from the [tool check](t1-bundle.md).
+A bare check leaves `runtime` null and cannot authorize a macOS run. Linux
+requires a null runtime and gets no program bindings from this check. On
+Linux the external isolator must independently demonstrate equivalent
+tool access and restrictions before a pilot. With
 `--isolator /absolute/path` it resolves and hashes that executable without
 starting it. Keep the executable, its dependencies and configuration immutable.
 The check covers the local Git revision, tracked product inputs, changes in the
 harness and the editable import location. It cannot certify the external
-service, authentication, installed launcher contents or model availability.
+service, authentication, client behavior or model availability.
 A template with empty fields cannot run. Record the approved cutoff, budget,
 judging reserve and per-call cap in the private registration. The cutoff
 identifies the build decision date. It does not schedule a run.
@@ -94,7 +99,9 @@ accidental changes and cannot authenticate a rewritten archive.
 The command requires terminals on stdin and stderr before starting. The
 first chain claims the stage once per registration in the common Git
 directory under `engmem-t1/`. The claim persists after interruption and
-applies across worktrees and output paths. Another clone or different
+applies across worktrees and output paths. Changing just the runtime report
+cannot renew the attempt. A failure after the claim and before the first
+call still consumes the attempt even at zero cost. Another clone or different
 registration has separate claims. Limit total spending externally as well.
 After any interruption reconcile recorded charges, outstanding calls and
 provider invoices before requesting a fresh authorization. Never erase a
@@ -104,7 +111,9 @@ Linux and macOS. A hard crash or SIGKILL can prevent cleanup and accounting. Bac
 archive outside temporary storage immediately and restore to an allowed
 location for later analysis. The launcher checks the local revision and
 isolator digest before each chain and before marking the batch ready.
-Changes within a chain may go undetected.
+Before each call, including resume, it rechecks the isolator and any bound
+runtime before reserving funds. Controller source edits inside one chain
+may remain undetected until the next boundary.
 
 The terminal operator reads the last save message on stderr and enters a
 kind by name or number on stdin. The interface withholds experiment metadata.
@@ -179,6 +188,10 @@ There is no provider or live launch in the rehearsal.
   correction. With no operator or another malformed label, collection stops.
 
 ### Boundary between the controller and the isolator
+
+On macOS the trusted process must consume and strip `ENGMEM_T1_PROGRAMS`
+before launching the client. Follow the [receiver contract](t1-bundle.md#isolator-handoff-on-macos)
+on every request. A receiver failure must terminate the stage.
 
 After fixture setup, the transport receives the platform default executable
 search path (`/bin:/usr/bin` on macOS), with Git optional locks and terminal

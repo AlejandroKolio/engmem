@@ -5,13 +5,12 @@ import hashlib
 import json
 import os
 import platform
-import stat
 import sys
-import sysconfig
 import tempfile
 from pathlib import Path
 
 from agentsim import t1_macos
+from agentsim.t1_programs import _digest, _tree, interpreter as _python
 from agentsim.sandbox import REPO_ROOT
 
 LAUNCHER = """import sys
@@ -22,39 +21,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from engmem.cli import main
 raise SystemExit(main())
 """
-
-
-def _digest(file):
-    return hashlib.sha256(file.read_bytes()).hexdigest()
-
-
-def _tree(root):
-    entries = []
-    for path in [root, *sorted(root.rglob("*"))]:
-        mode = path.lstat().st_mode
-        if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
-            raise ValueError(f"unsupported runtime entry: {path}")
-        entries.append((str(path.relative_to(root)), mode, _digest(path) if stat.S_ISREG(mode) else None))
-    return hashlib.sha256(json.dumps(entries).encode()).hexdigest()
-
-
-def _python_library():
-    name = sysconfig.get_config_var("LDLIBRARY")
-    directory = sysconfig.get_config_var("LIBDIR")
-    if name and directory and not name.endswith(".a"):
-        path = (Path(directory) / name).resolve()
-        if path.is_file():
-            return path
-    return None
-
-
-def _python():
-    python = Path(sys.executable).resolve()
-    if any(c.isspace() for c in str(python)) or len(os.fsencode(python)) > 120:
-        raise ValueError("use a short interpreter path without whitespace for the POSIX launcher")
-    library = _python_library()
-    return dict(python=str(python), python_sha256=_digest(python), python_version=platform.python_version(),
-                library=str(library) if library else None, library_sha256=_digest(library) if library else None)
 
 
 def build(wheel, target, *, prepare=None):

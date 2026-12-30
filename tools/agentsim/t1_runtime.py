@@ -8,7 +8,7 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from agentsim import t1, t1_bundle, t1_macos
+from agentsim import t1, t1_bundle, t1_macos, t1_programs
 from agentsim.sandbox import REPO_ROOT
 from agentsim.t1_evidence import PROGRAMS, validate_report
 
@@ -75,9 +75,7 @@ def prepare(report, box, request):
         raise ValueError("unregistered client tool list")
     check_files(report)
     tools = {}
-    for name in sorted(PROGRAMS):
-        if f"Bash({name}:*)" not in request.tools.split(","):
-            continue
+    for name in t1_programs.bash_tools(request.tools):
         entry = dict(path=report["paths"][name], sha256=report["executable_sha256"][name])
         if name == "engmem":
             entry.update(files_sha256=report["runtime"]["files_sha256"], interpreter=report["runtime"]["interpreter"])

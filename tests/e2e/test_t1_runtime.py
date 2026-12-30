@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import sys
 from decimal import Decimal
 from pathlib import Path
 
@@ -9,7 +11,7 @@ from agentsim import t1, t1_bundle, t1_launch
 from test_t1_launch import config, fake_transport, isolated, pilot_args
 from test_t1_runner import answer
 
-pytestmark = pytest.mark.e2e
+pytestmark = [pytest.mark.e2e, pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="POSIX transport")]
 
 
 def _fixture_package(wheel, target):
@@ -162,3 +164,94 @@ def test_refuse_unregistered_shell_tools_before_launch(local_runtime, tmp_path):
     request = t1_runner.Request("probe", "Bash(git:*),Bash(other:*)", None)
     with pytest.raises(ValueError, match="unregistered"):
         t1_runtime.prepare(local_runtime, Sandbox(tmp_path), request)
+
+
+def _handoff(report, tmp_path, arm="E", step="A"):
+    from agentsim import t1_runtime, t1_runner
+    from agentsim.sandbox import Sandbox
+
+    case = next(run for run in t1.plan("pilot") if run.arm == arm and step in run.steps)
+    req = t1_runner.Request("probe", case.tools(step), None, max_usd=.1)
+    box = Sandbox.create(tmp_path / "box", inherit_env=False)
+    return t1_runtime.prepare(report, box, req), req
+
+
+@pytest.mark.parametrize(("arm", "step", "expected"), [
+    ("E", "A", ["date", "engmem", "git"]), ("GN+", "B", ["date", "git", "rg"]),
+    ("GN", "C", ["git", "rg"]), ("N", "C", ["git"]),
+])
+def test_isolated_receiver_consumes_bindings_without_controller_imports(local_runtime, tmp_path, arm, step, expected):
+    from agentsim import t1_process, t1_programs
+
+    prepared, request = _handoff(local_runtime, tmp_path, arm, step)
+    (tmp_path / "t1_programs.py").write_bytes(Path(t1_programs.__file__).read_bytes())
+    probe = tmp_path / "probe"
+    probe.write_text(f"#!{Path(sys.executable).resolve()} -ISB\n" + """import os, json, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+from t1_programs import consume
+paths = consume(json.load(sys.stdin)["tools"])
+print(json.dumps([paths, "ENGMEM_T1_PROGRAMS" in os.environ]))
+""")
+    probe.chmod(0o700)
+    result = t1_process.make_transport(probe)(prepared, prepared.ensure_checkout("demo"), request)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [{name: local_runtime["paths"][name] for name in expected}, False]
+
+
+@pytest.mark.parametrize("change", ["extra", "missing", "unknown", "malformed", "bad-json", "duplicate",
+                                    "absent", "digest", "nonexec", "symlink", "relative", "tree", "library",
+                                    "python", "version", "shebang", "field", "extra-field"])
+def test_receiver_rejects_drift_after_dispatch_and_strips_even_on_error(local_runtime, tmp_path, monkeypatch, change):
+    from agentsim import t1_programs
+
+    box, req = _handoff(local_runtime, tmp_path)
+    bindings = json.loads(box.env["ENGMEM_T1_PROGRAMS"])
+    tools = req.tools
+    git = Path(bindings["git"]["path"])
+    cli = bindings["engmem"]
+    if change == "extra":
+        bindings["rg"] = bindings["git"]
+    elif change == "missing":
+        del bindings["git"]
+    elif change == "unknown":
+        tools += ",Bash(other:*)"
+        bindings["other"] = bindings["git"]
+    elif change == "malformed":
+        tools += ",Bash"
+    elif change == "digest":
+        git.write_text("changed")
+    elif change == "nonexec":
+        git.chmod(0o600)
+    elif change == "symlink":
+        link = tmp_path / "git"
+        link.symlink_to(git)
+        bindings["git"]["path"] = str(link)
+    elif change == "relative":
+        bindings["git"]["path"] = "git"
+    elif change == "tree":
+        (Path(local_runtime["paths"]["target"]) / "extra").write_text("extra")
+    elif change in ("library", "python"):
+        cli["interpreter"][change + "_sha256"] = "0"*64
+    elif change == "version":
+        cli["interpreter"]["python_version"] = "changed"
+    elif change == "shebang":
+        path = Path(cli["path"])
+        path.write_text("#!/bin/sh\n")
+        cli.update(sha256=t1_bundle._digest(path), files_sha256=t1_bundle._tree(path.parents[1]))
+    elif change == "field":
+        del cli["files_sha256"]
+    elif change == "extra-field":
+        bindings["git"]["args"] = ["unexpected"]
+    raw = json.dumps(bindings)
+    if change == "duplicate":
+        raw = raw.replace('"git":', '"git":null, "git":')
+    if change == "bad-json":
+        raw = "{"
+    key = "ENGMEM_T1_PROGRAMS"
+    monkeypatch.delenv(key, raising=False)
+    if change != "absent":
+        monkeypatch.setenv(key, raw)
+    with pytest.raises(ValueError):
+        t1_programs.consume(tools)
+    assert key not in os.environ

@@ -179,7 +179,7 @@ def test_runtime_check_includes_the_python_shared_library(tmp_path, monkeypatch)
     lib.mkdir()
     dylib = lib / "libpython3.11.dylib"
     dylib.write_bytes(b"first")
-    monkeypatch.setattr(t1_bundle, "_python_library", lambda: dylib)
+    monkeypatch.setattr("agentsim.t1_programs._python_library", lambda: dylib)
     target = tmp_path / "runtime"
     manifest = t1_bundle.build(tmp_path / "fake.whl", target, prepare=fake_package)
     dylib.write_bytes(b"second")
