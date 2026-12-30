@@ -38,6 +38,16 @@ refuses are a superset of the rows the count verdicts. The store-dependent axes
 (`cited_missing`, `quote_not_found`, distance, staleness) are never decided at write time —
 `contracts/mcp-server.md`, "`engmem_complete_draft`: Reuse Log rows — refuse, then warn".
 
+A quoted span in the taken cell needs at least four characters after trimming
+and collapsing each run of whitespace to one space. Check each pair of
+straight double quotes, curly double quotes or guillemets separately.
+Pairs are consumed from left to right, even when too short. Use a double
+prime for inches, as in `15″ "real quote"`. An unmatched straight quote
+before the citation can consume its opening delimiter.
+Keep the original span for diagnostics. If no span qualifies, the row is
+`no_quote` even when the cited version exists. Draft completion uses the
+same rule. Previously published reports remain historical results.
+
 ## The five axes, and why they are not one enum
 
 A single `status` enum collapses states that are reachable two different ways or not at all: a

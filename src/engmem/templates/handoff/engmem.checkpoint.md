@@ -46,5 +46,9 @@ Give a specific action and the result to check.
 
 Pipe only the filled note to `engmem checkpoint` or `engmem checkpoint <task-id>` via stdin.
 Use a quoted here-document in a POSIX shell, or a single-quoted here-string with UTF-8
-output in PowerShell. Choose delimiters absent from the note. On success, report the
+output in PowerShell. Choose delimiters absent from the note.
+If the save is refused because the task is completed, stop and report it. Only if the user
+explicitly asks to continue that task, take the revision from `engmem resume <task-id>` and pipe
+the note to `engmem checkpoint <task-id> --reopen <revision>`. Never reopen it on your own.
+On success, report the
 returned ID, revision, time, any warnings and how to continue with `/engmem.resume` and that ID.

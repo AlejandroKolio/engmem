@@ -16,7 +16,7 @@ from engmem.sections import split_sections
 from engmem.spine import Doc, Problem, load_store
 from engmem.versions import retained_body, split_reference
 
-QUOTE_RE = re.compile(r'"([^"\n]{4,})"|“([^”\n]{4,})”|«([^»\n]{4,})»')
+QUOTE_RE = re.compile(r'"([^"\n]*)"|“([^”\n]*)”|«([^»\n]*)»')
 NONE_LINE = "prior docs used: none."
 # cells are read by position, so this is the one header whose rows the count reads as written
 REUSE_LOG_HEADER = ("prior-doc", "taken", "impact", "classification")
@@ -234,7 +234,8 @@ def _distance(citing: Doc, cited: Doc, repos: dict[str, set[str] | None]) -> Dis
 
 
 def quotes_in(taken_cell: str) -> tuple[str, ...]:
-    return tuple(next(g for g in m.groups() if g) for m in QUOTE_RE.finditer(taken_cell))
+    spans = (match[match.lastindex] for match in QUOTE_RE.finditer(taken_cell))
+    return tuple(span for span in spans if len(_normalized(span)) >= 4)
 
 
 def classification_of(cells: list[str]) -> tuple[str, Classification]:

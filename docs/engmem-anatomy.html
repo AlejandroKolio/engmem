@@ -1342,7 +1342,7 @@ uv tool uninstall engmem          # сам пакет и команда в PATH
 rm -rf ~/.config/engmem           # настройки store и mode (в Windows — %APPDATA%\engmem)
 rm -rf ~/.cache/engmem            # кэш разбора, его можно удалить в любой момент
 rm -rf ~/Developer/engmem         # документы, журналы и копии версий — только если точно не нужны</code></pre>
-    <p>Демо из <code>engmem walkthrough</code> удаляется вместе со своей папкой: хранилище, настройки Codex и репозитории лежат внутри неё. Снаружи остаются только следы самих сессий. Кэш разбора у демо общий с вашим хранилищем, и поиск по демо может выкинуть из кэша записи ваших документов; следующий ваш поиск их пересоберёт. А после handoff Claude Code сам, как для любой папки, помнит доверие к <code>storefront/</code> в <code>~/.claude.json</code> и хранит транскрипт в <code>~/.claude/projects/</code>.</p>
+    <p>Демо из <code>engmem walkthrough</code> удаляется вместе со своей папкой: хранилище, настройки Codex и репозитории лежат внутри неё. Снаружи остаются только следы самих сессий. Поиск в демо сохраняет кэш ваших документов. У каждого хранилища свой набор файлов в общей папке кэша. Файлы демо могут остаться там после удаления примера. А после handoff Claude Code сам, как для любой папки, помнит доверие к <code>storefront/</code> в <code>~/.claude.json</code> и хранит транскрипт в <code>~/.claude/projects/</code>.</p>
   </div>
 </section>
 
@@ -2429,7 +2429,7 @@ uv tool uninstall engmem          # the package and the PATH command
 rm -rf ~/.config/engmem           # the store and mode settings (%APPDATA%\engmem on Windows)
 rm -rf ~/.cache/engmem            # the parse cache, safe to delete at any time
 rm -rf ~/Developer/engmem         # documents, logs and version copies — only if you're sure</code></pre>
-    <p>A demo from <code>engmem walkthrough</code> goes with its folder: the store, the Codex settings and the repositories are all inside it. What stays outside is left by the sessions themselves. The demo shares the parse cache with your store, and a demo search can drop cache entries for your documents; your next search rebuilds them. And after handoff, Claude Code itself, as for any folder, remembers the trust in <code>storefront/</code> in <code>~/.claude.json</code> and keeps the transcript in <code>~/.claude/projects/</code>.</p>
+    <p>A demo from <code>engmem walkthrough</code> goes with its folder: the store, the Codex settings and the repositories are all inside it. What stays outside is left by the sessions themselves. Demo searches preserve your documents’ cache entries. Each store has its own files in the shared cache directory. Demo entries can remain there after cleanup. And after handoff, Claude Code itself, as for any folder, remembers the trust in <code>storefront/</code> in <code>~/.claude.json</code> and keeps the transcript in <code>~/.claude/projects/</code>.</p>
   </div>
 </section>
 

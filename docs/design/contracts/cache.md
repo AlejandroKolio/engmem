@@ -11,14 +11,14 @@ Nothing in it is authoritative: deleting the whole directory costs one slower se
 git-tracked, so a derived file inside it is noise in every diff, and in a shared store it
 conflicts on every pull.
 
-`cache_root()` has no store component, so two stores on one machine (`--store` /
-`ENGMEM_HOME`) share one directory and each prunes the other's entries. Answers stay correct
-because an entry is served only for the exact body it was built from ("Keyed by content"): two
-stores that reach one entry — the same file through a symlink, or one store path whose
-directory was swapped for another store's with names, sizes and mtimes kept — get one store's
-sections only when they hold that store's text. A pruned entry is a plain miss the caller
-recomputes. What is lost is warmth on each switch. Known gap: keying the root per store would
-fix it and has not been done.
+Each entry name starts with a key for the resolved sessions directory. Switching
+between stores preserves both sets of entries, including pending writes. Pruning
+needs the full set of paths from one directory. An empty set without an explicit
+directory, or a mixture of directories, cannot identify a store to prune.
+A search of an empty store supplies no paths. It leaves the last entries
+until the next search with documents. Moving or deleting a store can leave
+its entire prefix behind. See [privacy](../../privacy.md) for manual cleanup.
+An older executable sharing this cache may still prune across stores.
 
 A draft has an entry once it is a candidate for the `unsaved drafts also match` line
 (`contracts/scoring.md`, "Drafts that also match"). Before that line only published documents
@@ -57,7 +57,8 @@ about every 15ms). That was documented as an accepted residual; US-21 (owner dec
 `(mtime_ns, size)` proves nothing, so it could never decide a hit, and a mismatch would only
 skip a hash that costs under 2ms for 800 documents.
 
-The entry's filename is the sha256 of the resolved document path, so a symlink and its target
+The filename is `<directory>-<document>.json`. Each part is the first 32 hex digits of
+the SHA-256 of the corresponding resolved path, so a symlink and its target
 share one entry. `resolve()` collapses symlinks and relative segments and nothing else, so a
 hard link or a case-variant name on a case-insensitive filesystem gets its own entry: harmless
 duplication. The filename decides where an entry lives, never whether it is served.
@@ -171,6 +172,11 @@ read, so its key exists.
 
 ## Format version: what retires an entry
 
+Format 6 omits section bodies and partitions filenames by directory. On a disk
+hit we split the already loaded Markdown for the exact text, check the cached
+metadata against those sections and reuse token counts. Older unscoped files
+are ignored and may contain full text. Clear those files manually to reclaim space.
+
 `CACHE_FORMAT_VERSION` must change whenever the same document would produce a different
 payload: a new payload shape, but also a change to section boundaries (3) or to the
 tokenizer (4, Unicode tokenization, `contracts/scoring.md` "Tokenisation"), or to the key
@@ -184,7 +190,7 @@ section had no tokens at all, and its documents stayed unfindable until each one
 With it, every old entry is a silent miss, the first search after the upgrade rebuilds it,
 and no document needs re-saving. This is the whole migration path.
 
-The constant is `"5/unicode-<unicodedata.unidata_version>"`, not a bare number. NFKC,
+The constant is `"6/unicode-<unicodedata.unidata_version>"`, not a bare number. NFKC,
 `casefold` and the letter/mark classes the tokenizer splits on all come from the running
 Python's Unicode database, and `cache_root()` is shared by every install on the machine. Two
 Pythons with different Unicode versions (3.11 ships 14.0, 3.13 ships 15.1) can tokenize the
@@ -247,26 +253,10 @@ parse failure and therefore a warned miss.
 A signal that kills the process between `write_text` and `replace` — `SIGTERM`, `SIGKILL`,
 power loss — raises nothing to catch, and `engmem mcp` is a long-lived process that receives
 exactly that signal on ordinary shutdown. A uuid is never reused, so no later `store` reclaims
-the leaked file either. So `prune_orphans` globs `*.json.*.tmp` and removes what it finds on
-name alone: a temp file does not address a document, so it cannot be compared against the
-current store the way an entry is, and there is no age or ownership check. Without this,
-interrupted writes would grow the cache without bound.
-
-It also globs `*.json.tmp*`, the pid-named form `{digest}.json.tmp{pid}` an older `engmem`
-wrote, which is otherwise uncollectable forever. The two schemes never produce the same
-filename: a legacy name ends in decimal digits, not `.tmp`, so it never matches `*.json.*.tmp`;
-a uuid name's hex segment after `.json.` cannot start with `tmp`, so it never matches
-`*.json.tmp*`. That is a fact about these two schemes' names, not about the patterns —
-`a.json.tmp.x.tmp` matches both.
-
-Accepted, with no code guard: without an age check pruning cannot tell a leaked temp file from
-one another `store` is still writing — this version's, or a pinned older install still on the
-pid scheme, since `cache_root()` has no version. The writer's `replace` then raises
-`FileNotFoundError`, an `OSError` its own arm turns into one warning and one recomputed entry,
-not a crash. Rejected: an mtime threshold, which puts a clock dependency and a tunable into a
-module that has neither, still leaves a window, and prevents only the loss already accepted
-where two stores share a root. The residual cost is a misleading `cannot write cache entry ...
-continuing without it` line naming a race, not a wrong answer.
+the leaked file either. Pruning removes `*.json.*.tmp` and `*.json.tmp*` under
+the current directory prefix. A concurrent writer in that same store can lose
+its pending file. The writer then warns and the next search recomputes the entry.
+The cleanup leaves unscoped files and all other directory prefixes untouched.
 
 `prune_orphans` deletes entries for documents no longer in the store it was given, comparing
 filenames only — it never reads an entry. A deletion it cannot perform is ignored: pruning is

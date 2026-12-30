@@ -29,7 +29,7 @@ on it. This step runs in research mode only; in daily mode, the default, it is s
 (see "Daily or research mode" below).
 
 **2. Search, on the record.** Unless [logging is skipped](#sensitive-input),
-a lexical search tries to record the query, matches and ranked result size in
+a lexical search tries to record the matches and ranked result size, not your query, in
 `telemetry.jsonl`. A separate [cost report](#measure-gate-1-telemetry-feedback-and-cost)
 counts the full text of recorded responses.
 
@@ -571,7 +571,7 @@ proposal.
 | `capture show` or `set` · CLI only | You choose a mode. The agent checks the store at milestones. | Store key and mode | Reports the setting or saves a per-store preference |
 | `capture event` · CLI only | In `manual` the agent waits. In `suggest` it can offer a save once. | Event and any supplied store key | May print a suggestion. Writes no document. |
 | `auto-checkpoint` event · CLI only | The agent sends a note on stdin or closes the task. | Git worktree, store and current revision for updates. Closing requires the original store key and revision. | Adds a checkpoint revision or marks it done. Cannot reopen a task. |
-| `checkpoint` or `checkpoint TASK_ID --complete REVISION` · CLI only | You or an agent save or close a handoff. | Git worktree and note on save. Only closure requires a current revision. | A new revision can reopen a task. Closing adds a completion marker. |
+| `checkpoint`, `checkpoint TASK_ID --complete REVISION` or `checkpoint TASK_ID --reopen REVISION` · CLI only | You or an agent save, close or reopen a handoff. | Git worktree, and the note on save. Closing and reopening require the current revision. | Adds a revision to an open task. Closing adds a completion marker. Only `--reopen` adds a revision to a closed task. |
 | `draft create` or `engmem_create_draft` | Agent after daily approval or at research start. Direct callers can act independently. | New ID, draft status, format and mode | Creates `sessions/<id>.md` and returns its version |
 | `draft complete` or `engmem_complete_draft` | Agent after approval, or a direct caller | Current draft version, ID, status, mode and applicable Reuse Log rules | Replaces the draft with the active document |
 
@@ -866,9 +866,24 @@ or accuracy of the update.
 To close a task by hand, use `engmem checkpoint timer --complete REVISION` with
 the revision printed by save or resume. Closing the same version twice is safe.
 `engmem checkpoints` lists closed tasks as `[completed]`. An explicit
-`engmem resume timer` then shows the status without the old instructions.
-Saving a new version reopens the task. Upgrade all clients together because older
-versions ignore completion markers.
+`engmem resume timer` then shows the status and the closed revision without the old
+instructions.
+
+A plain save does not reopen a closed task, so an agent that comes back late with an old note
+is refused and nothing is written. To continue the task on purpose, take the revision
+from `engmem resume timer` or `engmem checkpoints` and pipe the new note to
+`engmem checkpoint timer --reopen REVISION`. That saves the next revision. The closed one
+stays on disk. Automatic capture never reopens a task. Upgrade all clients together because
+older versions ignore completion markers and still reopen on a plain save.
+
+If the system clock goes back, the next save takes a time just after the newest checkpoint of
+the worktree, so it is still the latest. The save says so when the gap is over a second. The
+time shown is then not the real one until the clock catches up.
+
+A process killed during a save can leave a `.checkpoint-…-timer.write-lock` directory at the
+store root. Later saves and completions of that task wait two seconds, write nothing and name
+the directory. Other tasks are not affected. Remove it once no engmem process is running.
+engmem does not remove it itself, since it cannot tell an abandoned lock from a slow save.
 
 Resume compares branch, HEAD, the index and raw bytes of tracked and non-ignored
 untracked files. Check changes before trusting old test results. A raw difference
@@ -898,7 +913,7 @@ and five distinct documents to read, including related documents.
 
 A useful result, an error, an exact request or manual copy and paste ends this
 lookup. Running one CLI command yourself still makes one search. Each logged call
-records its own query in local telemetry. Engmem calls no translation service.
+adds its own row to local telemetry, without the query. Engmem calls no translation service.
 After upgrading, rerun `engmem install` with the original options and start a
 new agent session to refresh the instructions. Restart MCP clients that cache
 tool descriptions.

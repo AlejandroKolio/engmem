@@ -51,8 +51,12 @@ A match or an unavailable check blocks these writes before staging or appending.
 See [how to correct a refusal](guide.md#sensitive-input). Search and read still
 run locally with the requested scope. The warning `logging skipped` means this
 request adds no telemetry or cost row, even on a search-only MCP bridge. The
-next clean request follows the usual logging rules. A normal search log can
-include your query, repository names and session ID in plain text.
+next clean request follows the usual logging rules. New search log rows omit the
+query field. They keep the IDs of the records shown, which of them the query named,
+the requested repository names and the session ID in plain text. If your query is
+a shown record ID, that ID remains visible. Rows written by
+earlier versions still contain queries, and engmem does not rewrite them. To drop them,
+edit or delete `telemetry.jsonl` yourself. A store under Git also keeps them in its history.
 
 Existing records stay as they are. Search results, reads, checkpoint resumes,
 exports, backfills and supersession can still expose or copy old credentials.
@@ -137,19 +141,24 @@ with your git hooks and commit signing switched off. The demo sessions leave two
 outside the directory, neither written by the command: Claude Code records the `storefront/`
 folder's trust in `~/.claude.json` and the transcript under `~/.claude/projects/`, as for any
 folder; and every search on the demo store (the printed `engmem search ... --store`, the agents'
-own searches, the demo MCP server) uses the same `~/.cache/engmem` as your store and drops the
-cached entries for your documents. Results stay right; your next search only rebuilds them. The
-Codex sign-in the demo asks for stays inside, in the demo `CODEX_HOME`, and goes with the
-directory.
+own searches, the demo MCP server) uses the same `~/.cache/engmem` as your store. Lexical
+entries are cleaned up separately for each sessions directory. Demo entries can remain
+after you delete the demo. The Codex sign-in stays inside the demo `CODEX_HOME`
+and goes with the directory.
 
 On POSIX, new lexical cache directories request mode `0700`. New cache files,
 temporary copies and log files request `0600`. Existing log permissions are
 preserved. `engmem doctor` warns about shared permissions without displaying
 contents or changing permissions. Windows uses inherited access controls.
 
-**The lexical cache is JSON, never pickle.** Token counts live under `~/.cache/engmem/`, which any
-process running as you can write to. Unpickling from there would execute whatever it
-contained; JSON cannot. A corrupted entry degrades to a cache miss. An entry is used only when
+**The lexical cache is JSON, never pickle.** New entries include paths, headings and token
+counts. Snippets use the original Markdown. Older unscoped entries can contain entire
+section bodies and remain on disk until removed. To clear lexical entries for all stores,
+remove the top-level `*.json` cache files from `$XDG_CACHE_HOME/engmem/` (default
+`~/.cache/engmem/`) with engmem stopped. The next search rebuilds its entries.
+
+Any process running as you can write to the cache. Reading a pickle there could
+execute code. Parsing JSON avoids that risk. A corrupted entry degrades to a cache miss. An entry is used only when
 the sha256 of the document body a search just read equals the one stored with it, so an edited
 document is never scored from its old text, whatever its size or modification time say.
 
@@ -194,7 +203,7 @@ from the local checkout, branch, HEAD, a digest and up to 100 change entries wit
 shortened to 240 characters. Entries with full paths can include fingerprints of the
 file or index version to identify repeated edits. Leave credentials and sensitive content out of the note.
 Closing a task adds a private `.done` marker beside that version with only its filename.
-The Markdown history stays on disk. Completion does not publish any of it to search.
+The Markdown history stays on disk, also after `--reopen`. Completion does not publish any of it to search.
 The [check](#sensitive-input) applies only to new notes and task IDs. There is
 no transcript capture or automatic expiration. Keep this
 directory private along with the rest of the store. A client reading a note may send

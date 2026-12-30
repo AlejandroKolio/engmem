@@ -505,3 +505,25 @@ def test_a_clean_store_has_no_load_errors(tmp_path):
     _doc(tmp_path / "sessions", "widget-cache-v1")
 
     assert gate1.evaluate(tmp_path).load_errors == []
+
+
+@pytest.mark.parametrize("quote", ["    ", "\t  \u00a0", "   a  ", "abc   ", "a  b"])
+def test_too_short_after_whitespace_normalization_is_not_evidence(tmp_path, quote):
+    sessions = tmp_path / "sessions"
+    _doc(sessions, "source", body="abc a b")
+    _doc(sessions, "story", body=_reuse("source", quote))
+    row = _one_row(tmp_path)
+    assert row.integrity is gate1.Integrity.NO_QUOTE
+    assert row.quotes == ()
+    assert gate1.exclusion_reason(row) is not None
+
+
+@pytest.mark.parametrize("opening, closing", [('"', '"'), ("“", "”"), ("«", "»")])
+def test_keep_the_original_span_only_when_its_normalized_length_is_at_least_four(opening, closing):
+    spans = ["    ", "   abc", "  ab\t c ", "flush"]
+    cell = " and ".join(opening + span + closing for span in spans)
+    assert gate1.quotes_in(cell) == ("  ab\t c ", "flush")
+
+
+def test_short_ascii_quotes_do_not_turn_intervening_prose_into_a_quote():
+    assert gate1.quotes_in('"a" intervening words "b" then "real quote"') == ("real quote",)

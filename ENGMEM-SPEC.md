@@ -331,7 +331,13 @@ rechecking if relevant conditions change or its applicability is uncertain.
 `## Checks` reports only this session’s runs. The CLI checks section presence
 and leaves the assessment of individual results to the agent.
 `engmem checkpoint TASK_ID --complete REVISION` marks only that current revision
-complete. An explicit new manual save can reopen it. List only the latest per task.
+complete. A save to a completed task is refused and writes nothing. `engmem checkpoint
+TASK_ID --reopen REVISION` saves the note on stdin as the next revision when REVISION is the
+current one and is complete; an open task, another revision or no task is refused. Automatic
+capture never reopens. The status line of a completed task names its full revision.
+Take each stamp later than every checkpoint of the worktree, whatever the clock says, and say
+when the clock is over a second behind. A lock left by a killed process is reported by path and
+never removed. List only the latest per task.
 The CLI command `engmem resume` without an ID picks the newest open task. A named completed task returns
 its status without a note. For open tasks, resume reports incomplete scans or
 drift and shows the note as untrusted history. No matches on resume, invalid input,
@@ -909,16 +915,18 @@ rules below apply when the option is absent.
     Only a strict search adds `"strict_repo": true` inside `scope`. The scoreboard
     and `n_docs` stay store-wide, including drafts.
 
-6c. `query` and the scope's names are bounded in the row. `query` keeps its first 1000
-    characters, and a cut query adds `"query_truncated": true` right after it. `scope.repos`
+6c. The row never holds the typed text, on either channel and in either mode. `named`, right
+    after `surfaced`, lists the shown records whose id the query holds whole (`[]` when none):
+    ids the row already names, enough to tell a search by id from a search by words. Rows
+    written before this carry `query` instead, cut at 1000 characters and then marked
+    `"query_truncated": true`. They are never rewritten, and readers accept both.
+    The scope's names are bounded. `scope.repos`
     keeps its first 50 names, each to 120 characters; when any name was cut or dropped the
     scope adds `"repos_truncated": true` and `"repos_total": N`, the number of distinct names
-    chosen. Both marks are additive and appear only on a capped row, so a row under the caps
-    is the row 6–6b describe, byte for byte. `session_id`, `context_bytes` and the search
+    chosen. The marks appear only on a capped row. `session_id`, `context_bytes` and the search
     itself are unaffected. `session_id` is the one caller-typed field no cap applies to: it is
     kept whole by design as the attribution key, so the row as a whole is not bounded
-    (`docs/design/contracts/output.md`, "Query and scope names are bounded in the telemetry
-    row, and a capped row says so").
+    (`docs/design/contracts/output.md`, "The row never holds the typed text").
 
 6d. *(US-14)* `"weak_only": true` rides the same line, right after `result`, when every hit and
     redirect shown was a weak candidate (3c). Any other row carries no such key, so an ordinary

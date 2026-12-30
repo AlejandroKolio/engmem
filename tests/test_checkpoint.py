@@ -43,13 +43,17 @@ def project(tmp_path, monkeypatch):
     return root
 
 
-def cli(root, *args, note="", error=False, store=None):
+def _run_cli(root, *args, note="", store=None):
     store = store or root.parent / "memory"
-    result = subprocess.run(
+    return subprocess.run(
         [sys.executable, "-m", "engmem.cli", *args, "--store", str(store)],
         cwd=root, input=note.encode(), capture_output=True, timeout=20,
         env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
     )
+
+
+def cli(root, *args, note="", error=False, store=None):
+    result = _run_cli(root, *args, note=note, store=store)
     out = result.stdout.decode().replace("\r\n", "\n")
     assert result.returncode == (2 if error else 0), (out, result.stderr)
     if error:
@@ -427,7 +431,7 @@ def test_completion_is_versioned_idempotent_and_does_not_revive_older_work(proje
     listing = cli(project, "checkpoints")
     assert "completed" in listing and listing.count("timer ") == 1
     assert len(list((project.parent / "memory/checkpoints").glob("*.md"))) == 3
-    cli(project, "checkpoint", "timer", note=NOTE.replace("Repair", "Reopen"))
+    cli(project, "checkpoint", "timer", "--reopen", current, note=NOTE.replace("Repair", "Reopen"))
     assert "Reopen" in cli(project, "resume")
 
 
@@ -753,3 +757,197 @@ def test_latest_is_a_task_id_and_bare_resume_selects_the_newest(project):
     cli(project, "checkpoint", "other", note=NOTE.replace("Repair", "Review"))
     assert "Repair the lantern timer" in cli(project, "resume", "latest")
     assert "Review the lantern timer" in cli(project, "resume")
+
+
+def _closed(project, task="timer"):
+    saved = revision(cli(project, "checkpoint", task, note=NOTE))
+    cli(project, "checkpoint", task, "--complete", saved)
+    return saved
+
+
+def _files(project):
+    folder = project.parent / "memory/checkpoints"
+    return {path.name: path.read_bytes() for path in folder.iterdir()}
+
+
+def test_a_late_manual_save_does_not_reopen_a_completed_task(project):
+    _closed(project)
+    before = _files(project)
+
+    out = cli(project, "checkpoint", "timer", note=NOTE, error=True)
+
+    assert "timer is completed" in out and "--reopen" in out and "engmem resume timer" in out
+    assert _files(project) == before
+    assert cli(project, "checkpoints", "--ids-only") == "[completed] timer\n"
+
+
+def test_reopening_names_the_current_revision_and_saves_the_next_one(project):
+    closed = _closed(project)
+    shown = cli(project, "resume", "timer").split()
+    assert shown == ["[completed]", "timer", closed]
+    assert cli(project, "checkpoints").split() == shown
+
+    reopened = revision(cli(project, "checkpoint", "timer", "--reopen", shown[2],
+                            note=NOTE.replace("Repair", "Extend")))
+
+    assert reopened > closed
+    resumed = cli(project, "resume", "timer")
+    assert revision(resumed) == reopened and "Extend" in resumed
+    names = [path.name for path in (project.parent / "memory/checkpoints").glob("*.md")]
+    assert len(names) == 2 and any(closed in name for name in names)
+    cli(project, "checkpoint", "timer", "--complete", reopened)
+    assert "revision" in cli(project, "checkpoint", "timer", "--reopen", closed, note=NOTE, error=True)
+    assert cli(project, "checkpoints", "--ids-only") == "[completed] timer\n"
+
+
+@pytest.mark.parametrize("args, reason", [
+    pytest.param(["timer", "--reopen", ""], "revision", id="empty"),
+    pytest.param(["timer", "--reopen", "20260101T000000000000Z-aabbccddeeff"], "revision", id="other"),
+    pytest.param(["--reopen", "CURRENT"], "task id", id="no-task"),
+    pytest.param(["absent", "--reopen", "CURRENT"], "no checkpoint", id="unknown-task"),
+    pytest.param(["timer", "--reopen", "CURRENT", "--complete", "CURRENT"], "not allowed", id="both"),
+])
+def test_a_wrong_reopening_changes_nothing(project, args, reason):
+    current = _closed(project)
+    before = _files(project)
+
+    out = cli(project, "checkpoint", *[a.replace("CURRENT", current) for a in args],
+              note=NOTE, error=True)
+
+    assert reason in out
+    assert _files(project) == before
+
+
+def test_of_several_agents_reopening_one_revision_exactly_one_succeeds(project):
+    from concurrent.futures import ThreadPoolExecutor
+
+    current = _closed(project)
+
+    def reopen(_):
+        return _run_cli(project, "checkpoint", "timer", "--reopen", current, note=NOTE)
+
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(reopen, range(4)))
+
+    assert sorted(result.returncode for result in results) == [0, 2, 2, 2], results
+    saved = [result.stdout.decode() for result in results if result.returncode == 0]
+    for result in results:
+        output = (result.stdout + result.stderr).decode()
+        assert "Traceback" not in output
+        assert result.returncode == 0 or "checkpoint revision changed" in output
+    assert revision(cli(project, "resume", "timer")) == revision(saved[0])
+    assert len(list((project.parent / "memory/checkpoints").glob("*.md"))) == 2
+
+
+def test_an_open_task_is_not_reopened(project):
+    current = revision(cli(project, "checkpoint", "timer", note=NOTE))
+    before = _files(project)
+
+    assert "timer is open" in cli(project, "checkpoint", "timer", "--reopen", current, note=NOTE, error=True)
+
+    assert _files(project) == before
+
+
+def test_automatic_capture_still_cannot_reopen(project):
+    key = cli(project, "capture", "set", "auto-checkpoint").split("store-key: ")[1].splitlines()[0]
+    current = _closed(project)
+    before = _files(project)
+
+    out = cli(project, "capture", "event", "commit", "timer", "--note-stdin", "--revision", current,
+              "--expected-store", key, note=NOTE, error=True)
+
+    assert "automatic capture cannot reopen a completed task" in out
+    assert _files(project) == before
+
+
+@pytest.fixture
+def at(project, monkeypatch, capsys):
+    """Runs one command in this process with the wall clock set to `now`."""
+    from datetime import datetime, timezone
+
+    from engmem import checkpoints
+    from engmem.cli import main
+    from support.docs import piped_stdin
+
+    monkeypatch.chdir(project)
+
+    def run(now, *args, note=NOTE, code=0):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 1, 1, *now, tzinfo=timezone.utc)
+
+        monkeypatch.setattr(checkpoints, "datetime", Clock)
+        monkeypatch.setattr(sys, "stdin", piped_stdin(note))
+        capsys.readouterr()
+        assert main([*args, "--store", str(project.parent / "memory")]) == code
+        return capsys.readouterr().out
+
+    return run
+
+
+def test_a_save_after_the_clock_went_back_is_still_the_latest(at):
+    first = revision(at((12, 5), "checkpoint", "timer"))
+    out = at((12, 4), "checkpoint", "timer", note=NOTE.replace("Repair", "Retest"))
+
+    assert revision(out) > first
+    assert "note: the system clock is behind" in out
+    assert "Retest" in at((12, 4), "resume", "timer")
+    assert "note:" not in at((12, 6), "checkpoint", "timer")
+
+
+def test_the_clock_going_back_cannot_undo_a_reopening_or_a_completion(at):
+    first = revision(at((12, 5), "checkpoint", "timer"))
+    at((12, 5), "checkpoint", "timer", "--complete", first)
+    second = revision(at((11, 0), "checkpoint", "timer", "--reopen", first))
+    assert revision(at((11, 0), "resume", "timer")) == second
+    at((10, 0), "checkpoint", "timer", "--complete", second)
+    assert at((10, 0), "resume", "timer").split() == ["[completed]", "timer", second]
+
+
+def test_a_bare_resume_after_the_clock_went_back_opens_the_task_saved_last(at):
+    at((12, 5), "checkpoint", "timer")
+    at((12, 4), "checkpoint", "other", note=NOTE.replace("Repair", "Review"))
+
+    assert "Review the lantern timer" in at((12, 4), "resume")
+
+
+def test_two_saves_in_one_tick_keep_their_order(at):
+    outputs = [at((12, 5), "checkpoint", "timer") for _ in range(6)]
+    seen = [revision(out) for out in outputs]
+
+    assert not any("note:" in out for out in outputs)
+    assert seen == sorted(seen) and len({value.split("-")[0] for value in seen}) == 6
+
+
+@pytest.mark.parametrize("stamp", ["99991231T235959999999Z", "20261399T000000000000Z"])
+def test_a_stamp_nothing_can_follow_is_refused_and_named(at, project, stamp):
+    current = revision(at((12, 5), "checkpoint", "timer"))
+    folder = project.parent / "memory/checkpoints"
+    (path,) = folder.glob("*.md")
+    path.rename(folder / path.name.replace(current.split("-")[0], stamp))
+
+    out = at((12, 6), "checkpoint", "other", code=2)
+
+    assert "error:" in out and stamp in out
+    assert len(list(folder.iterdir())) == 1
+
+
+def test_a_lock_left_by_a_killed_save_is_named_with_what_to_do(at, project, monkeypatch):
+    from engmem import staging
+
+    monkeypatch.setattr(staging, "_LOCK_WAIT_SECONDS", 0.05)
+    at((12, 5), "checkpoint", "timer")
+    store = project.parent / "memory"
+    before = _files(project)
+    (path,) = (store / "checkpoints").glob("*.md")
+    lock = store / f".checkpoint-{path.name.split('-')[0]}-timer.write-lock"
+    lock.mkdir()
+
+    for args in (["checkpoint", "timer"], ["checkpoint", "timer", "--complete", "any"]):
+        out = at((12, 6), *args, code=2)
+        assert str(lock) in out and "if no engmem process is running" in out
+    assert _files(project) == before and lock.is_dir()
+    at((12, 6), "checkpoint", "other")
+    lock.rmdir()
+    at((12, 6), "checkpoint", "timer")

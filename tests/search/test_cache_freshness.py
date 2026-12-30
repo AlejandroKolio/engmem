@@ -210,3 +210,39 @@ def test_ac_21_4_alternating_stores_never_serve_each_others_sections(tmp_path, l
         own, other = words[store], words[store_a if store is store_b else store_b]
         assert "§1-decision-log=" + own in cli_search(path, own, capsys)
         assert "### 0001-note " not in cli_search(path, other, capsys)
+
+
+@pytest.mark.parametrize("run", [cli_search, mcp_search])
+def test_switching_stores_preserves_the_first_stores_disk_hits(tmp_path, new_process, capsys, monkeypatch, run):
+    from engmem import section_index
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    path = _write_note(a, "alphaword")
+    _write_note(b, "bravoword")
+    cold = run(a, "alphaword", capsys)
+    assert "alphaword" in cold
+    entry = cache._entry_path(path)[0]
+    saved = entry.read_bytes()
+    new_process()
+    assert "bravoword" in run(b, "bravoword", capsys)
+    assert entry.read_bytes() == saved
+    new_process()
+    monkeypatch.setattr(section_index, "_tokenize_counts", lambda _: pytest.fail("lost store A's cache"))
+    assert run(a, "alphaword", capsys) == cold
+
+
+def test_rebuild_section_text_from_markdown_on_a_disk_hit(tmp_path, new_process, monkeypatch):
+    from engmem import section_index
+    from engmem.spine import load_store
+
+    path = _write_note(tmp_path, "alphaword")
+    with path.open("a", encoding="utf-8") as file:
+        file.write("\nNotes\n-----\n### First\n" + "Пример длинной секции. " * 220 + "\n### Last\nSame text.\n## More\nSame text.\n")
+    doc, = load_store(path.parent).docs
+    cold = section_index.entries_for_doc(doc)
+    assert len(cold) >= 4
+    record = json.loads(cache._entry_path(path)[0].read_bytes())
+    assert all("body" not in item for item in record["payload"]["sections"])
+    new_process()
+    monkeypatch.setattr(section_index, "_tokenize_counts", lambda _: pytest.fail("re-tokenized on disk hit"))
+    assert section_index.entries_for_doc(doc) == cold

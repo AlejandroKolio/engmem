@@ -85,6 +85,7 @@ def test_guide_distinguishes_checkpoint_writes_from_publication_and_search_loggi
     section = guide.partition("### Who can write")[2].partition("### ")[0]
     for term in (
         "manual", "suggest", "auto-checkpoint", "checkpoint TASK_ID --complete REVISION",
+        "checkpoint TASK_ID --reopen REVISION",
         "CLI only", "engmem_create_draft", "engmem_complete_draft",
         "--read-only", "search telemetry", "rejects direct calls",
     ):

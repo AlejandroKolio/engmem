@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -403,12 +402,6 @@ def _records(docs: list[Doc], client: str, key: str | None) -> tuple[list[Doc], 
     return records, near
 
 
-def _names_id(query: str, doc_id: str) -> bool:
-    """Whether `query` holds `doc_id` whole: a longer id that starts or ends with it is not it."""
-    pattern = rf"(?<![a-z0-9-]){re.escape(doc_id.casefold())}(?![a-z0-9-])"
-    return re.search(pattern, query.casefold()) is not None
-
-
 def _found_by(
     rows: list[SessionRow], sessions: dict[str, str | None], records: list[Doc], client: str,
     *, by_id: bool = False,
@@ -425,7 +418,7 @@ def _found_by(
         for record in records:
             if record.id == row.session_id or record.id not in row.surfaced:
                 continue
-            if by_id and not _names_id(row.query, record.id):
+            if by_id and record.id not in row.named:
                 continue
             owner = sessions.get(row.session_id)
             if owner == client:

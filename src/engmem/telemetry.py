@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,18 +37,22 @@ def estimate_tokens(byte_count: int) -> int:
     return math.ceil(byte_count / BYTES_PER_TOKEN_ESTIMATE)
 
 
-# `query` and the scope's names are capped, and a capped row says so; `session_id` is kept
-# whole as the attribution key (ENGMEM-SPEC.md §5, 6c)
-QUERY_RECORD_MAX = 1000
+# the scope's names are capped, and a capped row says so; `session_id` is kept whole as the
+# attribution key (ENGMEM-SPEC.md §5, 6c)
 SCOPE_NAMES_RECORD_MAX = 50
 SCOPE_NAME_RECORD_MAX = SCOPE_NAME_DISPLAY_MAX
 
 
-def _query_fields(query: str) -> dict:
-    """`query`, plus `query_truncated` only when it was cut."""
-    if len(query) <= QUERY_RECORD_MAX:
-        return {"query": query}
-    return {"query": query[:QUERY_RECORD_MAX], "query_truncated": True}
+def _named_ids(query: str, shown: Iterable[str], *, truncated: bool = False) -> list[str]:
+    """The `shown` ids that `query` holds whole: a longer id that starts or ends with one is not
+    it. All the row keeps of what was typed (contracts/output.md, "The row never holds the
+    typed text")."""
+    text = query.casefold()
+    end = r"(?=[^a-z0-9-])" if truncated else r"(?![a-z0-9-])"
+    return [
+        doc_id for doc_id in shown
+        if re.search(rf"(?<![a-z0-9-]){re.escape(doc_id.casefold())}{end}", text)
+    ]
 
 
 def _weak_only_field(weak_only: bool) -> dict:
@@ -100,10 +106,12 @@ def log_search(
     """Appends one JSON line, returning the failure rather than raising."""
     if selection is None:
         selection = _selected(outcome)
-    record = _search_record(query, exact, session_id, channel, n_docs)
+    record = _search_record(exact, session_id, channel, n_docs)
+    surfaced = surfaced_ids(outcome, selection=selection)
     record.update({
         "hits": [{"id": h.doc.id, "score": h.score} for h in outcome.hits],
-        "surfaced": surfaced_ids(outcome, selection=selection),
+        "surfaced": surfaced,
+        "named": _named_ids(query, surfaced),
         "result": _result_label(outcome),
         **_weak_only_field(only_weak_shown(selection)),
     })
@@ -124,10 +132,12 @@ def log_role_search(
     exact: bool = False,
 ) -> OSError | None:
     """`log_search` for a role search, reporting role-filtered hits rather than the word ranking."""
-    record = _search_record(query, exact, session_id, channel, n_docs, role)
+    record = _search_record(exact, session_id, channel, n_docs, role)
+    surfaced = [rh.doc.id for rh in role_hits]
     record.update({
         "hits": [{"id": rh.doc.id, "score": rh.score} for rh in role_hits],
-        "surfaced": [rh.doc.id for rh in role_hits],
+        "surfaced": surfaced,
+        "named": _named_ids(query, surfaced),
         "result": "hit" if role_hits else "miss",
         **_weak_only_field(bool(role_hits) and all(rh.weak for rh in role_hits)),
     })
@@ -135,13 +145,12 @@ def log_role_search(
 
 
 def _search_record(
-    query: str, exact: bool, session_id: str | None, channel: str, n_docs: int,
+    exact: bool, session_id: str | None, channel: str, n_docs: int,
     role: str | None = None,
 ) -> dict:
     return {
         "ts": datetime.now(timezone.utc).isoformat(),
         "engmem_version": __version__,
-        **_query_fields(query),
         **({"exact": True} if exact else {}),
         **({"role": role} if role is not None else {}),
         "session_id": session_id,
@@ -294,8 +303,8 @@ class SessionRow:
     # what the row's search showed, for the usefulness summary's finds (US-15)
     surfaced: tuple[str, ...] = ()
     weak_only: bool = False
-    # what was searched for, for the handoff walkthrough's search by id (US-18)
-    query: str = ""
+    # the shown records its query named by id, for the handoff walkthrough (US-18)
+    named: tuple[str, ...] = ()
 
 
 def _parse_ts(raw: object) -> datetime | None:
@@ -338,7 +347,7 @@ def read_session_rows(jsonl_path: Path) -> list[SessionRow]:
             ts=_parse_ts(record.get("ts")),
             surfaced=_shown_ids(record),
             weak_only=record.get("weak_only") is True,
-            query=record["query"] if isinstance(record.get("query"), str) else "",
+            named=_shown_and_named(record),
         ))
     return rows
 
@@ -346,7 +355,23 @@ def read_session_rows(jsonl_path: Path) -> list[SessionRow]:
 def _shown_ids(record: dict) -> tuple[str, ...]:
     """`surfaced`, what the reader was shown; never `hits`, the ranking, which can name documents
     that were not shown. An id that is not a non-blank string is dropped, never coerced."""
-    surfaced = record.get("surfaced")
-    if not isinstance(surfaced, list):
+    return _ids(record.get("surfaced"))
+
+
+def _shown_and_named(record: dict) -> tuple[str, ...]:
+    """`named`, or for a row written before that field, what its `query` names. Never an id the
+    search did not show; a row with neither field names nothing."""
+    shown = _shown_ids(record)
+    if "named" in record:
+        named = _ids(record["named"])
+        return tuple(doc_id for doc_id in shown if doc_id in named)
+    query = record.get("query")
+    if not isinstance(query, str):
         return ()
-    return tuple(c.strip() for c in surfaced if isinstance(c, str) and c.strip())
+    return tuple(_named_ids(query, shown, truncated=record.get("query_truncated") is True))
+
+
+def _ids(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        return ()
+    return tuple(c.strip() for c in value if isinstance(c, str) and c.strip())
