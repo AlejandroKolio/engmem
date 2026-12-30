@@ -542,10 +542,13 @@ The daily loop runs through three agent slash commands, installed by `engmem ins
   fresh yes. The published 0.5.0 templates omit this final question. After upgrading,
   [refresh each client's instructions](#install-and-connect-an-agent) and restart it.
 - `/engmem.save.quick` — review the decision, reason, rejected alternative, source and short
-  context. The agent marks missing facts as absent. Approve with `ok` or give explicit edits
-  to publish with those edits in one round. The agent skips the YAML and replacement questions.
+  context. The agent marks missing facts as absent. Approve with `ok`. After edits,
+  review the revised text and approve it separately. The agent skips the YAML and replacement questions.
   If a failed write requires changing the ID or text, review and approve the correction.
   The research Reuse Log still requires quotes for cited documents.
+  For an explicit replacement, stop before writing and use the full save.
+  Confirm the old record and the proposed text separately. If only one decision
+  in a multi-decision note changes, see [Replace one decision](#replace-one-decision).
 
 In either workflow a refusal or unclear answer stops publication. Declining the initial
 preview leaves no daily draft. The research draft stays in place. A matching draft can

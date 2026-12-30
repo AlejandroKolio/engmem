@@ -1288,12 +1288,12 @@ from the `cite as` line the start kept.
 
 ### `/engmem.save.quick` (short capture)
 
-One preview, one confirmation: the decision, its reason, the rejected alternative and the
+One confirmation per final preview: the decision, its reason, the rejected alternative and the
 source as labelled lines of the Decision Log, plus 2–4 lines of cold-start primer as the
 context for the next task; Reuse Log, Search Trace and (when the draft has one) Pre-reg as
 for any save; front matter filled automatically, `mode` copied from the draft, status → active. A component the session's material does not contain
-is written as `not stated in the available material.`, never invented. Confirmation
-or explicit edits authorize publication in one round. After a failed write, changes
+is written as `not stated in the available material.`, never invented. Edits require a new preview
+and explicit approval before publication. After a failed write, changes
 to the ID or content require a new preview and approval. A decline or unclear reply
 stops publication and preserves any existing draft. Skip the supersede question.
 In daily mode the record has no Reuse Log and no Search Trace, the front

@@ -88,7 +88,7 @@ reason, send `$engmem-save-quick`. In Claude Code, start with `/engmem` and use
 `/engmem.save.quick` for the preview.
 
 Check the decision, reason and source against the change. Reply **yes** to save or
-**no** to cancel. Edits also count as approval. After a successful save, keep the note's
+**no** to cancel. After edits, review the new preview and confirm again. After a successful save, keep the note's
 `id` and a distinctive name from the preview.
 
 **Open a fresh session** in the same project. Replace `WidgetCache` with that name
@@ -112,6 +112,8 @@ engmem read 20260101-widget-cache --role decisions
 
 Compare the answer with **Reason** and **Source**
 in the Decision Log and open the cited file or commit to verify it.
+
+When replacing an earlier rule, choose the full save and confirm which record it replaces.
 
 For a full task record with lessons and pitfalls, use `$engmem-save` or `/engmem.save`.
 For a guided example with separate demo repositories, follow the
@@ -221,8 +223,8 @@ can suggest a save or checkpoint unfinished work. Neither publishes a decision.
 
 With the templates from engmem 0.6.0, the agent asks whether to publish the final document
 at the end of a full save. The published 0.5.0 templates omit this final question.
-After upgrading, refresh each client's instructions and restart it. A quick save also
-accepts your edits as approval. [Direct CLI and writable MCP calls](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#who-can-write)
+After upgrading, refresh each client's instructions and restart it. The 0.6.0 quick save
+treats edits as approval. Updated templates ask again after edits. [Direct CLI and writable MCP calls](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#who-can-write)
 can publish without checking consent.
 
 [Workspaces](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#workspaces) route projects to separate stores.
