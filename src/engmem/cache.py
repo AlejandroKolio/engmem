@@ -212,11 +212,12 @@ def prune_orphans(current_paths: Iterable[Path], *, directory: Path | None = Non
     if any(path.parent != directory for path in paths):
         return
     root = cache_root()
-    current = (str(root), str(directory), frozenset(str(path) for path in paths))
-    if current == _last_pruned:
-        return
     try:
-        prefix = _path_key(directory.resolve()) + "-"
+        resolved = directory.resolve()
+        current = (str(root), str(resolved), frozenset(str(path) for path in paths))
+        if current == _last_pruned:
+            return
+        prefix = _path_key(resolved) + "-"
         entries = list(root.glob(prefix + "*.json"))
         temps = list(root.glob(prefix + "*.json.*.tmp"))
         temps.extend(root.glob(prefix + "*.json.tmp*"))
