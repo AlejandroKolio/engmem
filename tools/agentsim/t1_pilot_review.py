@@ -8,32 +8,46 @@ from agentsim import live, t1_billing, t1_capture, t1_dialogue, t1_records
 from agentsim.sandbox import Completed
 
 
+def _notes(value):
+    path = Path(value)
+    return "notes" in path.parts and ".." not in path.parts
+
+
 def _lookup_tool(arm, block):
     given = block.get("input") or {}
-    if block.get("name") == "Read" and arm in ("GN", "GN+"):
-        path = Path(given.get("file_path") or "")
-        return "notes" in path.parts[:-1] and ".." not in path.parts
-    if block.get("name") != "Bash":
-        return False
-    command = given.get("command") or ""
-    parts = live._segments(command)
-    if len(parts) != 1:
-        return False
+    name = block.get("name")
+    if arm in ("GN", "GN+") and name in ("Read", "Grep"):
+        path = given.get("path" if name == "Grep" else "file_path")
+        if not path:
+            return "unsupported"
+        return "lookup" if _notes(path) else "other"
+    if name != "Bash":
+        return "other"
+    parts = live._segments(given.get("command") or "")
     if arm == "E":
-        return parts[0][:2] in (["engmem", "search"], ["engmem", "read"])
-    return arm in ("GN", "GN+") and parts[0][0] == "rg"
+        attempted = any(p[:2] in (["engmem", "search"], ["engmem", "read"]) for p in parts)
+    else:
+        attempted = any(p[0] == "rg" for p in parts)
+    if not attempted:
+        return "other"
+    if len(parts) != 1 or (arm != "E" and not any(map(_notes, live._operands(parts[0])))):
+        return "unsupported"
+    return "lookup"
 
 
 def lookup(arm, transcript):
     pending = set()
-    failed = False
+    failed = unsupported = False
     for event in live._json_objects(transcript):
         for block in (event.get("message") or {}).get("content") or []:
             if not isinstance(block, dict):
                 continue
             if event.get("type") == "assistant" and block.get("type") == "tool_use":
-                if block.get("id") and _lookup_tool(arm, block):
+                kind = _lookup_tool(arm, block)
+                if kind == "lookup" and block.get("id"):
                     pending.add(block["id"])
+                elif kind != "other":
+                    unsupported = True
             if event.get("type") == "user" and block.get("type") == "tool_result":
                 key = block.get("tool_use_id")
                 if key in pending:
@@ -43,7 +57,9 @@ def lookup(arm, transcript):
                     failed = True
     if failed:
         return "error"
-    return "unconfirmed" if pending else "absent"
+    if pending:
+        return "unconfirmed"
+    return "unsupported" if unsupported else "absent"
 
 
 def observations(logs):

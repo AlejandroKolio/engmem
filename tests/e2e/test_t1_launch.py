@@ -235,3 +235,18 @@ def test_shutdown_records_interruption_and_restores_handlers(isolated, tmp_path,
     assert account["stop"] == "no confirmed bill for previous call"
     assert account["unpriced_calls"] == 1
     assert Decimal(account["remaining"]) == Decimal("48.90")
+
+
+def test_review_failure_cannot_suppress_pilot_costs_or_print_private_data(isolated, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    seen = fake_transport(monkeypatch)
+
+    def fail(*args):
+        raise ValueError("private content")
+
+    monkeypatch.setattr(t1_launch.t1_pilot_review, "inspect", fail)
+    t1_launch.main(pilot_args(tmp_path, config(isolated)))
+    summary = json.loads(capsys.readouterr().out)
+    assert len(seen) == 22 and summary["within_budget"] and summary["pilot_usd"] > 0
+    assert summary["review_error"] and "review" not in summary
+    assert "private content" not in str(summary)

@@ -76,3 +76,23 @@ def test_decline_a_mismatched_c_call(tmp_path):
     path.write_text(json.dumps(raw))
     with pytest.raises(ValueError, match="disagrees"):
         review.inspect(tmp_path, data)
+
+
+@pytest.mark.parametrize("given,expected", [
+    ({"path": "notes", "pattern": "retry"}, "ok"),
+    ({"path": "/tmp/repo/notes/decision.md", "pattern": "retry"}, "ok"),
+    ({"path": "src", "pattern": "notes"}, "absent"),
+    ({"pattern": "retry"}, "unsupported"),
+])
+def test_grep_scopes(given, expected):
+    tool = event("assistant", type="tool_use", id="q", name="Grep", input=given)
+    assert review.lookup("GN+", tool + "\n" + result()) == expected
+
+
+@pytest.mark.parametrize("command", ["rg --version", "rg notes src", "rg token", "cd repo && rg token notes"])
+def test_other_rg_uses_are_not_confirmed_note_lookups(command):
+    assert review.lookup("GN", request(command) + "\n" + result()) == "unsupported"
+
+
+def test_compound_engmem_call_needs_review():
+    assert review.lookup("E", request("engmem search x | head") + "\n" + result()) == "unsupported"

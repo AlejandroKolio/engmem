@@ -176,7 +176,10 @@ def _run(args):
     if args.stage == "pilot":
         logs = t1_offline.decode(json.loads(path.read_bytes()), "pilot")
         result.update(t1_records.pilot(logs, budget=limits.budget_usd, judging=limits.judging_usd))
-        result["review"] = t1_pilot_review.inspect(path.parent, logs)
+        try:
+            result["review"] = t1_pilot_review.inspect(path.parent, logs)
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RuntimeError):
+            result["review_error"] = "Review unavailable. Inspect the private pilot archive before continuing."
     return result
 
 

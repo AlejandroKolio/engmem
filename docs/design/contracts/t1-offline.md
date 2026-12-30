@@ -414,23 +414,26 @@ PYTHONPATH=tools .venv/bin/python -m agentsim.t1_launch review "$PILOT_DIRECTORY
 
 * `c_lookups` counts the two initial C calls in each writing arm. For E it
   looks for a simple EngMem search or read. For GN and GN+ it looks for a
-  simple rg invocation or Read of a file under notes. The normalizer pairs
+  simple rg, Read or Grep with an explicit notes path. The normalizer pairs
   the tool-use ID with a later tool result. `ok` means at least one result
   without an error flag, `error` means only failures or failures plus
-  unresolved attempts, `unconfirmed` means no matched result, and `absent`
+  unresolved attempts, `unconfirmed` means no matched result, `unsupported` means the tool
+  or scope could not be verified, and `absent`
   means no recognized attempt. A tool can succeed without finding a note.
   Pipelines and other unsupported command forms can require manual review.
 * `billing` compares the increase over each previous session counter with
   the cost from that call's tokens using Layer 2's frozen prices and
   inclusive 0.5–2 agreement range. Inspect `suspect_resumes`,
   `unchecked_resumes` and `missing_usage` against provider evidence. Counts
-  do not prove which billing convention the client uses. No estimated
+  cannot prove the billing convention, even with zero suspect resumes. No estimated
   amount is substituted for a reported bill.
 * `correct_controls` counts correct N answers. Check unexpected successes
   for information crossing session boundaries. `save_stops` counts sessions
   receiving the simulator's stop reply. `dialogue_deviations` counts events,
   and `written_sessions` counts sessions with an observed record.
 
+If the review cannot be calculated, the launch summary retains the pilot
+costs and shows `review_error`. Review the private files before continuing.
 Resolve unexpected counts before authorizing a main run. These diagnostics
 preserve the registered rules for the pilot, blind grading and cost ratios.
 Always inspect `within_budget` in the pilot JSON. A successful command alone
