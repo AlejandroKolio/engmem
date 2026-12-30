@@ -207,3 +207,19 @@ def test_interrupted_chain_is_never_retried_or_silently_excluded(tmp_path):
     with pytest.raises(ValueError, match="incomplete"):
         t1_runner.assemble(out)
     assert len(homes) == 3 and not (out / "pilot.json").exists()
+
+
+@pytest.mark.parametrize("code", [125, 127])
+def test_unconfirmed_process_exit_or_missing_isolator_stops_collection(tmp_path, code):
+    calls = []
+
+    def fixture(box, checkout, request):
+        calls.append(request)
+        return Completed("", "", code, 1)
+
+    out = tmp_path / "private"
+    with pytest.raises(RuntimeError, match="transport"):
+        t1_runner.collect_chain(example("GN+"), out, fixture, label)
+    assert len(calls) == 1
+    assert (out / "call-001.json").exists()
+    assert not (out / "snapshot-001.json").exists()

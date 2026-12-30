@@ -79,6 +79,8 @@ class _Collector:
             self.calls += 1
             _write(self.private / f"call-{self.calls:03}.json",
                    dict(step=step, request=asdict(request), response=asdict(done)))
+            if done.returncode in (125, 127):
+                raise RuntimeError(f"T1 transport unavailable or not quiescent ({done.returncode})")
             after = self.snapshot()
             _write(self.private / f"snapshot-{self.calls:03}.json", asdict(after))
             turn = t1_capture.parse(done)
