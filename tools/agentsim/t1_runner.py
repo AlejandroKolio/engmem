@@ -177,7 +177,7 @@ def completed(directory: Path):
     return rows
 
 
-def assemble(directory: Path):
+def verified_batch(directory: Path):
     directory = check_allowed(directory)
     manifest = _manifest(directory)
     stage = manifest["stage"]
@@ -189,16 +189,24 @@ def assemble(directory: Path):
     batch = dict(manifest, chains=rows)
     for log in t1_offline.decode(batch, stage):
         t1_records.assess(log)
-    path = directory / f"{stage}.json"
+    return batch
+
+
+def assemble(directory: Path):
+    directory = check_allowed(directory)
+    batch = verified_batch(directory)
+    path = directory / (batch["stage"] + ".json")
     _write(path, batch)
     return path
 
 
 def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chain.Label, *,
-                  check_complete=None, correct_label=None):
+                  check_complete=None, correct_label=None, registration=None):
     runs = t1.plan(stage)
     directory = check_allowed(directory)
     directory.mkdir(mode=0o700, exist_ok=False)
+    if registration is not None:
+        _write(directory / "registration.json", registration)
     _write(directory / "plan.json", dict(stage=stage, plan_sha256=t1.summary()["plan_sha256"]))
     seen = set()
     count = 0

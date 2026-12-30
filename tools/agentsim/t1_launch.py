@@ -1,0 +1,104 @@
+"""Inspect the frozen T1 design or run one explicitly authorized stage with an external isolator."""
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import engmem
+from agentsim import live, t1, t1_control, t1_offline, t1_process, t1_records, t1_report, t1_runner
+from agentsim.sandbox import ENGMEM_BIN, REPO_ROOT, check_allowed
+from agentsim.t1_operator import Operator
+
+
+def revision():
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=REPO_ROOT, text=True).strip()
+
+    if Path(engmem.__file__).resolve().parent != REPO_ROOT / "src/engmem" or not ENGMEM_BIN.is_file():
+        raise ValueError("use this checkout's editable install and CLI")
+    paths = ("src/engmem", "pyproject.toml", "uv.lock")
+    if git("diff", "--name-only", t1.PRODUCT_REVISION, "--", *paths):
+        raise ValueError("the product differs from frozen P0")
+    if git("status", "--porcelain", "--untracked-files=all", "--", *paths, "tools/agentsim"):
+        raise ValueError("commit or isolate product and harness changes before registration")
+    return git("rev-parse", "HEAD")
+
+
+def template(isolator: Path | None):
+    binary = digest = None
+    if isolator is not None:
+        if not isolator.is_absolute() or not isolator.is_file() or not os.access(isolator, os.X_OK):
+            raise ValueError("supply an absolute path to the executable isolator")
+        binary = str(isolator.resolve(strict=True))
+        with open(binary, "rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return dict(harness=revision(), isolator=binary, isolator_sha256=digest, model=live.DEFAULT_MODEL,
+                judge=t1_report.JUDGE, limits=dict(cutoff=None, budget_usd=None, judging_usd=None,
+                                                 per_call_usd=None, product=t1.PRODUCT_REVISION,
+                                                 plan_sha256=t1.summary()["plan_sha256"]))
+
+
+def _registration(data):
+    if not isinstance(data, dict) or not data.get("isolator"):
+        raise ValueError("an approved isolator is required")
+    expected = template(Path(data["isolator"]))
+    limits = t1_control.Limits(**data["limits"])
+    if data != dict(expected, limits=data["limits"]):
+        raise ValueError("registration differs from this build, isolator or pinned models")
+    return limits
+
+
+def pilot_evidence(directory, registration):
+    directory = check_allowed(directory)
+    if json.loads((directory / "registration.json").read_bytes()) != registration:
+        raise ValueError("pilot registration differs")
+    accounting = json.loads((directory / "accounting.json").read_bytes())
+    if accounting["limits"] != registration["limits"] or accounting["stop"] or accounting["unpriced_calls"]:
+        raise ValueError("pilot accounting incomplete")
+    batch = t1_runner.verified_batch(directory)
+    if batch["stage"] != "pilot":
+        raise ValueError("expected a complete pilot")
+    return batch
+
+
+def _run(args):
+    data = json.loads(args.registration.read_bytes())
+    limits = _registration(data)
+    pilot = pilot_evidence(args.pilot, data) if args.stage == "confirmatory" else None
+    transport = t1_process.make_transport(Path(data["isolator"]))
+    operator = Operator(sys.stdin, sys.stderr)
+    path = t1_control.collect(args.stage, args.out, transport, operator.label, limits, pilot=pilot,
+                              correct_label=operator.correct_label, registration=data)
+    result = {"stage": args.stage, "archive": str(path)}
+    if args.stage == "pilot":
+        logs = t1_offline.decode(json.loads(path.read_bytes()), "pilot")
+        result.update(t1_records.pilot(logs, budget=limits.budget_usd, judging=limits.judging_usd))
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="stage", required=True)
+    commands.add_parser("check").add_argument("--isolator", type=Path)
+    for stage in ("pilot", "confirmatory"):
+        cmd = commands.add_parser(stage, allow_abbrev=False)
+        cmd.add_argument("--registration", type=Path, required=True)
+        cmd.add_argument("--out", type=Path, required=True)
+        cmd.add_argument("--execute", action="store_true", required=True,
+                         help="invoke the registered isolator for this stage, which may incur costs")
+        if stage == "confirmatory":
+            cmd.add_argument("--pilot", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        result = template(args.isolator) if args.stage == "check" else _run(args)
+        print(json.dumps(result, indent=2, allow_nan=False))
+    except (OSError, OverflowError, ValueError, RuntimeError, TypeError, KeyError, subprocess.CalledProcessError) as error:
+        parser.error(ascii(str(error)))
+
+
+if __name__ == "__main__":
+    main()

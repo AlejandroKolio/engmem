@@ -93,7 +93,8 @@ def open_stage(stage: str, limits: Limits, pilot=None) -> Meter:
                              Decimal(200) - Decimal(str(limits.judging_usd))), reserve_missing=True)
 
 
-def collect(stage: str, directory: Path, transport, label, limits: Limits, *, pilot=None, correct_label=None):
+def collect(stage: str, directory: Path, transport, label, limits: Limits, *, pilot=None, correct_label=None,
+            registration=None):
     meter = open_stage(stage, limits, pilot)
 
     def finish():
@@ -103,4 +104,4 @@ def collect(stage: str, directory: Path, transport, label, limits: Limits, *, pi
         meter.check_complete()
 
     return t1_runner.collect_stage(stage, directory, meter.guard(transport), label,
-                                   check_complete=finish, correct_label=correct_label)
+                                   check_complete=finish, correct_label=correct_label, registration=registration)
