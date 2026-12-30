@@ -796,3 +796,8 @@ kind the higher score wins. A superseded document tied with the third hit would 
 place on the `(weak, -score, -date, id)` order `scoring` actually sorts by, and its redirect is
 dropped. The failure is silence about a stale document, never handing one over, and closing it
 would mean restating `scoring`'s sort key in the renderer.
+
+Search reports incomplete loads before the results. It lists up to three
+failed file names on ordinary local searches. Strict repository filters and
+read-only MCP return the count alone because an unreadable file might be
+outside the requested scope or contain a draft.

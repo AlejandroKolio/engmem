@@ -32,3 +32,10 @@ def test_both_channels_disclose_partial_results_without_external_names(damaged, 
         assert ("broken.md" in result) is not strict
     if strict:
         assert "broken.md" not in cli.err + capsys.readouterr().err
+
+
+def test_read_only_never_names_an_unparseable_file(damaged):
+    msg = rpc.tools_call_msg(1, arguments={"query": "absent"})
+    _, frames, _ = rpc.run(damaged, msg, read_only=True)
+    text = rpc.text(frames[0]["result"])
+    assert "incomplete" in text and "broken.md" not in text

@@ -340,7 +340,7 @@ def _sessions_findings(choice: StoreChoice, agent: str, local: bool) -> list[Fin
         loaded = load_store(sessions)
         if loaded.scan_error or loaded.errors:
             names = ", ".join(_escape_controls(p.path.name) for p in loaded.errors[:3])
-            detail = names or "directory scan failed"
+            detail = f"{loaded.n_failed} failed, {names}" if names else "directory scan failed"
             listing = Finding(Status.ERROR, "sessions", f"incomplete load ({detail}), check the store")
         else:
             listing = Finding(Status.OK, "sessions", f"{sessions} — readable, {documents} document(s)")

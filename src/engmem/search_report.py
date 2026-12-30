@@ -165,6 +165,8 @@ def named_ids(docs: list[Doc], limit: int) -> str:
 
 def drafts_note(drafts: list[Doc]) -> str:
     ids = named_ids(drafts, DRAFTS_NAMED_MAX)
+    if all(validate_doc_id(d.id) for d in drafts):
+        return f"unsaved drafts also match: {ids}"
     # one text on both channels: a search's result lines are the same on CLI and MCP (AC-09.4)
     return (
         f"unsaved drafts also match (not reviewed at save, not ranked, not citable): {ids} -- "
@@ -393,7 +395,7 @@ def compose(
     failed = [p for p in loaded.errors if p.category != "conflict"]
     if failed:
         names = ""
-        if not (scope and scope.strict_repo):
+        if name_drafts and not (scope and scope.strict_repo):
             names = " (" + ", ".join(_escape_controls(p.path.name) for p in failed[:3]) + ")"
         before.append(
             f"warning: incomplete results, {len(failed)} document(s) could not be loaded{names}"

@@ -235,3 +235,11 @@ def test_invalid_draft_ids_are_counted_but_not_injected(checkout, store, capsys)
     for result in (_status(capsys, store)[1], json.dumps(_hook(capsys, store)), drafts_note(drafts)):
         assert marker not in result
         assert "known-good" in result and "1 invalid" in result and "sessions/" in result
+
+
+def test_no_read_suggestion_when_all_names_are_hidden(store):
+    from engmem.search_report import drafts_note
+
+    _doc(store, "not valid", repos=f"[{REPO}]")
+    message = drafts_note(unsaved_drafts.unsaved_drafts(store, REPO))
+    assert "invalid" in message and "engmem read" not in message
