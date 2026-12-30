@@ -355,7 +355,9 @@ def cmd_supersede(args: argparse.Namespace) -> int:
 
 
 def cmd_conflicts(args: argparse.Namespace) -> int:
-    lines, incomplete = conflicts.review(resolve_store(args.store), args.doc, args.repo, args.limit)
+    lines, incomplete = conflicts.review(
+        resolve_store(args.store), args.doc, args.repo, args.limit, entity=args.entity
+    )
     for line in lines or ["No candidates found by metadata overlap."]:
         print(line)
     return int(incomplete)

@@ -553,3 +553,29 @@ def test_bad_decision_edges_leave_no_lock(store, cycle):
     with pytest.raises(drafts.WriteRefused, match="decision cycle" if cycle else "missing successor"):
         drafts.complete_draft(store, DOC_ID, _with_decisions(edge), version_of(original), drafts.CLI)
     assert list(target.parent.iterdir()) == [target] and target.read_bytes() == original
+
+
+def test_cross_repo_replacement_requires_current_version_and_resumes_without_third_record(store):
+    prior = store / "sessions" / "old-retry.md"
+    prior.write_text(ACTIVE.replace(DOC_ID, "old-retry"), encoding="utf-8")
+    old_version = version_of(prior.read_bytes())
+    drafts.create_draft(store, DOC_ID, DRAFT, drafts.CLI)
+    target = prior.with_name(f"{DOC_ID}.md")
+    version = version_of(target.read_bytes())
+    new = ACTIVE.replace("orders-api", "storefront").replace(
+        "status: active", f"status: active\nsupersedes: old-retry@{old_version}"
+    )
+    prior.write_bytes(prior.read_bytes() + b"\nChanged\n")
+    with pytest.raises(drafts.WriteRefused, match="predecessor"):
+        drafts.complete_draft(store, DOC_ID, new, version, drafts.CLI)
+    assert version_of(target.read_bytes()) == version
+    current = version_of(prior.read_bytes())
+    drafts.complete_draft(store, DOC_ID, new.replace(old_version, current), version, drafts.CLI)
+    from engmem.integrity import integrity_errors
+    assert "pending replacement" in str(integrity_errors(store))
+    args = {"id": "old-retry", "superseded_by": DOC_ID, "expected_version": current}
+    for _ in range(2):
+        result, error = rpc.call(store, name="engmem_mark_superseded", arguments=args)
+        assert not error, result
+    assert not integrity_errors(store)
+    assert set(prior.parent.iterdir()) == {prior, target}

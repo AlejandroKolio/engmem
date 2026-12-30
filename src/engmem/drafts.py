@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -362,9 +362,16 @@ def complete_draft(
     `WriteRefused`."""
     check_write_input(doc_id, content=content, expected_version=expected_version)
     target = resolve_write_target(store, doc_id)
-    # held from the first look at the document to the replace: two completions of one
-    # draft can no longer both see `status: draft` and both commit
-    with locked(target, doc_id, surface):
+    targets = [target]
+    try:
+        fields = links.parse_links(content, doc_id)
+    except (ValueError, yaml.YAMLError):
+        fields = None
+    if fields and fields.predecessor:
+        targets.append(resolve_write_target(store, fields.predecessor))
+    with ExitStack() as locks:
+        for path in sorted(targets, key=lambda p: p.name):
+            locks.enter_context(locked(path, path.stem, surface))
         doc, daily = _complete_draft_locked(target, doc_id, content, expected_version, surface)
 
     message = f"completed sessions/{doc_id}.md (status: draft -> active)"
@@ -372,6 +379,26 @@ def complete_draft(
     for note in [*_snapshot_notes(doc), *citation_notes, *conflicts.publication_notes(store, doc.id)]:
         message += f"\n{note}"
     return message
+
+
+def _check_predecessor(target: Path, reference: str) -> None:
+    name, version = split_reference(reference)
+    loaded = load_store(target.parent)
+    prior = next((doc for doc in loaded.docs if doc.id == name), None)
+    if (
+        not prior or prior.status != "active" or prior.path.stem != name
+        or name in loaded.duplicate_ids or prior.superseded_by or not prior.body.strip()
+        or any(d.id != target.stem and d.status == "active" and d.supersedes
+               and split_reference(d.supersedes)[0] == name for d in loaded.docs)
+    ):
+        raise WriteRefused("cannot confirm a unique active predecessor, check doctor --integrity")
+    try:
+        data = confined.read_bytes(prior.path, confined.SESSION_DEPTH)
+        fields = links.parse_links(data.decode("utf-8-sig"), name)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise WriteRefused("cannot verify predecessor") from exc
+    if not fields.explicit_id or fields.status != "active" or version_of(data) != version:
+        raise WriteRefused("predecessor changed or unverified, review and confirm the exact version")
 
 
 def _complete_draft_locked(
@@ -447,6 +474,8 @@ def _complete_draft_locked(
                     check_proposed_decisions(target.parent.parent, proposed)
                 except ValueError as exc:
                     raise WriteRefused(f"cannot validate decisions: {exc}") from exc
+            if doc.supersedes:
+                _check_predecessor(target, doc.supersedes)
             refuse_if_changed_since_read(target, existing, doc_id, surface.again.capitalize())
             commit(tmp_path, target)
     # BaseException, not WriteRefused: `commit` chmods and replaces, so it can raise

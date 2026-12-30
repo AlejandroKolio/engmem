@@ -1375,3 +1375,13 @@ rows outnumber recorded search deliveries for this session.
 If the first search lost its cost entry and the second lost its telemetry entry, each
 log has one row. The total includes only the second response and the counts give no
 warning about the first. An unreadable log makes the summary exit with code 2.
+
+### Review a replacement across repositories
+
+Before saving a storefront rule, check a permitted orders repository with
+`engmem conflicts --entity OrderRequest --repo orders`. Read the candidate.
+Choose whether the new rule replaces, complements or is unrelated to it.
+A shared name alone cannot decide. For a replacement, confirm the exact
+`id@version` and the final text in full save. If publication succeeded but
+the old status was never updated, inspect `engmem doctor --integrity`
+and resume the link after confirmation. Do not publish another record.
