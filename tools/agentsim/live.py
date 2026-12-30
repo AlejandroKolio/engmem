@@ -694,32 +694,106 @@ def _version(agent: LiveAgent) -> str:
 _CHAIN = re.compile(r"&&|\|\||;|\||\n")
 
 
-_DRAFT_COMMAND = r"engmem[ \t]+draft[ \t]+(?:create|complete)\b[\w./:@= \t-]*"
-_LITERAL_INPUT = re.compile(
-    rf"""[ \t]*(?P<consumer>{_DRAFT_COMMAND}|cat[ \t]*)<<[ \t]*(?P<quote>['"])(?P<tag>\w+)(?P=quote)"""
-    rf"[ \t]*(?P<pipe>\|[ \t]*{_DRAFT_COMMAND})?[ \t]*"
-)
+_DRAFT = re.compile(r"\s*(?:\w+=[^\s'\"$`]*\s+)*engmem\s+draft\s+(?:create|complete)(?=\s|\Z)")
+_PIPED_TO_DRAFT = re.compile(r"\s*\|\s*engmem\s+draft\s+(?:create|complete)(?=\s|\Z)")
+_MARKER = re.compile(r"""<<(?P<dash>-?)[ \t]*(?:'(?P<single>[^'\n]+)'|"(?P<double>[^"\n]+)"|\\(?P<escaped>[\w.-]+)|(?P<bare>[\w.-]+))(?=[\s;&|<>()]|\Z)""")
+
+
+@dataclass
+class _Document:
+    """A here-document whose marker is read and whose body starts after the line."""
+
+    tag: str
+    literal: bool
+    dash: bool
+    consumer: str
+    end: int
+
+    def is_draft_text(self, line_end: str) -> bool:
+        consumer = self.consumer.replace("\\\n", " ")
+        rest = line_end.replace("\\\n", " ")
+        return self.literal and bool(
+            _DRAFT.match(consumer) or (consumer.strip() == "cat" and _PIPED_TO_DRAFT.match(rest))
+        )
+
+
+def _body_end(command: str, start: int, document: _Document) -> int | None:
+    """Where the line that closes `document` ends, or None when no line does."""
+    while start < len(command):
+        stop = command.find("\n", start)
+        stop = len(command) if stop < 0 else stop
+        line = command[start:stop]
+        if (line.lstrip("\t") if document.dash else line) == document.tag:
+            return stop
+        start = stop + 1
+    return None
 
 
 def _without_draft_text(command: str) -> str:
-    """Recognize the two quoted, non-expanding input forms from the save template."""
+    """The command without the literal documents given to `engmem draft create|complete`. It follows
+    quotes, `$(...)`, comments and here-documents only as far as needed to find a marker the shell
+    would act on. Whatever it cannot follow to the end is returned whole, so it is still checked."""
     if "<<" not in command:
         return command
-    lines = command.split("\n")
-    kept = []
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        kept.append(line)
-        index += 1
-        match = _LITERAL_INPUT.fullmatch(line)
-        if not match or (match["consumer"].strip() == "cat") != bool(match["pipe"]):
-            continue
-        try:
-            index = lines.index(match["tag"], index) + 1
-        except ValueError:
-            return command
-    return "\n".join(kept)
+    text = command.replace("\r\n", "\n")
+    kept, copied = [], 0
+    nesting: list[tuple[str, int]] = []  # an open `"` or `(` and where the command around it began
+    waiting: list[_Document] = []
+    begin = index = 0
+    while index < len(text):
+        char = text[index]
+        quoted = bool(nesting) and nesting[-1][0] == '"'
+        if char == "\\":
+            index += 2
+        elif char == '"':
+            begin = nesting.pop()[1] if quoted else begin
+            if not quoted:
+                nesting.append(('"', begin))
+            index += 1
+        elif text.startswith("$(", index) or (char == "(" and not quoted):
+            nesting.append(("(", begin))
+            index += 2 if char == "$" else 1
+            begin = index
+        elif quoted:
+            index += 1
+        elif char == "'":
+            close = text.find("'", index + 1)
+            if close < 0:
+                return command
+            index = close + 1
+        elif char == ")" and nesting:
+            begin = nesting.pop()[1]
+            index += 1
+        elif char == "#" and (index == 0 or text[index - 1] in " \t\n;&|("):
+            stop = text.find("\n", index)
+            index = len(text) if stop < 0 else stop
+        elif text.startswith("<<<", index):
+            index += 3
+        elif text.startswith("<<", index):
+            marker = _MARKER.match(text, index)
+            if not marker:
+                return command
+            tag = marker["single"] or marker["double"] or marker["escaped"] or marker["bare"]
+            waiting.append(_Document(tag, marker["bare"] is None, bool(marker["dash"]), text[begin:index], marker.end()))
+            index = marker.end()
+        elif char == "\n":
+            line_end = index
+            for document in waiting:
+                stop = _body_end(text, index + 1, document)
+                if stop is None:
+                    return command
+                if document.is_draft_text(text[document.end:line_end]):
+                    kept.append(text[copied:index])
+                    copied = stop
+                index = stop
+            # after a body, `index` is at the newline that ends its closing line
+            index += 1
+            waiting, begin = [], index
+        else:
+            index += 1
+            if char in ";|" or (char == "&" and text[index - 2:index - 1] not in ("<", ">") and text[index:index + 1] != ">"):
+                begin = index
+    return command if nesting or waiting else "".join(kept) + text[copied:]
 
 
 def _search_paths(args: list[str]) -> list[str]:
@@ -733,7 +807,11 @@ def _search_paths(args: list[str]) -> list[str]:
             arg.startswith("--") and "=" in arg
         ):
             cursor += 1
-        elif arg.startswith(("-", "<", ">")) or any(c in arg for c in "$`*?[<>"):
+        elif arg == "--" and cursor + 1 < len(args):
+            return args[:cursor] + args[cursor + 2:]
+        elif arg.startswith(("-", "<", ">")) or any(c in arg for c in "$`"):
+            break
+        elif any(c in arg for c in "*?[<>") and not re.search(r"\s", arg):  # a word with a space was quoted
             break
         else:
             return args[:cursor] + args[cursor + 1:]
@@ -889,6 +967,9 @@ def engmem_calls(calls: list[dict]) -> int:
     return count
 
 
+_REDIRECTION = re.compile(r"[0-9]*(?:>>?|<)|&>>?")
+
+
 def read_violations(calls: list[dict], root: Path, cwd: Path, store: Path | None) -> list[str]:
     """Every path a tool call names (`~` and `$HOME` are the sandbox HOME) that lies outside the sandbox `root`
     or reaches Claude Code's `~/.claude*`; for E (`store` given), a store path not read by engmem."""
@@ -902,12 +983,10 @@ def read_violations(calls: list[dict], root: Path, cwd: Path, store: Path | None
         command = given.get("command") if isinstance(given.get("command"), str) else ""
         for words in _segments(command):
             program = next((word for word in words if not _ASSIGNMENT.match(word)), "")
-            operands = _operands(words)
-            for index, word in enumerate(operands):
-                if word == "/dev/null" and index and re.fullmatch(r"[0-9]*>>?", operands[index - 1]):
-                    continue
-                if path := _path_like(word):
-                    named.append((path, program))
+            discarded = all(_REDIRECTION.fullmatch(before) for before, word in zip(["", *words], words)
+                            if word == "/dev/null")
+            named += [(p, program) for word in _operands(words) if not (discarded and word == "/dev/null")
+                      for p in [_path_like(word)] if p]
         for path, program in named:
             targets = _targets(path, cwd, home)
             if targets is None:
