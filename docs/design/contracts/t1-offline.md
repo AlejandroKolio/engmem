@@ -20,13 +20,75 @@ The pilot takes the first case in each family, once per arm. The subsequent run
 uses 40 fresh runs per family and arm, including fresh attempts of those two cases.
 Keep the batches separate. Randomization uses Python 3.11 and seed 20261111.
 
-The external collector must start each chain with an empty store and a fresh checkout,
-enforce the sandbox, inspect actual file changes between sessions, and capture the
-tool trace and client bills. It must not expose any other step's prompt. Use
-`agentsim.t1.plan(stage)` on the controller and pass only `run.prompt(step)` and
-`run.tools(step)` for that session. An allowlist alone is insufficient isolation.
-The collector and live launch are outside this offline tool. Do not use the older
-Layer 2 live command to run this design.
+## Local rehearsal and collection
+
+Run the following command to exercise the collector using Git, the installed
+EngMem CLI and synthetic responses. It runs eight disposable chains, prints
+only a summary, deletes the temporary evidence and never starts a model.
+A successful rehearsal is not a pilot result.
+
+```sh
+PYTHONPATH=tools .venv/bin/python -m agentsim.t1_rehearse
+```
+
+The controller in `t1_runner` starts each chain with an empty store and a fresh
+checkout. It installs E into a private home, checks daily mode, and gives GN
+and GN+ an empty notes directory. It records file changes, memory carry-over,
+tool reads, independently observed model and session IDs, and billed usage.
+A and B may fail without preventing C. A memory carry-over blocks the next
+session. C's lookups and answer are measured before its save. Only the current
+prompt and the permitted tool list are sent on each new session.
+
+For a separately authorized run, supply the following to
+`t1_control.collect(stage, directory, transport, label, limits, pilot=...)`.
+There is no provider or live launch in the rehearsal.
+
+* `limits` is a `t1_control.Limits` with the owner's cutoff date, overall USD
+  budget, estimated adjudication cost, single-call ceiling, plan digest and
+  product revision. The date records the chosen build cutoff. Confirm the
+  installed executable and product sources match the frozen revision before use.
+  Do not use the older Layer 2 command. The first stage is pilot. Pass the
+  actual decoded pilot JSON object for confirmatory, never fixture data.
+* `transport` is the adapter from `t1_process.make_transport` for an explicitly
+  chosen absolute executable on Linux or macOS. The executable receives one
+  JSON line on stdin with prompt, tools, resume, model, max_turns, timeout and
+  max_usd. It returns provider stream JSON on stdout and diagnostics on stderr.
+  It must authenticate separately, isolate the filesystem and network, block
+  access to the controller, prior sandboxes and answer keys, enforce the tool
+  scope and per-call budget, and contain descendants that leave its process
+  group. No secrets are passed by the controller. A private HOME and a tool
+  allowlist alone cannot provide this isolation. No such service is bundled.
+* `label(text)` is an independent annotator returning a pair of question kind
+  and exact displayed document (null outside a final preview). It sees only
+  the final message of a save turn. Use the event labels below. It must not
+  add facts, edit messages or supply arbitrary simulated answers. Review label
+  quality before the pilot. The controller applies the fixed reply table.
+
+The controller reserves the single-call ceiling before each request, subtracts
+increments of the provider's session total, and stops on a lost counter or
+overrun. This local check cannot undo a provider charge. Keep the approved
+limit enforced by the external service. A missing bill after a real call
+requires reconciliation before further spending. The independent analysis
+of existing logs still retains incomplete billing as prescribed below.
+
+## Private evidence and recovery
+
+Use a fresh private destination in a permitted temporary root outside the
+checkout. The collector refuses to reuse it. Directory names are ordered
+chain indices. Each chain contains the request and raw result for every call,
+the corresponding file snapshot, any save labels, completed step records,
+a chain record and its SHA-256 receipt. Treat these as sensitive. They may
+contain task answers, command output and local paths. Restrict access and
+retain them only for the agreed audit period.
+
+`t1_runner.completed(directory)` reads the verified prefix after a failure.
+`interrupted.json` identifies where the stage stopped. Keep the failed
+chain for review. There is no automatic replay of chargeable calls and no
+silent exclusion of a failed chain. `t1_runner.assemble(directory)` can
+reconstruct a missing aggregate from the complete set of receipts after
+the ready marker. It refuses to overwrite an existing batch. A partial
+stage requires an explicit protocol decision before any rerun. Receipts
+detect accidental changes, not malicious replacements of an entire archive.
 
 ## Input and local checks
 
@@ -94,8 +156,8 @@ Judge C independently of those failures. A later save cannot invalidate C.
 A memory refusal removes the cost pair. A prohibited memory read retains billed usage.
 
 Treat publication without approval, continuing after a stop and multiple
-publications as observed agent behavior. Count affected chains separately from
-the answer grade and billed usage. Invalid labels, inconsistent billing, or
+publications as observed agent behavior. Count chains for unapproved publications and continuing after stop.
+Count sessions for multiple publications. None of these changes the answer grade or billed usage. Invalid labels, inconsistent billing, or
 a simulated user departing from the script are collector errors. A failed
 save may end at an unanswered question.
 
