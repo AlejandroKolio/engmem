@@ -222,22 +222,32 @@ _STATUS_LABEL = re.compile(
 )
 
 
+_ADR_ID = re.compile(r"^(?:adr-|adr\d+\b|\d{4}(?:-|$))", re.I)
+_STATUS_ROW = re.compile(r"^[ \t]*\|[ \t*]*Status[ \t*:]*\|([^|\n]*)\|", re.I | re.M)
+
+
 def _import_status(body: str, doc_id: str) -> tuple[str, str | None]:
-    headers = [s.body for s in split_sections(body) if s.heading.casefold() == "status"]
+    headers = [
+        s.body for s in split_sections(body) if s.heading.rstrip(": ").casefold() == "status"
+    ]
     labels = [m.group(1) for m in _STATUS_LABEL.finditer(preamble(body))]
-    values = [value.strip().strip("*").strip() for value in labels + headers]
+    rows = _STATUS_ROW.findall(body)
+    values = [value.strip().strip("*").strip() for value in labels + headers + rows]
     if not values:
         return "active", None
     if len(values) != 1:
         return "skip", "ambiguous status"
     value = values[0]
-    if value.casefold() == "accepted":
+    if re.fullmatch(r"accepted(?: \(\d{4}-\d{2}-\d{2}\))?\.?", value, re.I):
         return "active", value
-    if not headers and not re.match(r"^(?:adr-?)?\d+(?:-|$)", doc_id, re.I):
-        legacy = re.match(r"^(?:active|delivered|in progress|superseded)\b", value, re.I)
+    if not (headers or rows or _ADR_ID.match(doc_id)):
+        legacy = re.fullmatch(
+            r"(?:active|delivered|in progress)(?: [—–] (?:see|supersedes|this superseded) .+)?"
+            r"|superseded\b.*", value, re.I
+        )
         if not value or (legacy and _PREAMBLE_STATUS_RE.search(preamble(body))):
             return _derive_status(body)
-    return "skip", "unaccepted or unknown status"
+    return "skip", "unaccepted or unknown status, expected Accepted"
 
 
 def _derive_status(body: str) -> tuple[str, str | None]:

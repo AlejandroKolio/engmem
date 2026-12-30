@@ -472,3 +472,24 @@ def test_b01_rejection_keeps_exact_draft_for_retry(
     if prior:
         code, message = _cli(capsys, monkeypatch, store, None, "history", "beacon-retry")
         assert code == 0 and "prior-rule.md" in message
+
+
+def test_identical_copies_elsewhere_do_not_block_a_decision(store, capsys, monkeypatch):
+    prior = write_file(
+        store / "sessions", "prior-rule.md",
+        _with_decisions(_ONE.replace("beacon-retry", "prior-retry")).replace(DOC_ID, "prior-rule"),
+    )
+    (prior.parent / "prior-rule 2.md").write_bytes(prior.read_bytes())
+    code, out = _cli(capsys, monkeypatch, store, DRAFT, "draft", "create", DOC_ID)
+    assert code == 0, out
+    args = ("draft", "complete", DOC_ID, "--expected-version", _version_in(out))
+    code, message = _cli(capsys, monkeypatch, store, _with_decisions(_ONE), *args)
+    assert code == 0, message
+
+
+def test_unreadable_store_blocks_decision_check_without_blaming_new_content(store):
+    (store / "sessions" / "broken.md").write_bytes(b"\xff")
+    drafts.create_draft(store, DOC_ID, DRAFT, drafts.CLI)
+    version = version_of((store / "sessions" / f"{DOC_ID}.md").read_bytes())
+    with pytest.raises(drafts.WriteRefused, match="cannot validate decisions.*broken.md"):
+        drafts.complete_draft(store, DOC_ID, _with_decisions(_ONE), version, drafts.CLI)

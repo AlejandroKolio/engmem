@@ -542,3 +542,22 @@ def test_accepted_or_unmarked_adr_can_be_backfilled(store, capsys, status):
     assert "status: active" in path.read_text(encoding="utf-8")
     if status:
         assert "Accepted" in out
+
+
+@pytest.mark.parametrize("name,status,accepted", [
+    ("1000001-response-cache", "- Status: Delivered", True),
+    ("20261230-new-rule", "- Status: In progress", True),
+    ("adr-policy", "## Status:\nRejected", False),
+    ("policy-note", "| Status | Rejected |", False),
+    ("policy-note", "- Status: Delivered, then rolled back", False),
+    ("policy-note", "- Status: Active until rejected", False),
+    ("0007-old", "## Status\nAccepted.", True),
+    ("0007-old", "## Status\nAccepted (2026-12-29)", True),
+])
+def test_distinguish_adr_from_legacy_product_note(store, capsys, name, status, accepted):
+    path = store / "sessions" / f"{name}.md"
+    path.write_text(f"# Retry\n\n{status}\n\n## Context\nOrders\n", encoding="utf-8")
+    code, out, _ = _run(["--id", name, "--yes", "--store", str(store)], capsys)
+    assert code == 0
+    assert ("status: active" in path.read_text(encoding="utf-8")) is accepted
+    assert ("skipped" in out) is not accepted

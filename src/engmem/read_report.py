@@ -9,6 +9,7 @@ from pathlib import Path
 from engmem import confined, sensitive
 from engmem.cost import OP_READ, record_delivery
 from engmem.output import _escape_control_char, _escape_controls
+from engmem.record_state import current_record_note, decisions_note, unfinished_notes
 from engmem.search_report import Channel, cite_lines, unattributed_trailer
 from engmem.sections import CANONICAL_ROLES, sections_for_role, split_sections
 from engmem.spine import UNCONFIRMED, Doc, Problem, load_error_for
@@ -148,6 +149,10 @@ def compose_read(
         lines.append(DRAFT_NOTE)
     if doc.status == UNCONFIRMED:
         lines.append(UNCONFIRMED_NOTE)
+    lines += current_record_note(doc, docs, errors or [])
+    lines += unfinished_notes(docs, [doc.id])
+    if not cited:
+        lines += decisions_note(doc)
     if role is not None:
         lines.append(f"section role: {role}")
     lines += ["", _escape_body(text)]

@@ -233,7 +233,7 @@ def _check_publication(content: str, doc: Doc) -> None:
             if proposed:
                 check_proposed_decisions(doc.path.parent.parent, proposed)
         except ValueError as exc:
-            raise WriteRefused(f"invalid decisions: {exc}") from exc
+            raise WriteRefused(f"cannot validate decisions: {exc}") from exc
 
 
 def create_draft(store: Path, doc_id: object, content: str, surface: Surface) -> str:

@@ -27,6 +27,7 @@ from engmem.output import (
     surfaced_ids,
 )
 from engmem.provenance import SessionCheckout
+from engmem.record_state import decisions_note, unfinished_notes
 from engmem.scoring import (
     Scope,
     SearchOutcome,
@@ -229,6 +230,19 @@ def withheld_notes(
     return notes + ([_unconfirmed_note(named)] if named else [])
 
 
+def _state_notes(docs: list[Doc], rendered: RenderedResult, *, name_drafts: bool) -> list[str]:
+    scope = rendered.outcome.strict_scope
+    visible = None if scope is None else {doc.id for doc in link_documents(docs, scope)}
+    shown = _shown_docs(docs, rendered)
+    ids = {doc.id for doc in shown}
+    if rendered.selection is not None:
+        ids.update(surfaced_ids(rendered.outcome, selection=rendered.selection))
+    notes = unfinished_notes(docs, ids, visible=visible, name_drafts=name_drafts)
+    for doc in shown:
+        notes += decisions_note(doc, name_successors=scope is None)
+    return notes
+
+
 def stray_note(count: int) -> str:
     return (
         f"({count} markdown file(s) sit outside the searched set — only "
@@ -393,6 +407,7 @@ def compose(
     )
     before.append(rendered.text)
     before += withheld_notes(loaded, query, scope, rendered, exact=exact, name_drafts=name_drafts)
+    before += _state_notes(loaded.docs, rendered, name_drafts=name_drafts)
     # store housekeeping, deliberately outside `rendered.text` and so outside `context_bytes`
     if not rendered.surfaced_anything and strays:
         before.append(stray_note(len(strays)))
