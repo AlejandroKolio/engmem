@@ -686,3 +686,13 @@ def test_arch_003_a_missing_citation_is_named_as_the_row_wrote_it(tmp_path):
 
     assert f"cited document {reference} is not in the store" in verify
     assert f"cited document {reference} is not in the store" in text
+
+
+def test_whitespace_is_not_a_quote_in_a_retained_version(edited):
+    store, v1 = edited
+    prior = f"20260101-widget-cache@{v1}"
+    _citing(store / "sessions", prior, "    ")
+    assert _one_row(store).integrity is gate1.Integrity.NO_QUOTE
+    message, rejected = _complete(store, prior, "    ")
+    assert rejected and "no quoted span" in message
+    assert "status: draft" in (store / "sessions/20260101-story-doc.md").read_text(encoding="utf-8")
