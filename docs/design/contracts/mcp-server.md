@@ -875,3 +875,12 @@ must spawn the child without `PYTHONUNBUFFERED`, which
 `test_a_block_buffered_stdout_leaves_nothing_for_the_interpreter_shutdown_flush` does;
 `test_broken_pipe_on_the_real_process_stdout_exits_cleanly_without_a_traceback` holds the
 guarantee under whatever environment the suite inherits.
+
+## Decision publication order
+
+Completion takes the individual document lock first. For a nonempty
+`decisions` list it then takes `sessions/.publication-graph.write-lock`,
+checks the combined graph, verifies the draft identity and commits under both
+locks. The graph check reads published files without taking other document
+locks. Manual editors do not participate. An invalid graph blocks new
+decisions while ordinary notes and repairs remain possible.
