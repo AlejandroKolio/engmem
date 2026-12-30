@@ -301,14 +301,14 @@ def test_with_dir_fd_a_link_already_there_fails_the_open(store):
     assert outside.read_bytes() == SENTINEL
 
 
-def test_a_new_log_is_created_like_open_would_create_it(store, writer):
+def test_new_logs_are_owner_only(store, writer):
     confined.append_line(store / "cost.jsonl", confined.LOG_DEPTH, b"{}")
 
     assert (store / "cost.jsonl").read_bytes() == b"{}\n"
     if os.name != "nt":
         umask = os.umask(0)
         os.umask(umask)
-        assert (store / "cost.jsonl").stat().st_mode & 0o777 == 0o666 & ~umask
+        assert (store / "cost.jsonl").stat().st_mode & 0o777 == 0o600 & ~umask
 
 
 @requires_symlinks

@@ -77,8 +77,7 @@ def _open_component(
     path: Path, depth: int, name: str, flags: int, dir_fd: int, write: bool
 ) -> int:
     try:
-        # 0o666, as `open()` creates a file; `os.open` would default to 0o777
-        return os.open(name, flags | os.O_NOFOLLOW, 0o666, dir_fd=dir_fd)
+        return os.open(name, flags | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
     except OSError as exc:
         # ELOOP on Linux and macOS, EMLINK on FreeBSD, ENOTDIR when O_DIRECTORY meets the link
         try:
@@ -253,7 +252,7 @@ def _append_checked(path: Path, depth: int, line: bytes) -> None:
                 checked = None
             if checked is not None and not stat.S_ISREG(checked.st_mode):
                 raise _not_regular(path, checked)
-            with open(path, "a+b") as f:
+            with open(path, "a+b", opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
                 st = os.fstat(f.fileno())
                 after = os.lstat(path)
                 if _is_link(after) or (after.st_dev, after.st_ino) != (st.st_dev, st.st_ino):
