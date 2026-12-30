@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import dataclass
+from decimal import Decimal
 
 from agentsim import live, t1
 
@@ -68,7 +69,7 @@ def assess(log: ChainLog):
         elif len(session.calls) != 1 or session.save_stop is not None:
             raise ValueError("unexpected notes or control save")
         prices.append(session.cost())
-    cost = None if log.refused or None in prices else math.fsum(prices)
+    cost = None if log.refused or None in prices else float(sum(Decimal(str(p)) for p in prices))
     contaminated = log.refused or bool(log.violations) or any(s.memory_read for s in log.sessions[1:])
     failed = any(c.returncode != 0 for s in log.sessions for c in s.calls)
     answer = log.sessions[-1].answer if steps.endswith("C") else ""
@@ -94,7 +95,7 @@ def pilot(logs: list[ChainLog], *, budget: float, judging: float):
             if any(s.save_stop != "final" for s in log.sessions) or log.sessions[-1].lookups < 1:
                 raise ValueError("pilot save unfinished or C did not look up the record")
         costs.append(row["cost_usd"])
-    spent = math.fsum(costs)
-    estimate = 40 * spent + judging
-    return dict(pilot_usd=spent, projected_usd=estimate,
-                within_budget=estimate <= 200 and spent + estimate <= budget)
+    spent = sum(Decimal(str(cost)) for cost in costs)
+    estimate = 40 * spent + Decimal(str(judging))
+    return dict(pilot_usd=float(spent), projected_usd=float(estimate),
+                within_budget=estimate <= 200 and spent + estimate <= Decimal(str(budget)))

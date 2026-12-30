@@ -113,3 +113,15 @@ def test_confirmatory_failed_call_never_scores_a_correct_answer():
     c = entry.sessions[0]
     failed = replace(c.calls[0], returncode=1)
     assert not assess(replace(entry, sessions=(replace(c, calls=(failed,)),)))["correct"]
+
+
+def test_chain_sum_is_decimal_at_an_exact_threshold():
+    log = next(entry for entry in logs() if entry.run.steps == "AC" and entry.run.arm == "GN+")
+    sessions = tuple(replace(s, calls=(replace(s.calls[0], usage={"total_cost_usd": price}),))
+                     for s, price in zip(log.sessions, (0.1, 0.2)))
+    assert assess(replace(log, sessions=sessions))["cost_usd"] == 0.3
+
+
+def test_pilot_projection_includes_pilot_spend_at_the_exact_budget_limit():
+    data = logs()
+    assert pilot(data, budget=14.12, judging=1)["within_budget"]
