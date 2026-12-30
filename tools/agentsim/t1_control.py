@@ -32,7 +32,10 @@ class Limits:
 class Meter:
     limits: Limits
     remaining: Decimal
+    reserve_missing: bool = False
     totals: dict[str, Decimal] = field(default_factory=dict)
+    reserved: dict[str, Decimal] = field(default_factory=dict)
+    unpriced_calls: int = 0
     stopped: str = ""
 
     def check_complete(self):
@@ -51,14 +54,25 @@ class Meter:
             done = transport(box, checkout, replace(request, max_usd=self.limits.per_call_usd))
             raw = live.claude_usage(done.stdout).get("total_cost_usd")
             session = live.claude_session(done.stdout)
-            if not session or not t1_records._amount(raw) or not raw:
+            if session and ((request.resume and request.resume != session)
+                            or (not request.resume and session in self.totals)):
                 return done
-            if (request.resume and request.resume != session) or (not request.resume and session in self.totals):
+            if raw is None and self.reserve_missing:
+                self.remaining -= ceiling
+                self.unpriced_calls += 1
+                key = session or request.resume
+                if key:
+                    self.totals.setdefault(key, Decimal(0))
+                    self.reserved[key] = self.reserved.get(key, Decimal(0)) + ceiling
+                self.stopped = ""
+                return done
+            if not session or not t1_records._amount(raw) or not raw:
                 return done
             total = Decimal(str(raw))
             delta = total - self.totals.get(session, Decimal(0))
             if delta < 0:
                 return done
+            delta -= self.reserved.pop(session, Decimal(0))
             self.totals[session] = total
             self.remaining -= delta
             self.stopped = "transport exceeded per-call limit" if delta > ceiling else ""
@@ -76,14 +90,17 @@ def open_stage(stage: str, limits: Limits, pilot=None) -> Meter:
     if not result["within_budget"]:
         raise ValueError("projected cost exceeds the approved budget or protocol cap")
     return Meter(limits, min(remaining - Decimal(str(result["pilot_usd"])),
-                             Decimal(200) - Decimal(str(limits.judging_usd))))
+                             Decimal(200) - Decimal(str(limits.judging_usd))), reserve_missing=True)
 
 
-def collect(stage: str, directory: Path, transport, label, limits: Limits, *, pilot=None):
+def collect(stage: str, directory: Path, transport, label, limits: Limits, *, pilot=None, correct_label=None):
     meter = open_stage(stage, limits, pilot)
+
     def finish():
         t1_runner._write(directory / "accounting.json", dict(limits=asdict(limits), stop=meter.stopped,
-                                                            remaining=str(meter.remaining)))
+                                                            remaining=str(meter.remaining),
+                                                            unpriced_calls=meter.unpriced_calls))
         meter.check_complete()
 
-    return t1_runner.collect_stage(stage, directory, meter.guard(transport), label, check_complete=finish)
+    return t1_runner.collect_stage(stage, directory, meter.guard(transport), label,
+                                   check_complete=finish, correct_label=correct_label)

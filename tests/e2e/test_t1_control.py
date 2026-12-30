@@ -89,3 +89,28 @@ def test_last_call_cannot_leave_a_valid_stage_with_an_excess_bill(tmp_path):
         t1_control.collect("pilot", out, transport, lambda _: ("message", None), settings())
     assert len(list(out.glob("*/call-*.json"))) == 22
     assert not (out / "pilot.json").exists()
+
+
+def test_confirmatory_missing_bills_reserve_full_cost_without_discarding_the_remaining_run():
+    from agentsim.sandbox import Completed
+    meter = t1_control.open_stage("confirmatory", settings(), batch("pilot"))
+    results = iter([Completed("", "", 124, 900), answer("ok", "start", .2),
+                    answer("ok", "resume", None), answer("ok", "reply", .95), answer("next", "ok", .1)])
+    guarded = meter.guard(lambda *_: next(results))
+    start = t1_runner.Request("start", "Read", None)
+    for request in [start, start, replace(start, resume="ok"), replace(start, resume="ok"), start]:
+        guarded(None, None, request)
+    meter.check_complete()
+    assert meter.remaining == Decimal("46.13")
+    assert meter.unpriced_calls == 2
+
+
+def test_a_decreasing_counter_still_stops_the_confirmatory_run():
+    meter = t1_control.open_stage("confirmatory", settings(), batch("pilot"))
+    results = iter([answer("same", "x", .4), answer("same", "y", .3)])
+    guarded = meter.guard(lambda *_: next(results))
+    request = t1_runner.Request("start", "Read", None)
+    guarded(None, None, request)
+    guarded(None, None, replace(request, resume="same"))
+    with pytest.raises(ValueError):
+        meter.check_complete()

@@ -223,3 +223,24 @@ def test_unconfirmed_process_exit_or_missing_isolator_stops_collection(tmp_path,
     assert len(calls) == 1
     assert (out / "call-001.json").exists()
     assert not (out / "snapshot-001.json").exists()
+
+
+def test_bad_annotation_can_be_fixed_before_reply_without_another_provider_call(tmp_path):
+    sent = []
+    corrections = []
+
+    def fixture(box, checkout, request):
+        sent.append(request)
+        return answer(request.resume or str(len(sent)), "No new decision.")
+
+    def correction(text, reason):
+        corrections.append((text, reason))
+        return "message", None
+
+    out = tmp_path / "correct"
+    row = t1_runner.collect_chain(example("E"), out, fixture, lambda _: ("final", ""), correct_label=correction)
+    assert len(sent) == 6 and len(corrections) == 3 and len(row["sessions"]) == 3
+    assert (out / "snapshot-000.json").is_file()
+    assert json.loads((out / "label-002.json").read_bytes())["kind"] == "final"
+    assert json.loads((out / "label-002-corrected.json").read_bytes())["kind"] == "message"
+    assert all(c[0] == "No new decision." for c in corrections)

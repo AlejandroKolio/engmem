@@ -63,20 +63,27 @@ There is no provider or live launch in the rehearsal.
   the final message of a save turn. Use the event labels below. It must not
   add facts, edit messages or supply arbitrary simulated answers. Review label
   quality before the pilot. The controller applies the fixed reply table.
+  Supply a separate `correct_label(text, reason)` operator callback to correct
+  a malformed annotation once, before the simulated reply. The original and
+  corrected labels are both archived. There is no second provider call for
+  correction. With no operator or another malformed label, collection stops.
 
-The controller reserves the single-call ceiling before each request, subtracts
-increments of the provider's session total, and stops on a lost counter or
-overrun. This local check cannot undo a provider charge. Keep the approved
-limit enforced by the external service. A missing bill after a real call
-requires reconciliation before further spending. The independent analysis
-of existing logs still retains incomplete billing as prescribed below.
+The controller reserves the single-call ceiling before each request and
+subtracts increments of the cumulative session bill. A missing pilot bill
+stops spending. In confirmatory, charge the full ceiling to the internal
+reserve for an unreported call. A later cumulative bill in that session
+reconciles the reserve so the same cost is not charged twice. This allowance
+is never an observed price. Leave the incomplete chain and its counterpart
+out of the cost ratio only. Reversing counters and reported overruns stop
+spending. The service must enforce the individual cap even on timeout,
+since local checks cannot undo a provider charge.
 
 ## Private evidence and recovery
 
 Use a fresh private destination in a permitted temporary root outside the
 checkout. The collector refuses to reuse it. Directory names are ordered
 chain indices. Each chain contains the request and raw result for every call,
-the corresponding file snapshot, any save labels, completed step records,
+the initial and post-call file snapshots, any save labels, completed step records,
 a chain record and its SHA-256 receipt. Treat these as sensitive. They may
 contain task answers, command output and local paths. Restrict access and
 retain them only for the agreed audit period.

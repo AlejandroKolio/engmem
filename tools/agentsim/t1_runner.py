@@ -55,6 +55,7 @@ class _Collector:
     private: Path
     invoke: Transport
     seen: set[str]
+    correct_label: Callable | None = None
     violations: list[str] = field(default_factory=list)
     calls: int = 0
 
@@ -103,6 +104,13 @@ class _Collector:
         def recorded_label(text):
             kind, document = label(text)
             _write(self.private / f"label-{self.calls:03}.json", dict(kind=kind, document=document))
+            if self.correct_label is None:
+                return kind, document
+            try:
+                t1_chain._agent_event(text, lambda _: (kind, document))
+            except ValueError as error:
+                kind, document = self.correct_label(text, str(error))
+                _write(self.private / f"label-{self.calls:03}-corrected.json", dict(kind=kind, document=document))
             return kind, document
 
         session = t1_chain.collect(self.run, step, perform, recorded_label, prior)
@@ -112,12 +120,15 @@ class _Collector:
                        marked_previous=total.marked_previous, mentioned_change=total.mentioned_change)
 
 
-def collect_chain(run: t1.Chain, private: Path, invoke: Transport, label: t1_chain.Label, *, seen=None):
+def collect_chain(run: t1.Chain, private: Path, invoke: Transport, label: t1_chain.Label, *,
+                  seen=None, correct_label=None):
     private = check_allowed(private)
     private.mkdir(mode=0o700, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="engmem-t1-") as root:
         box, checkout = _prepare(Path(root), run)
-        collector = _Collector(run, box, checkout, private, invoke, seen if seen is not None else set())
+        collector = _Collector(run, box, checkout, private, invoke, seen if seen is not None else set(),
+                               correct_label)
+        _write(private / "snapshot-000.json", asdict(collector.snapshot()))
         before = live.memory_files(box, checkout)
         prior = None
         sessions = []
@@ -184,7 +195,7 @@ def assemble(directory: Path):
 
 
 def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chain.Label, *,
-                  check_complete=None):
+                  check_complete=None, correct_label=None):
     runs = t1.plan(stage)
     directory = check_allowed(directory)
     directory.mkdir(mode=0o700, exist_ok=False)
@@ -194,7 +205,7 @@ def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chai
     try:
         for index, run in enumerate(runs):
             folder = directory / f"{index:04}"
-            collect_chain(run, folder, invoke, label, seen=seen)
+            collect_chain(run, folder, invoke, label, seen=seen, correct_label=correct_label)
             data = (folder / "chain.json").read_bytes()
             _write(folder / "chain.sha256", hashlib.sha256(data).hexdigest())
             count += 1

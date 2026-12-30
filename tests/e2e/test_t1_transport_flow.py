@@ -35,5 +35,5 @@ print(json.dumps(dict(type="result", session_id=session, result="ANSWER: unknown
     records = t1_offline.decode(json.loads(path.read_bytes()), "pilot")
     assert t1_records.pilot(records, budget=50, judging=1)["pilot_usd"] == pytest.approx(.22)
     assert len(list(path.parent.glob("*/call-*.json"))) == 22
-    assert len(list(path.parent.glob("*/snapshot-*.json"))) == 22
+    assert len(list(path.parent.glob("*/snapshot-*.json"))) == 30
     assert json.loads((path.parent / "accounting.json").read_bytes())["remaining"] == "48.78"
