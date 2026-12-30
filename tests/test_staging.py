@@ -256,13 +256,14 @@ def test_commit_new_without_hard_links_is_a_success_even_if_the_lock_cannot_be_r
     def stuck(path):
         raise OSError(16, "Device or resource busy")
 
-    monkeypatch.setattr(staging.os, "link", unsupported)
-    monkeypatch.setattr(staging.os, "rmdir", stuck)
     target = tmp_path / "widget-cache-warmup.md"
-
-    commit_new(stage(target, b"new"), target)
+    with monkeypatch.context() as patch:
+        patch.setattr(staging.os, "link", unsupported)
+        patch.setattr(staging.os, "rmdir", stuck)
+        commit_new(stage(target, b"new"), target)
 
     assert target.read_bytes() == b"new"
+    assert _create_lock(target).is_dir()
 
 
 def _link_failing_with(monkeypatch, exc: OSError) -> None:
