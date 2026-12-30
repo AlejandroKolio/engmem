@@ -37,7 +37,7 @@ from engmem.install import (
     TRIGGER_SENTINEL,
     _validate_agent,
 )
-from engmem.checkpoints import probe_checkpoint_write
+from engmem.checkpoints import held_task_locks, probe_checkpoint_write
 from engmem.integrity import integrity_errors
 from engmem.spine import load_store
 from engmem.mcp_clients import (
@@ -85,6 +85,9 @@ _CLIENT_NAMES = {
     "skills": "your agent",
     "chatgpt": "the ChatGPT bridge's engmem server",
 }
+
+
+MAX_LOCKS_SHOWN = 10
 
 
 class Status(enum.StrEnum):
@@ -156,6 +159,25 @@ def _check_runtime(nonce: str, explicit: str | None) -> int:
     return 0
 
 
+def _report_task_locks(store: Path) -> None:
+    try:
+        locks = held_task_locks(store)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"warning: checkpoint locks: not checked — {_escape_controls(exc)}")
+        return
+    if not locks:
+        return
+    print(
+        f"warning: checkpoint locks: {len(locks)} for this worktree in {_escape_controls(store)} — a "
+        "save or completion may be running, or one was interrupted. Saves of these tasks wait for "
+        "it. Check again, and remove one only if no engmem process is running"
+    )
+    for name in locks[:MAX_LOCKS_SHOWN]:
+        print(f"  {_escape_controls(name)}")
+    if len(locks) > MAX_LOCKS_SHOWN:
+        print(f"  {len(locks) - MAX_LOCKS_SHOWN} more not shown")
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     if args.checkpoint:
         if args.agent is not None or args.local or args.integrity or args.check_runtime is not None:
@@ -167,6 +189,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             print(f"error: checkpoint {_escape_controls(exc)}")
             return 1
         print(f"ok: checkpoint write: {_escape_controls(folder)} — lock and file created and removed")
+        _report_task_locks(folder.parent)
         return 0
     if args.check_runtime is not None:
         if args.agent is not None or args.local or args.integrity:
