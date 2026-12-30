@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from engmem import workspaces
+from engmem.mcp_clients import stdio_mcp_entry
 from engmem.runtime import StoreSettingError, fail
 
 
@@ -56,11 +57,10 @@ def _show_selection() -> None:
 def cmd_workspace(args: argparse.Namespace) -> int:
     try:
         if args.action == "mcp":
-            named_store(args.name)
-            argv = ["mcp", "--workspace", args.name]
-            if args.read_only:
-                argv.append("--read-only")
-            print(json.dumps({"command": "engmem", "args": argv}))
+            entry = stdio_mcp_entry(
+                named_store(args.name), workspace=args.name, read_only=args.read_only
+            )
+            print(json.dumps(entry))
             return 0
         if args.action == "list":
             entries, fallback = workspaces.list_workspaces()

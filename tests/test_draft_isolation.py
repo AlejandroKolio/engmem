@@ -310,14 +310,14 @@ def test_the_drafts_line_is_counted_in_the_delivered_bytes(tmp_path, capsys):
     assert rows[-1]["bytes"] == len(out.removesuffix("\n").encode("utf-8"))
 
 
-def test_a_draft_id_is_escaped_on_the_drafts_line(tmp_path):
+def test_an_invalid_draft_id_is_hidden_on_the_drafts_line(tmp_path):
     sessions = _write_store(tmp_path, {DRAFT_ID: _draft_with(DRAFT_ID, DECIDED)})
     loaded = next(d for d in load_store(sessions).docs if d.id == DRAFT_ID)
     draft = dataclasses.replace(loaded, id="1099-wip\x1b[2J")
 
     line = search_report.drafts_note([draft])
 
-    assert "\x1b" not in line and "1099-wip\\x1b[2J" in line
+    assert "\x1b" not in line and "1099-wip" not in line and "1 invalid" in line
 
 
 def test_the_drafts_line_names_at_most_a_few_ids(tmp_path, capsys):

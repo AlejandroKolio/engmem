@@ -62,7 +62,7 @@ a trim that does not count the path line, would remove the dependence.
 | `shell-copilot-cli` | Copilot CLI | `engmem install --agent copilot-cli`; reads `~/.copilot/skills/engmem/SKILL.md` | as `shell-claude` |
 | `mcp-shell` | Claude Code with the MCP server | `engmem mcp` over stdio: `prompts/get`, `tools/list`, `tools/call`; the shell for `store show`, git and the clock | `engmem_create_draft` / `engmem_complete_draft` |
 | `mcp-only` | Claude Desktop, ChatGPT | the server entry `engmem install --agent claude-desktop` wrote, launched as the host does | MCP tools only; no clock, no git, so `capture_minutes`, `verified_at`, `author` and `branch` stay blank |
-| `mcp-read-only` | a bridge client | the same entry with `--read-only`: the two search tools | none; the harness records what the save template tells it |
+| `mcp-read-only` | a bridge client | the same entry with `--read-only`: the two search tools | none; the harness checks the search-only prompt and requests no save |
 | `paste` | an IDE chat with no terminal | `engmem install --agent copilot-ide`; prints the search command; the simulated user runs it and pastes the output | none; the simulated user never asks for a hand-written file |
 | `grep` (blind G) | the same agent without engmem, kept for continuity | `rg -c` over the same documents as plain files, whole-file reads in count order | none |
 | `grep-content` (G) | the same agent without engmem | `rg -n -i -C1` over the documents, lines shown; ranged or whole-file reads | none |

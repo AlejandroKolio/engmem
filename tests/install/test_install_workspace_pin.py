@@ -223,3 +223,28 @@ def test_reinstall_without_a_workspace_pin_refreshes_the_absolute_path(home, tmp
     assert server.workspace is None
     assert server.store == work
     assert "--workspace" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("ro", [True, False])
+def test_workspace_entry_runs_without_path_and_ignores_cwd(home, tmp_path, capsys, ro):
+    import os
+    import subprocess
+
+    for name in ("personal", "work"):
+        assert main(["workspace", "create", name, "--store", str(tmp_path / name)]) == 0
+    assert main(["workspace", "use", "work"]) == 0
+    capsys.readouterr()
+    assert main(["workspace", "mcp", "personal", *(["--read-only"] if ro else [])]) == 0
+    entry = json.loads(capsys.readouterr().out)
+    assert entry["command"] == sys.executable
+    assert ("--read-only" in entry["args"]) is ro
+    (tmp_path / "personal/sessions/only-personal.md").write_text(
+        "# Personal\n\nPersonalBeacon\n", encoding="utf-8"
+    )
+    message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "engmem_search", "arguments": {"query": "PersonalBeacon"}}}
+    result = subprocess.run(
+        [entry["command"], *entry["args"]], cwd=tmp_path / "work", env={**os.environ, "PATH": ""},
+        input=json.dumps(message) + "\n", text=True, capture_output=True, check=True, timeout=15,
+    )
+    assert "only-personal" in result.stdout, result

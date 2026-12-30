@@ -601,7 +601,9 @@ def test_chatgpt_install_prints_a_tunnel_command_that_launches_this_store(env, t
     init_line = next(line for line in out.splitlines() if "tunnel-client init" in line)
     tokens = _split_command_line(init_line.strip())
     mcp_command = tokens[tokens.index("--mcp-command") + 1]
-    assert _split_command_line(mcp_command) == [sys.executable, *_expected_args(store)]
+    args = _expected_args(store)
+    assert _split_command_line(mcp_command) == [sys.executable, *args[:3], "--read-only", *args[3:]]
+    assert "enable writes" in out
     assert "note: installed templates" not in out, "the tunnel command carries the store itself"
 
 
@@ -688,6 +690,7 @@ def test_setup_script_summary_names_the_tunnel_only_when_it_initialised_one(tmp_
         "URL reads documents, titles and search snippets, and --read-only only refuses writes"
     ) in summary
     assert not _UNNEGATED_PROTECTED.findall(out), out
+    assert "mcp --read-only --store" in SETUP_SCRIPT.read_text(encoding="utf-8")
     assert called == (["init", "doctor"] if with_tunnel else []), "the script never runs the tunnel"
 
 

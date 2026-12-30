@@ -105,3 +105,20 @@ def test_the_read_only_help_says_it_does_not_limit_who_reads(capsys):
 
     help_text = " ".join(capsys.readouterr().out.split())
     assert "refuses writes, does not limit who reads" in help_text
+
+
+def test_q04_read_only_prompts_match_available_tools(store):
+    messages = [
+        {"jsonrpc": "2.0", "id": 1, "method": "prompts/list"},
+        rpc.prompts_get_msg(2, name="engmem-save"),
+        rpc.prompts_get_msg(3, name="engmem-save-quick"),
+        rpc.prompts_get_msg(4, name="engmem", arguments={"task_description": "OrderBook"}),
+    ]
+    _, frames, _ = rpc.run(store, *messages, read_only=True)
+    assert [p["name"] for p in frames[0]["result"]["prompts"]] == ["engmem"]
+    assert all(f["error"]["code"] == INVALID_PARAMS for f in frames[1:3])
+    body = frames[3]["result"]["messages"][0]["content"]["text"]
+    assert "OrderBook" in body and "engmem_search_by_role" in body
+    assert "engmem_create_draft" not in body and "engmem_read" not in body
+    _, full, _ = rpc.run(store, messages[0])
+    assert len(full[0]["result"]["prompts"]) == 3

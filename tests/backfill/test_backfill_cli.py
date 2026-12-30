@@ -596,3 +596,28 @@ def test_adr_pair_uses_source_date_and_only_a_unique_successor(tmp_path, capsys,
     before = {p: p.read_bytes() for p in sessions.iterdir()}
     assert _run([*args, "--yes"], capsys)[0] == 0
     assert before == {p: p.read_bytes() for p in sessions.iterdir()}
+
+
+@pytest.mark.parametrize("cycle", [False, True])
+def test_adr_chain_previews_and_publishes_tail_first(tmp_path, capsys, cycle):
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    for i, status in enumerate(["Superseded by ADR 0002", "Superseded by ADR 0003",
+                                "Superseded by ADR 0001" if cycle else "Accepted"], 1):
+        (sessions / f"{i:04d}-rule.md").write_text(
+            f"# Rule\n\n## Status\n{status}\n\n## Context\nOrders\n", encoding="utf-8"
+        )
+    for flag in ("--dry-run", "--yes"):
+        code, result, err = _run(["--all", "--store", str(tmp_path), flag], capsys)
+        assert code == 0, (result, err)
+        if cycle:
+            assert "cycle" in result and "nothing to write" in result
+        else:
+            assert result.index("0003-rule (") < result.index("0002-rule (") < result.index("0001-rule (")
+    if cycle:
+        assert all(p.read_bytes().startswith(b"# Rule") for p in sessions.iterdir())
+    else:
+        docs = {d.id: d for d in load_store(sessions).docs}
+        assert docs["0001-rule"].superseded_by == "0002-rule"
+        assert docs["0002-rule"].superseded_by == "0003-rule"
+        assert docs["0003-rule"].status == "active"

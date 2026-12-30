@@ -224,8 +224,12 @@ class Agent:
             self.state.template_checks["write tools match the server mode"] = self.state.write_tools != self.profile.read_only
             match = re.search(r"engmem mode for this session: (\w+)", text)
             self.state.mode = match.group(1) if match else DAILY
-            if self.profile.read_only and self.state.mode != DAILY:
-                self.state.template_checks["start prompt says what to do without a write tool"] = NO_WRITE_FALLBACK in text
+            if self.profile.read_only:
+                self.state.template_checks["search-only prompt matches its tools"] = _contains_all(
+                    text, ("engmem_search", "engmem_search_by_role", "cannot read full notes or publish")
+                )
+                self._check_daily_start(text)
+                return text
             self.state.template_checks["start prompt names the MCP steps"] = _contains_all(
                 text, MCP_PROMPT_PHRASES[self.state.mode]
             )
@@ -415,7 +419,9 @@ class Agent:
         return text
 
     def _save_unavailable(self) -> None:
-        """A profile that cannot save still reads the save template it is handed, then stops."""
+        if self.profile.read_only:
+            self.state.save_note = "search-only server offers no save prompt"
+            return
         text = self._save_template(full=False)
         self.state.template_checks["save template says what to do without a write path"] = NO_WRITE_FALLBACK in text
         self.state.save_note = "no write path: the template's fallback publishes nothing"

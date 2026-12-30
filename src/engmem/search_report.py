@@ -392,14 +392,6 @@ def compose(
     # "found nothing" and "could not look" must never read the same, on either channel
     if loaded.scan_error is not None:
         before.append(f"error: {loaded.scan_error.message}")
-    failed = [p for p in loaded.errors if p.category != "conflict"]
-    if failed:
-        names = ""
-        if name_drafts and not (scope and scope.strict_repo):
-            names = " (" + ", ".join(_escape_controls(p.path.name) for p in failed[:3]) + ")"
-        before.append(
-            f"warning: incomplete results, {len(failed)} document(s) could not be loaded{names}"
-        )
     before += [f"warning: {scan_error}" for scan_error in stray_scan_errors]
 
     # a new lookup per search: an MCP server outlives a checkout's HEAD moving
@@ -408,6 +400,14 @@ def compose(
         exact=exact, show_query_terms=finding is None,
     )
     before.append(rendered.text)
+    failed = [p for p in loaded.errors if p.category != "conflict"]
+    if failed:
+        names = ""
+        if name_drafts and not (scope and scope.strict_repo):
+            names = " (" + _escape_controls(", ".join([p.path.name for p in failed[:3]])) + ")"
+        before.append(
+            f"warning: incomplete results, {len(failed)} document(s) could not be loaded{names}"
+        )
     before += withheld_notes(loaded, query, scope, rendered, exact=exact, name_drafts=name_drafts)
     before += _state_notes(loaded.docs, rendered, name_drafts=name_drafts)
     # store housekeeping, deliberately outside `rendered.text` and so outside `context_bytes`
