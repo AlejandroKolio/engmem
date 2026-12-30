@@ -120,6 +120,7 @@ def test_a_worktree_of_a_bare_repository_keeps_its_folder_name(orders, tmp_path)
 
 def test_a_separate_git_directory_keeps_the_folder_name(tmp_path):
     folder = tmp_path / "work" / "ledger"
+    (tmp_path / "gitdirs").mkdir()
     _repository(folder, f"--separate-git-dir={tmp_path / 'gitdirs' / 'ledger-data'}")
     assert (folder / ".git").is_file()
     assert find_checkout(folder).name == "ledger"

@@ -216,8 +216,8 @@ measurement protocol.
 - **The save creates and completes.** It composes the document, then `engmem draft create` with
   the front matter and `engmem draft complete` with the whole document (MCP:
   `engmem_create_draft`, `engmem_complete_draft`). One shell call,
-  `git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name`, gives the
-  repository, a candidate SHA, the branch and the author. Only a commit supported by
+  `git rev-parse --show-toplevel --git-dir HEAD --abbrev-ref HEAD; git config user.name`, gives the
+  repository (the main checkout's name in a linked worktree), a candidate SHA, the branch and the author. Only a commit supported by
   verification evidence qualifies for `verified_at` (see `contracts/provenance.md`).
   `store show` is only where
   the save needs it, naming the store for a file the user asks to write by hand.

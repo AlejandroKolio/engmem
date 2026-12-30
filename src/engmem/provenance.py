@@ -93,11 +93,17 @@ class RepoSnapshot:
 class Checkout:
     """The git checkout a directory is in: `name` and `head`, or `reason` when there is none."""
 
-    name: str | None = None
+    name: str | None = None  # the repository's, shared by its linked worktrees
     head: str | None = None
     reason: str | None = None
     path: str | None = None  # the checkout's top-level directory, as git printed it
     directory: Path | None = None  # where git was run to find it
+    folder: str | None = None  # the top-level directory's own name
+
+    @property
+    def draft_names(self) -> tuple[str, ...]:
+        """The repository, and the worktree directory earlier versions wrote into a draft."""
+        return tuple(name for name in (self.name, self.folder) if name)
 
 
 class SessionCheckout:
@@ -165,11 +171,12 @@ def _git_env() -> dict[str, str]:
 
 
 def _run_git(git: str, directory: Path) -> tuple[int, str, str]:
-    """`(exit code, stdout, stderr)` of `git rev-parse --show-toplevel HEAD` in `directory`."""
+    """`(exit code, stdout, stderr)` of `git rev-parse` for the top level, the git
+    directory and `HEAD` in `directory`."""
     # files, not pipes, for the reason doctor's probes use them (contracts/doctor.md)
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         completed = subprocess.run(
-            [git, "rev-parse", "--show-toplevel", "HEAD"],
+            [git, "rev-parse", "--show-toplevel", "--git-dir", "HEAD"],
             stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=directory, env=_git_env(),
             timeout=GIT_LOOKUP_SECONDS,
         )
@@ -180,6 +187,14 @@ def _run_git(git: str, directory: Path) -> tuple[int, str, str]:
             out.read(_GIT_OUTPUT_BYTES).decode("utf-8", "replace"),
             err.read(_GIT_OUTPUT_BYTES).decode("utf-8", "replace"),
         )
+
+
+def _repository_name(folder: Path, git_dir: Path) -> str:
+    """A linked worktree's git directory is `<repository>/.git/worktrees/<id>`, so it names the
+    repository; every other checkout is named by its own directory (contracts/provenance.md)."""
+    common = git_dir.parent.parent
+    linked = git_dir.name != ".git" and git_dir.parent.name == "worktrees" and common.name == ".git"
+    return common.parent.name if linked else folder.name
 
 
 def find_checkout(directory: Path) -> Checkout:
@@ -194,7 +209,8 @@ def find_checkout(directory: Path) -> Checkout:
     except OSError as exc:
         return Checkout(reason=f"git could not be run ({type(exc).__name__})")
     lines = stdout.splitlines()
-    name = Path(lines[0]).name if lines and lines[0].strip() else None
+    folder = Path(lines[0]).name if lines and lines[0].strip() else None
+    name = _repository_name(Path(lines[0]), Path(lines[1])) if folder and len(lines) > 1 else folder
     if returncode != 0:
         if "detected dubious ownership" in stderr:
             return Checkout(reason=DUBIOUS_OWNERSHIP)
@@ -204,12 +220,16 @@ def find_checkout(directory: Path) -> Checkout:
                 "git checkout"
             )
         if name is not None and "unknown revision" in stderr:
-            return Checkout(name=name, reason=f"the checkout {name} has no commit at HEAD yet")
+            return Checkout(
+                name=name, folder=folder, reason=f"the checkout {folder} has no commit at HEAD yet"
+            )
         return Checkout(reason=f"git rev-parse failed: {_git_error(stderr, returncode)}")
-    head = lines[1].strip() if len(lines) > 1 else ""
+    head = lines[2].strip() if len(lines) > 2 else ""
     if name is None or not is_commit_id(head):
         return Checkout(reason="git printed no checkout and commit")
-    return Checkout(name=name, head=head.casefold(), path=lines[0].strip(), directory=directory)
+    return Checkout(
+        name=name, head=head.casefold(), path=lines[0].strip(), directory=directory, folder=folder
+    )
 
 
 def _covered_unknown(reason: str) -> CoveredCheck:
