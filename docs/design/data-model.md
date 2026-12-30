@@ -59,9 +59,10 @@ with a warning, the same way a missing value degrades.
 against `draft`/`active`/`superseded`, so `Draft` and `SUPERSEDED` behave exactly like
 their lowercase forms rather than silently failing every equality check search.py and the
 scoreboard perform against the lowercase literals. A stated value that still is not one
-of the three recognized states (`status: wip`) is *not* a load gate either — it degrades
-to `active` with a warning naming the rejected value, the same "never hide the document"
-reasoning that governs every other field here.
+of the three recognized states (`status: wip`) is *not* a load gate either — it loads as
+`unconfirmed`, with the value kept in `unknown_status`. The document is not hidden: a
+matching search names it and `read` delivers it, but nothing presents it as current. A
+document that states no `status` is still `active`.
 
 Spine completeness (`spine_complete` / the `partial spine` count) is measured over the
 fields that affect retrieval only — `id`, `title`, `date`, `task_date`, `status`, `tags`,
@@ -159,7 +160,8 @@ section is exactly the sentence `Prior docs used: none.` — never blank, never 
 
 | Severity | Condition | Effect |
 |---|---|---|
-| error | duplicate `id` across documents | fails loud; the offending document is named in the error (principle VIII) |
+| error | files whose bytes differ share an `id` | fails loud; none of them is loaded, and the error names them all (principle VIII) |
+| warning | byte-identical files share an `id` | loaded once, from `<id>.md` when it is one of them, otherwise the first by name |
 | error | invalid YAML front matter | fails loud for that document |
 | error | the file cannot be read (`OSError`: permission denied, a dangling symlink, a directory shadowing the `.md` name) | fails loud for that document; never an uncaught exception that aborts the whole load |
 | error | `sessions/` itself cannot be listed (`OSError`: permission denied) | distinct from a single unreadable file above — the scan uses `Path.iterdir`, which propagates the `os.scandir` failure rather than swallowing it as a glob would and rendering an unlistable directory byte-identical, on stdout, to a genuinely empty store; reported as an error (the true document count is unknown, not zero) with a dedicated stdout line, not merely folded into the generic failed-to-load count |
@@ -169,7 +171,7 @@ section is exactly the sentence `Prior docs used: none.` — never blank, never 
 | warning | the body is empty | surfaced on stderr; document still processed — except a `status: draft` with `mode: daily`, which is front matter alone by design (US-08) and would otherwise print the warning on every search until it is saved |
 | warning | `id` ≠ filename stem | surfaced on stderr; document still processed |
 | warning | a scalar value in a list-typed field (`tags`, `entities`, `related`, `covers_files`), e.g. `entities: WidgetCache` | coerced to a one-element list and named on stderr — never silently exploded into single characters by `list(str)` |
-| warning | `status` is not `draft`/`active`/`superseded` after case-insensitive normalization, e.g. `status: wip` | degraded to `active` and named on stderr — never silently ranks or counts as whichever of the three states its raw string happens to equal |
+| warning | `status` is not `draft`/`active`/`superseded` after case-insensitive normalization, e.g. `status: wip` | loaded as unconfirmed: named by a matching search, never ranked or cited, and shown by `read` with the value as written. `superseded_by` alone never turns it into a replacement |
 | warning | `backfilled` is not a YAML boolean, e.g. `backfilled: "false"` | treated as `false` and named on stderr — `bool("false")` is `True`, so a quoted value would read as the opposite of what it says |
 | warning | `capture_minutes` coerces but was not written as an integer, e.g. `"12"` or `3.9` | read and named on stderr, so the same quoting slip is reported for this field as for `backfilled` |
 | warning | `superseded_by` is not a string, e.g. an unquoted `2026-01-01` | read as its `str` and named — a non-string would otherwise print as a fabricated id |

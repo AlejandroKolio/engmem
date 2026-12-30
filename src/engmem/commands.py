@@ -226,7 +226,7 @@ def cmd_roles(args: argparse.Namespace) -> int:
         note = "  (no document in this store has this section yet)" if count == 0 else ""
         print(f"  {role:<{name_width}}  {count} document(s){note}")
 
-    print(render_scoreboard(result.docs, failed=len(result.errors)))
+    print(render_scoreboard(result.docs, failed=result.n_failed))
     return 0
 
 

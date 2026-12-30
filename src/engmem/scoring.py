@@ -16,13 +16,13 @@ from engmem.sections import (
     sections_for_role,
     split_sections,
 )
-from engmem.spine import Doc, linked_repos
+from engmem.spine import UNCONFIRMED, Doc, linked_repos
 from engmem.tokens import camel_expansion, contains_literal, is_restricted, normalize_token, tokenize_raw
 
 FIELD_WEIGHTS = {"id": 5, "entities": 3, "title": 2, "tags": 1}
 
 # statuses that never appear as a primary result (data-model.md "State transitions")
-_NEVER_PRIMARY = frozenset({"draft", "superseded"})
+_NEVER_PRIMARY = frozenset({"draft", "superseded", UNCONFIRMED})
 
 # see contracts/scoring.md — a lone slug word is as informative as a title word
 ID_SLUG_WEIGHT = FIELD_WEIGHTS["title"]
@@ -504,11 +504,11 @@ def link_documents(docs: list[Doc], scope: Scope | None) -> list[Doc]:
 
 
 def ranking_corpus(docs: list[Doc], scope: Scope | None = None) -> list[Doc]:
-    """The documents a search ranks over: no draft, and only the scope's records when one is
-    chosen (contracts/scoring.md)."""
+    """The documents a search ranks over: no draft, no record of unconfirmed status, and only the
+    scope's records when one is chosen (contracts/scoring.md)."""
     return [
         doc for doc in docs
-        if doc.status != "draft" and (scope is None or in_scope(doc, scope))
+        if doc.status not in ("draft", UNCONFIRMED) and (scope is None or in_scope(doc, scope))
     ]
 
 
@@ -563,12 +563,17 @@ def _word_form_hits(
     return hits
 
 
+def _within_reach(doc: Doc, scope: Scope | None) -> bool:
+    """In scope, or linking no repository yet when the search is not strict."""
+    if scope is None or (not scope.strict_repo and not linked_repos(doc)):
+        return True
+    return in_scope(doc, scope)
+
+
 def _draft_candidate(doc: Doc, scope: Scope | None, exclude: str | None) -> bool:
     """A draft with a Decision Log, in scope or linking no repository yet (contracts/scoring.md,
     "Drafts that also match")."""
-    if doc.status != "draft" or doc.id == exclude:
-        return False
-    if scope is not None and (scope.strict_repo or linked_repos(doc)) and not in_scope(doc, scope):
+    if doc.status != "draft" or doc.id == exclude or not _within_reach(doc, scope):
         return False
     return bool(sections_for_role(split_sections(doc.body), "decisions"))
 
@@ -603,6 +608,28 @@ def matching_drafts(
     outcome = _search_core(corpus, link_documents(docs, scope), query, entries, exact=exact)
     wanted = {doc.id for doc in candidates}
     return [hit.doc for hit in outcome.hits if hit.doc.id in wanted]
+
+
+def matching_withheld(
+    withheld: list[Doc],
+    docs: list[Doc],
+    query: str,
+    scope: Scope | None,
+    published: SearchOutcome,
+    *, exact: bool = False,
+) -> list[Doc]:
+    """Which of `withheld`, records the ranking leaves out because nothing says they are current,
+    this query would find. Each is matched alone: copies of one id would share their sections."""
+    corpus = ranking_corpus(docs, scope)
+    found = []
+    for doc in withheld:
+        if not _within_reach(doc, scope):
+            continue
+        entries = published.entries + section_index.entries_for_doc(doc)
+        outcome = _search_core([*corpus, doc], [], query, entries, exact=exact)
+        if any(hit.doc is doc for hit in outcome.hits):
+            found.append(doc)
+    return found
 
 
 def _alias_match(

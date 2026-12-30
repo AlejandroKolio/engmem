@@ -306,7 +306,10 @@ def test_a_citing_document_that_fails_to_load_fails_the_run_by_name(tmp_path):
 def test_a_duplicate_id_fails_the_run_by_name(tmp_path):
     sessions = tmp_path / "sessions"
     _doc(sessions, "widget-cache-v1", "## 8. Decision Log\n\nEviction runs on boot, not lazily.")
-    (sessions / "widget-cache-copy.md").write_bytes((sessions / "widget-cache-v1.md").read_bytes())
+    copy = sessions / "widget-cache-copy.md"
+    copy.write_bytes((sessions / "widget-cache-v1.md").read_bytes())
+    assert _run(tmp_path).returncode == 0, "identical copies are one record (B02)"
+    copy.write_bytes(copy.read_bytes() + b"\nEviction runs hourly.\n")
 
     result = _run(tmp_path)
 
