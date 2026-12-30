@@ -1,0 +1,91 @@
+from dataclasses import replace
+from decimal import Decimal
+
+import pytest
+
+from agentsim import t1, t1_control, t1_runner
+from test_t1_offline import batch
+from test_t1_runner import answer
+
+pytestmark = pytest.mark.e2e
+
+
+def settings(**overrides):
+    fields = dict(cutoff="2026-12-30", budget_usd=50, judging_usd=2, per_call_usd=.5,
+                  plan_sha256=t1.summary()["plan_sha256"], product=t1.PRODUCT_REVISION)
+    return t1_control.Limits(**(fields | overrides))
+
+
+@pytest.mark.parametrize("change", [
+    {"budget_usd": None}, {"budget_usd": -1}, {"budget_usd": True}, {"cutoff": ""},
+    {"cutoff": "2026-02-31"}, {"judging_usd": float("nan")}, {"per_call_usd": 0},
+    {"plan_sha256": "wrong"}, {"product": "other"},
+])
+def test_bad_configuration_never_reaches_transport(change):
+    with pytest.raises(ValueError):
+        settings(**change)
+
+
+def test_confirmatory_requires_passed_matching_pilot_and_budget():
+    data = batch("pilot")
+    with pytest.raises(ValueError):
+        t1_control.open_stage("confirmatory", settings())
+    with pytest.raises(ValueError):
+        t1_control.open_stage("confirmatory", settings(budget_usd=10), data)
+    with pytest.raises(ValueError):
+        t1_control.open_stage("pilot", settings(), data)
+    meter = t1_control.open_stage("confirmatory", settings(), data)
+    assert meter.remaining == Decimal("47.68")
+    data["chains"][1]["sessions"][0]["calls"][0]["model"] = "other"
+    with pytest.raises(ValueError):
+        t1_control.open_stage("confirmatory", settings(), data)
+
+
+def test_bill_cumulative_session_totals_and_stop_before_next_request():
+    meter = t1_control.open_stage("pilot", settings(budget_usd=1, judging_usd=.1, per_call_usd=.3))
+    req = t1_runner.Request("start", "Read", None)
+    sent = []
+
+    def fixture(box, checkout, request):
+        sent.append(request)
+        return answer(request.resume or str(len(sent)), "ok", [.2, .4, .3][len(sent)-1])
+
+    invoke = meter.guard(fixture)
+    invoke(None, None, req)
+    invoke(None, None, replace(req, resume="1"))
+    invoke(None, None, req)
+    assert meter.remaining == Decimal(".2")
+    with pytest.raises(ValueError):
+        invoke(None, None, req)
+    assert len(sent) == 3 and all(r.max_usd == .3 for r in sent)
+
+
+@pytest.mark.parametrize("bad", [.9, None, -1])
+def test_unpriced_or_excessive_bill_stops_before_another_call(bad):
+    meter = t1_control.open_stage("pilot", settings())
+    sent = []
+
+    def transport(*args):
+        sent.append(1)
+        return answer("first", "ok", bad)
+    invoke = meter.guard(transport)
+    req = t1_runner.Request("start", "Read", None)
+    invoke(None, None, req)
+    with pytest.raises(ValueError):
+        invoke(None, None, req)
+    assert len(sent) == 1
+
+
+def test_last_call_cannot_leave_a_valid_stage_with_an_excess_bill(tmp_path):
+    count = 0
+
+    def transport(box, checkout, request):
+        nonlocal count
+        count += 1
+        return answer(request.resume or str(count), "ANSWER: unknown", .6 if count == 22 else .01)
+
+    out = tmp_path / "private"
+    with pytest.raises(ValueError, match="per-call"):
+        t1_control.collect("pilot", out, transport, lambda _: ("message", None), settings())
+    assert len(list(out.glob("*/call-*.json"))) == 22
+    assert not (out / "pilot.json").exists()

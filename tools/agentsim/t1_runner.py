@@ -18,6 +18,7 @@ class Request:
     model: str = live.DEFAULT_MODEL
     max_turns: int = live.MAX_TURNS
     timeout: int = live.LIVE_TIMEOUT
+    max_usd: float | None = None
 
 
 Transport = Callable[[Sandbox, Path, Request], Completed]
@@ -129,7 +130,8 @@ def collect_chain(run: t1.Chain, private: Path, invoke: Transport, label: t1_cha
         return row
 
 
-def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chain.Label):
+def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chain.Label, *,
+                  check_complete=None):
     runs = t1.plan(stage)
     directory = check_allowed(directory)
     directory.mkdir(mode=0o700, exist_ok=False)
@@ -139,6 +141,8 @@ def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chai
     batch = dict(stage=stage, plan_sha256=t1.summary()["plan_sha256"], chains=rows)
     for log in t1_offline.decode(json.loads(json.dumps(batch)), stage):
         t1_records.assess(log)
+    if check_complete is not None:
+        check_complete()
     path = directory / f"{stage}.json"
     _write(path, batch)
     return path
