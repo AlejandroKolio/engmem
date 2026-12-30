@@ -287,3 +287,19 @@ def test_empty_repository_scope_keeps_other_documents_cached(tmp_path, capsys):
     assert code == 0
     assert "### 0001-note " not in text
     assert entry.read_bytes() == before
+
+
+@requires_symlinks
+def test_empty_stores_reached_through_one_alias_are_pruned_separately(tmp_path, capsys):
+    first, second, reach = _one_symlink_retargeted(tmp_path)
+    (first / "sessions").mkdir(parents=True)
+    path = _write_note(second, "alphaword")
+    mcp_search(second, "alphaword", capsys)
+    entry = cache._entry_path(path)[0]
+    assert entry.is_file()
+    path.unlink()
+
+    mcp_search(reach(first), "alphaword", capsys)
+    assert entry.is_file()
+    mcp_search(reach(second), "alphaword", capsys)
+    assert not entry.exists()
