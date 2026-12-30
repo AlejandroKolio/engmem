@@ -368,6 +368,11 @@ def _search_scope(args: dict) -> Scope | None:
     return Scope(repos=tuple(names), strict_repo=strict)
 
 
+_ARGUMENT_NAMES = {
+    tool["name"]: frozenset(tool["inputSchema"]["properties"]) for tool in tools_list()["tools"]
+}
+
+
 def _handle_tools_call(
     params: dict, store: Path, *, read_only: bool = False, build: str | None = None
 ) -> dict:
@@ -375,6 +380,11 @@ def _handle_tools_call(
         raise _ProtocolError(INVALID_PARAMS, "invalid params: missing required 'name' field")
     name = params.get("name")
     arguments = params.get("arguments")
+    if isinstance(name, str) and name in _ARGUMENT_NAMES and isinstance(arguments, dict):
+        for key in arguments:
+            if key not in _ARGUMENT_NAMES[name]:
+                hint = " (expected only nonce)" if name == RUNTIME_INFO_TOOL_NAME else ""
+                raise _ProtocolError(INVALID_PARAMS, f"unknown argument: {key!r}{hint}")
     if name == RUNTIME_INFO_TOOL_NAME:
         nonce = arguments.get("nonce") if isinstance(arguments, dict) else None
         if not identity.valid_nonce(nonce) or len(arguments) != 1:
