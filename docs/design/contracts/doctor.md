@@ -20,6 +20,18 @@ Exit 0 means the operations succeeded in this process. Exit 1 reports a
 worktree, lock, write or cleanup failure. Mixing other modes returns 2.
 The check cannot predict a future permission change or validate a revision.
 
+After a successful check it looks in the store root for the locks of this worktree's
+tasks, `.checkpoint-<scope>-<task>.write-lock`, and prints them under one
+`warning: checkpoint locks:` line: the count, the store, up to ten names in order and
+how many more there are. No lock, no line. The exit code stays 0, since the write
+check passed. A lock can belong to a save running now, so the warning says that a
+save may be running or was interrupted and never calls a lock abandoned. Doctor
+neither opens nor removes one. It matches the listed name in full, whatever kind of
+entry has it, because any entry there stops a save. Locks of other worktrees are
+neither named nor counted. A store root that cannot be listed gives
+`warning: checkpoint locks: not checked`, also with exit 0. After a failed check
+only its error is printed.
+
 ## Check a live reply
 
 `engmem doctor --check-runtime NONCE [--store PATH]` consumes the single JSON

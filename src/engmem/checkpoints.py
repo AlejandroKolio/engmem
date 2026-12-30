@@ -289,6 +289,15 @@ def probe_checkpoint_write(explicit: str | None) -> Path:
     return folder
 
 
+def held_task_locks(explicit: str | None) -> list[str]:
+    """The names, in the store root, of the locks on this worktree's tasks. A name says a save is
+    running or was cut short, never which. Locks of other worktrees are left out, not counted."""
+    root = worktree_root()
+    store = _checkpoint_folder(root, explicit).parent
+    lock = re.compile(rf"\.checkpoint-{worktree_scope(root)}-{TASK}\.write-lock")
+    return sorted(name for name in confined.list_names(store, 1) if lock.fullmatch(name))
+
+
 def cmd_checkpoint(args: argparse.Namespace) -> int:
     try:
         task = getattr(args, "task_id", None)

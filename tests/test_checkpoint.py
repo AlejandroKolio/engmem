@@ -671,6 +671,135 @@ def test_checkpoint_probe_detects_fallback_lock_cleanup_failure(project, monkeyp
     assert code == 1 and "error: checkpoint write" in out and left.name in out
 
 
+@pytest.fixture
+def held(project):
+    """Creates the lock directory a save of `task` in this worktree would take."""
+    from engmem.worktree import worktree_scope
+
+    store = project.parent / "memory"
+    store.mkdir()
+    scope = worktree_scope(project.resolve())
+
+    def make(task):
+        lock = store / f".checkpoint-{scope}-{task}.write-lock"
+        lock.mkdir()
+        return lock
+
+    return make
+
+
+def test_probe_warns_about_the_lock_a_real_save_holds(project, monkeypatch, capsys):
+    from engmem import staging, worktree
+
+    store = project.parent / "memory"
+    store.mkdir()
+    ok = _probe(project, store, monkeypatch, capsys)
+    assert ok[0] == 0 and len(ok[1].splitlines()) == 1
+
+    with staging.document_lock(store / f"checkpoint-{worktree.worktree_scope(project.resolve())}-timer"):
+        [lock] = store.glob(".checkpoint-*")
+        code, out = _probe(project, store, monkeypatch, capsys)
+
+        assert code == 0 and lock.is_dir()
+    ready, warning, name = out.splitlines()
+    assert [ready] == ok[1].splitlines()
+    assert warning.startswith("warning: checkpoint locks: 1 ") and str(store) in warning
+    assert "may be running" in warning and "only if no engmem process is running" in warning
+    assert name.strip() == lock.name
+    assert not any(word in out for word in ("abandoned", "stale", "orphan"))
+    assert _probe(project, store, monkeypatch, capsys) == ok
+
+
+def test_probe_is_silent_about_locks_outside_this_worktree(project, held, monkeypatch, capsys):
+    own = held("timer")
+    scope = own.name.split("-")[1]
+    foreign = [
+        own.name.replace(scope, "0" * 24).replace("timer", "foreign"),
+        own.name.replace(scope, scope + "0").replace("timer", "foreign"),
+        f".checkpoint-{scope}-.write-lock", f".checkpoint-{scope}-Foreign.write-lock",
+        f".checkpoint-{scope}-foreign.write-lock.bak", f"x.checkpoint-{scope}-foreign.write-lock",
+        f".checkpoint-{scope}-{'f' * 65}.write-lock", ".checkpoint-foreign.write-lock",
+        ".checkpoint-doctor-foreign.write-lock", f".checkpoint-{scope}-foreign.create-lock",
+    ]
+    for name in foreign:
+        (own.parent / name).mkdir()
+
+    code, out = _probe(project, own.parent, monkeypatch, capsys)
+
+    assert code == 0 and "locks: 1 " in out and out.count(".write-lock") == 1
+    assert "oreign" not in out and "fff" not in out
+    own.rmdir()
+    assert len(_probe(project, own.parent, monkeypatch, capsys)[1].splitlines()) == 1
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX names")
+def test_probe_never_echoes_a_crafted_name(project, held, monkeypatch, capsys):
+    own = held("timer")
+    for tail in ("a\nok: forged", "a\x1b[31m", "a\n"):
+        own.with_name(own.name.replace("timer", tail)).mkdir()
+    code, out = _probe(project, own.parent, monkeypatch, capsys)
+    assert code == 0 and "locks: 1 " in out and "forged" not in out and "\x1b" not in out
+    assert len(out.splitlines()) == 3
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX names")
+def test_probe_escapes_the_store_path_in_the_warning(project, monkeypatch, capsys, held):
+    lock = held("timer")
+    store = project.parent / "me\nmory"
+    lock.parent.rename(store)
+    code, out = _probe(project, store, monkeypatch, capsys)
+    assert code == 0 and "locks: 1 " in out and len(out.splitlines()) == 3
+
+
+def test_probe_bounds_the_lock_list(project, held, monkeypatch, capsys):
+    locks = [held(f"task-{number:02}").name for number in range(12)]
+    code, out = _probe(project, project.parent / "memory", monkeypatch, capsys)
+    lines = [line.strip() for line in out.splitlines()[1:]]
+    assert code == 0 and "locks: 12 " in lines[0]
+    assert lines[1:-1] == locks[:10] and lines[-1] == "2 more not shown"
+    for name in locks[10:]:
+        (project.parent / "memory" / name).rmdir()
+    _, out = _probe(project, project.parent / "memory", monkeypatch, capsys)
+    assert [line.strip() for line in out.splitlines()[2:]] == locks[:10]
+
+
+def test_probe_removes_and_enters_nothing_it_reports(project, held, monkeypatch, capsys):
+    held("empty")
+    (held("filled") / "note").write_bytes(b"mine")
+    blocking = held("file")
+    blocking.rmdir()
+    blocking.write_bytes(b"not a directory")
+    store = blocking.parent
+    before = {p: p.read_bytes() if p.is_file() else None for p in store.rglob("*")}
+    code, out = _probe(project, store, monkeypatch, capsys)
+    assert code == 0 and "locks: 3 " in out and "note" not in out
+    assert {p: p.read_bytes() if p.is_file() else None for p in store.rglob("*")} == before
+
+
+def test_probe_still_succeeds_when_the_store_root_cannot_be_listed(project, held, monkeypatch, capsys):
+    from engmem import confined
+
+    store = held("timer").parent.resolve()
+    list_names = confined.list_names
+
+    def deny_root(path, depth):
+        if path == store:
+            raise PermissionError(13, "Permission denied", str(path))
+        return list_names(path, depth)
+
+    monkeypatch.setattr(confined, "list_names", deny_root)
+    code, out = _probe(project, store, monkeypatch, capsys)
+    assert code == 0 and out.startswith("ok: checkpoint write")
+    assert "warning: checkpoint locks: not checked" in out and "timer" not in out
+
+
+def test_a_failed_probe_reports_its_error_alone(project, held, monkeypatch, capsys):
+    store = held("timer").parent
+    (store / "checkpoints").write_bytes(b"in the way")
+    code, out = _probe(project, store, monkeypatch, capsys)
+    assert code == 1 and out.startswith("error: checkpoint") and "locks:" not in out
+
+
 def test_ids_only_keeps_selection_private_and_default_listing_intact(project):
     assert cli(project, "checkpoints", "--ids-only") == "no checkpoints in this worktree\n"
     saved = cli(project, "checkpoint", "first", note=NOTE)
