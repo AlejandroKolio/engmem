@@ -1,0 +1,144 @@
+"""T1 collection controller. A caller supplies the isolated transport and the dialogue labeler."""
+
+import json
+import tempfile
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+
+from agentsim import live, t1, t1_capture, t1_chain, t1_dialogue, t1_files, t1_offline, t1_records
+from agentsim.sandbox import Completed, Sandbox, check_allowed
+
+
+@dataclass(frozen=True)
+class Request:
+    prompt: str
+    tools: str
+    resume: str | None
+    model: str = live.DEFAULT_MODEL
+    max_turns: int = live.MAX_TURNS
+    timeout: int = live.LIVE_TIMEOUT
+
+
+Transport = Callable[[Sandbox, Path, Request], Completed]
+
+
+def _write(path, value):
+    with path.open("x", encoding="utf-8") as output:
+        json.dump(value, output, allow_nan=False)
+        output.write("\n")
+
+
+def _prepare(root, run):
+    box = Sandbox.create(root, inherit_env=False)
+    scratch = box.root / "tmp"
+    scratch.mkdir()
+    box.env.update({key: str(scratch) for key in ("TMPDIR", "TMP", "TEMP")})
+    checkout = box.ensure_checkout(run.case.task().repo)
+    if run.arm == "E":
+        box.setup_engmem("store", "set", str(box.store), cwd=checkout)
+        box.setup_engmem("install", "--agent", "claude", cwd=checkout)
+        if not box.setup_engmem("mode", "show", cwd=checkout).stdout.startswith("mode: daily"):
+            raise ValueError("the E arm requires daily mode")
+    elif run.arm != "N":
+        (checkout / "notes").mkdir()
+    return box, checkout
+
+
+@dataclass
+class _Collector:
+    run: t1.Chain
+    box: Sandbox
+    checkout: Path
+    private: Path
+    invoke: Transport
+    seen: set[str]
+    violations: list[str] = field(default_factory=list)
+    calls: int = 0
+
+    def snapshot(self):
+        return t1_files.snapshot(self.run.arm, self.checkout, self.box.store)
+
+    def changes(self, before, after, step):
+        case = self.run.case
+        return t1_files.changes(before, after, step=step, old_minutes=case.initial.minutes,
+                                new_minutes=case.current.minutes)
+
+    def session(self, step, prior, label):
+        initial = self.snapshot()
+        current = initial
+        memory_read = False
+        has_memory = step != self.run.steps[0] or live._projects_hold_files(self.box)
+
+        def perform(prompt, tools, resume):
+            nonlocal current, memory_read
+            request = Request(prompt, tools, resume)
+            done = self.invoke(self.box, self.checkout, request)
+            self.calls += 1
+            _write(self.private / f"call-{self.calls:03}.json",
+                   dict(step=step, request=asdict(request), response=asdict(done)))
+            turn = t1_capture.parse(done)
+            if resume is None and turn.session:
+                if turn.session in self.seen:
+                    raise ValueError("reused session for a new T1 step")
+                self.seen.add(turn.session)
+            store = self.box.store if self.run.arm == "E" else None
+            for issue in live.read_violations(turn.tools, self.box.root, self.checkout, store):
+                if live.MEMORY_READ in issue:
+                    memory_read = True
+                    if not has_memory:
+                        continue
+                self.violations.append(issue)
+            after = self.snapshot()
+            change = self.changes(current, after, step)
+            self.violations.extend(change.violations)
+            current = after
+            return t1_chain.Evidence(turn, change.publications)
+
+        session = t1_chain.collect(self.run, step, perform, label, prior)
+        total = self.changes(initial, current, step)
+        wrote = bool(t1_dialogue.publications(session.events)) if self.run.arm == "E" else total.wrote_record
+        return replace(session, memory_read=memory_read, wrote_record=wrote,
+                       marked_previous=total.marked_previous, mentioned_change=total.mentioned_change)
+
+
+def collect_chain(run: t1.Chain, private: Path, invoke: Transport, label: t1_chain.Label, *, seen=None):
+    private = check_allowed(private)
+    private.mkdir(mode=0o700, exist_ok=False)
+    with tempfile.TemporaryDirectory(prefix="engmem-t1-") as root:
+        box, checkout = _prepare(Path(root), run)
+        collector = _Collector(run, box, checkout, private, invoke, seen if seen is not None else set())
+        before = live.memory_files(box, checkout)
+        prior = None
+        sessions = []
+        refused = False
+        for step in run.steps:
+            carried = live.carried_memory(box, checkout, before)
+            if carried:
+                collector.violations.extend(f"carried memory: {path}" for path in carried)
+                refused = True
+                break
+            session = collector.session(step, prior, label)
+            sessions.append(asdict(session))
+            if step == "A":
+                published = t1_dialogue.publications(session.events)
+                prior = published[0] if len(published) == 1 else None
+        row = dict(instance=run.case.id, arm=run.arm, sessions=sessions, refused=refused,
+                   violations=collector.violations, current_records=collector.snapshot().current_records)
+        _write(private / "chain.json", row)
+        return row
+
+
+def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chain.Label):
+    runs = t1.plan(stage)
+    directory = check_allowed(directory)
+    directory.mkdir(mode=0o700, exist_ok=False)
+    seen = set()
+    rows = [collect_chain(run, directory / f"{index:04}", invoke, label, seen=seen)
+            for index, run in enumerate(runs)]
+    batch = dict(stage=stage, plan_sha256=t1.summary()["plan_sha256"], chains=rows)
+    for log in t1_offline.decode(json.loads(json.dumps(batch)), stage):
+        t1_records.assess(log)
+    path = directory / f"{stage}.json"
+    _write(path, batch)
+    return path
