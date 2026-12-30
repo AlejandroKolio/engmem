@@ -108,14 +108,15 @@ def review(
                 continue
             if validate_doc_id(doc.id) or doc.path.stem != doc.id or not doc.body.strip():
                 continue
+            if len(candidates) == limit:
+                candidates.append("More results available: raise --limit to see more candidates.")
+                break
             try:
                 version = version_of(confined.read_bytes(doc.path, confined.SESSION_DEPTH))
             except OSError:
                 lines.append("Review incomplete: could not verify a candidate.")
                 continue
             candidates.append(f"- {doc.id}@{version}")
-            if len(candidates) == limit:
-                break
         return lines + (candidates + [_INSTRUCTIONS] if candidates else []), bool(lines)
     if target is not None and target not in docs:
         return [*lines, "No unique active document with that ID in scope."], True

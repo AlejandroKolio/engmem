@@ -123,3 +123,13 @@ def test_find_candidate_by_entity_across_repos_only_in_allowed_scope(store, caps
     out = _run(store, capsys, *args, "orders")
     assert f"old-retry@{version}" in out and "other-rule" not in out
     assert "private-draft" not in out and "confirm" in out
+
+
+def test_entity_review_marks_truncation_only_for_visible_candidates(store, capsys):
+    _add(store, "old-retry", repo="orders")
+    _add(store, "other-rule", repo="accounting")
+    args = ("--entity", "Beacon", "--repo", "orders", "--limit", "1")
+    assert "more candidates" not in _run(store, capsys, *args)
+    _add(store, "new-retry", repo="orders")
+    out = _run(store, capsys, *args)
+    assert "more candidates" in out and "other-rule" not in out
