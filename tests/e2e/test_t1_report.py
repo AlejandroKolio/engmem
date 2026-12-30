@@ -99,3 +99,20 @@ def test_wrong_or_missing_judge_instructions_stop_before_export(monkeypatch, tmp
     with pytest.raises(ValueError):
         t1_report.prepare(dataset(), tmp_path / "blind")
     assert not (tmp_path / "blind").exists()
+
+
+def test_one_priced_pair_is_visible_beside_the_fixed_reading(tmp_path):
+    data = dataset()
+    changed = 0
+    for i, log in enumerate(data):
+        if log.run.case.family == "find" and log.run.arm == "GN+" and changed < 39:
+            session = log.sessions[0]
+            unpriced = replace(session, calls=(replace(session.calls[0], usage={}),))
+            data[i] = replace(log, sessions=(unpriced, *log.sessions[1:]))
+            changed += 1
+    folder = tmp_path / "blind"
+    t1_report.prepare(data, folder)
+    submit(folder)
+    result = t1_report.report(data, folder)
+    assert result["incomplete_cost_coverage"] == {"find": {"priced_pairs": 1, "instances": 40}}
+    assert result["families"]["find"]["instances"] == 40

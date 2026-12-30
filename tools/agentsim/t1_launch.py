@@ -12,7 +12,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import engmem
-from agentsim import live, t1, t1_control, t1_offline, t1_process, t1_records, t1_report, t1_runner, t1_runtime
+from agentsim import live, t1, t1_control, t1_offline, t1_pilot_review, t1_process
+from agentsim import t1_records, t1_report, t1_runner, t1_runtime
 from agentsim.sandbox import ENGMEM_BIN, REPO_ROOT, check_allowed
 from agentsim.t1_operator import Operator
 
@@ -175,12 +176,15 @@ def _run(args):
     if args.stage == "pilot":
         logs = t1_offline.decode(json.loads(path.read_bytes()), "pilot")
         result.update(t1_records.pilot(logs, budget=limits.budget_usd, judging=limits.judging_usd))
+        result["review"] = t1_pilot_review.inspect(path.parent, logs)
     return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="stage", required=True)
+    review = commands.add_parser("review", help="inspect a complete pilot archive without starting a client")
+    review.add_argument("directory", type=Path)
     check = commands.add_parser("check")
     check.add_argument("--isolator", type=Path)
     check.add_argument("--runtime-report", type=Path)
@@ -194,7 +198,12 @@ def main(argv=None):
             cmd.add_argument("--pilot", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        result = _check(args) if args.stage == "check" else _run(args)
+        if args.stage == "review":
+            folder = check_allowed(args.directory)
+            batch = t1_runner.verified_batch(folder)
+            result = t1_pilot_review.inspect(folder, t1_offline.decode(batch, "pilot"))
+        else:
+            result = _check(args) if args.stage == "check" else _run(args)
         print(json.dumps(result, indent=2, allow_nan=False))
     except (OSError, OverflowError, ValueError, RuntimeError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         parser.error(ascii(str(error)))

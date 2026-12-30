@@ -97,7 +97,17 @@ def test_only_verified_completed_pilot_can_feed_main(capsys, isolated, tmp_path,
     path = put(tmp_path / "config", data)
     t1_launch.main(["pilot", "--registration", path, "--out", str(root), "--execute"])
     assert len(seen) == 22
-    assert json.loads(capsys.readouterr().out)["within_budget"]
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["within_budget"]
+    review = summary["review"]
+    assert review["c_lookups"] == {"E": {"unconfirmed": 2}, "GN": {"absent": 2}, "GN+": {"absent": 2}}
+    assert review["billing"]["calls"] == 22
+    assert review["billing"]["suspect_resumes"] == 5
+    assert review["correct_controls"] == 0
+    assert "ANSWER" not in json.dumps(review)
+    t1_launch.main(["review", str(root)])
+    assert json.loads(capsys.readouterr().out) == review
+    assert len(seen) == 22
     assert t1_launch.pilot_evidence(root, data)["stage"] == "pilot"
     with pytest.raises(ValueError):
         t1_launch.pilot_evidence(root, dict(data, harness="other"))
