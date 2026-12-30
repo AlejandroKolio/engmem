@@ -1,5 +1,6 @@
 """T1 collection controller. A caller supplies the isolated transport and the dialogue labeler."""
 
+import hashlib
 import json
 import tempfile
 from collections.abc import Callable
@@ -137,19 +138,69 @@ def collect_chain(run: t1.Chain, private: Path, invoke: Transport, label: t1_cha
         return row
 
 
+def _manifest(directory):
+    manifest = json.loads((directory / "plan.json").read_bytes())
+    if manifest["plan_sha256"] != t1.summary()["plan_sha256"]:
+        raise ValueError("archive belongs to another T1 plan")
+    return manifest
+
+
+def completed(directory: Path):
+    """Read the verified prefix for inspection only. Never invoke a transport."""
+    directory = check_allowed(directory)
+    rows = []
+    for index, run in enumerate(t1.plan(_manifest(directory)["stage"])):
+        folder = directory / f"{index:04}"
+        receipt = folder / "chain.sha256"
+        if not receipt.is_file():
+            break
+        data = (folder / "chain.json").read_bytes()
+        if hashlib.sha256(data).hexdigest() != json.loads(receipt.read_bytes()):
+            raise ValueError(f"chain {index} disagrees with its receipt")
+        row = json.loads(data)
+        if (row["instance"], row["arm"]) != (run.case.id, run.arm):
+            raise ValueError("unexpected T1 chain order")
+        rows.append(row)
+    return rows
+
+
+def assemble(directory: Path):
+    directory = check_allowed(directory)
+    manifest = _manifest(directory)
+    stage = manifest["stage"]
+    if (directory / "interrupted.json").exists() or not (directory / "ready.json").is_file():
+        raise ValueError("incomplete or interrupted T1 collection")
+    rows = completed(directory)
+    if len(rows) != len(t1.plan(stage)):
+        raise ValueError("incomplete T1 chain receipts")
+    batch = dict(manifest, chains=rows)
+    for log in t1_offline.decode(batch, stage):
+        t1_records.assess(log)
+    path = directory / f"{stage}.json"
+    _write(path, batch)
+    return path
+
+
 def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chain.Label, *,
                   check_complete=None):
     runs = t1.plan(stage)
     directory = check_allowed(directory)
     directory.mkdir(mode=0o700, exist_ok=False)
+    _write(directory / "plan.json", dict(stage=stage, plan_sha256=t1.summary()["plan_sha256"]))
     seen = set()
-    rows = [collect_chain(run, directory / f"{index:04}", invoke, label, seen=seen)
-            for index, run in enumerate(runs)]
-    batch = dict(stage=stage, plan_sha256=t1.summary()["plan_sha256"], chains=rows)
-    for log in t1_offline.decode(json.loads(json.dumps(batch)), stage):
-        t1_records.assess(log)
-    if check_complete is not None:
-        check_complete()
-    path = directory / f"{stage}.json"
-    _write(path, batch)
-    return path
+    count = 0
+    try:
+        for index, run in enumerate(runs):
+            folder = directory / f"{index:04}"
+            collect_chain(run, folder, invoke, label, seen=seen)
+            data = (folder / "chain.json").read_bytes()
+            _write(folder / "chain.sha256", hashlib.sha256(data).hexdigest())
+            count += 1
+        if check_complete is not None:
+            check_complete()
+    except (Exception, KeyboardInterrupt) as error:
+        _write(directory / "interrupted.json", dict(completed=count, reason=type(error).__name__,
+                                                    chain=f"{count:04}" if count < len(runs) else None))
+        raise
+    _write(directory / "ready.json", dict(chains=count))
+    return assemble(directory)

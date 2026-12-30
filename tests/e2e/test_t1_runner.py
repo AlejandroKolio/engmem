@@ -164,3 +164,46 @@ def test_private_evidence_includes_file_changes_and_rejected_label(tmp_path):
         t1_runner.collect_chain(example("GN+"), tmp_path / "gn", notes, label)
     saved = json.loads((tmp_path / "gn" / "snapshot-001.json").read_text())
     assert any(r["text"] == "new window" for r in saved["records"].values())
+
+
+def test_reassemble_from_private_chain_receipts_does_not_repeat_work(tmp_path):
+    count = 0
+
+    def transport(box, checkout, request):
+        nonlocal count
+        count += 1
+        return answer(request.resume or str(count), "ANSWER: unknown")
+
+    out = tmp_path / "broken"
+    path = t1_runner.collect_stage("pilot", out, transport, label)
+    original = path.read_bytes()
+    path.rename(out / "original")
+    assert t1_runner.assemble(out).read_bytes() == original and count == 22
+    with pytest.raises(FileExistsError):
+        t1_runner.assemble(out)
+    path.rename(out / "second")
+    (out / "0001" / "chain.json").write_text("{}")
+    with pytest.raises(ValueError, match="receipt"):
+        t1_runner.assemble(out)
+    assert count == 22
+
+
+def test_interrupted_chain_is_never_retried_or_silently_excluded(tmp_path):
+    homes = set()
+
+    def fixture(box, checkout, request):
+        homes.add(box.home)
+        if len(homes) == 3:
+            raise RuntimeError("interruption")
+        return answer(request.resume or f"{len(homes)}-{request.prompt}", "ANSWER: unknown")
+
+    out = tmp_path / "failed"
+    with pytest.raises(RuntimeError, match="interruption"):
+        t1_runner.collect_stage("pilot", out, fixture, label)
+    assert len(list(out.glob("*/chain.json"))) == 2
+    status = json.loads((out / "interrupted.json").read_text())
+    assert status["completed"] == 2 and status["chain"] == "0002"
+    assert len(t1_runner.completed(out)) == 2
+    with pytest.raises(ValueError, match="incomplete"):
+        t1_runner.assemble(out)
+    assert len(homes) == 3 and not (out / "pilot.json").exists()
