@@ -39,6 +39,7 @@ from engmem.install import (
 )
 from engmem.checkpoints import probe_checkpoint_write
 from engmem.integrity import integrity_errors
+from engmem.spine import load_store
 from engmem.mcp_clients import (
     CLIENT_REGISTRY_NOTE,
     codex_config_path,
@@ -336,7 +337,13 @@ def _sessions_findings(choice: StoreChoice, agent: str, local: bool) -> list[Fin
             f"search finds nothing until a session is saved",
         )
     else:
-        listing = Finding(Status.OK, "sessions", f"{sessions} — readable, {documents} document(s)")
+        loaded = load_store(sessions)
+        if loaded.scan_error or loaded.errors:
+            names = ", ".join(_escape_controls(p.path.name) for p in loaded.errors[:3])
+            detail = names or "directory scan failed"
+            listing = Finding(Status.ERROR, "sessions", f"incomplete load ({detail}), check the store")
+        else:
+            listing = Finding(Status.OK, "sessions", f"{sessions} — readable, {documents} document(s)")
     return [listing, _write_probe(sessions)]
 
 

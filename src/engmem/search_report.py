@@ -376,6 +376,14 @@ def compose(
     # "found nothing" and "could not look" must never read the same, on either channel
     if loaded.scan_error is not None:
         before.append(f"error: {loaded.scan_error.message}")
+    failed = [p for p in loaded.errors if p.category != "conflict"]
+    if failed:
+        names = ""
+        if not (scope and scope.strict_repo):
+            names = " (" + ", ".join(_escape_controls(p.path.name) for p in failed[:3]) + ")"
+        before.append(
+            f"warning: incomplete results, {len(failed)} document(s) could not be loaded{names}"
+        )
     before += [f"warning: {scan_error}" for scan_error in stray_scan_errors]
 
     # a new lookup per search: an MCP server outlives a checkout's HEAD moving
