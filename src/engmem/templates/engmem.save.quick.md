@@ -4,7 +4,7 @@ description: Save a decision, reason, rejected alternative, source and context
 
 # /engmem.save.quick — save the useful core
 
-Omit credentials.
+Close `/engmem`. Omit credentials.
 On `sensitive input` (including `check unavailable`), stop that write.
 Never echo or retry the rejected input. Never save it by hand.
 Use `<placeholder>` and reconfirm any corrected document.

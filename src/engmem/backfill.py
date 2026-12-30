@@ -430,33 +430,48 @@ def resolve_adr_pairs(
         doc.id for doc, proposal in pairs
         if any(f.name == "status" and f.value == "active" for f in proposal.fields)
     }
-    resolved = []
+    resolved = [(doc, proposal) for doc, proposal in pairs if not proposal.adr_number]
+    pending = {}
     for doc, proposal in pairs:
-        if not proposal.adr_number:
-            resolved.append((doc, proposal))
-            continue
         number = proposal.adr_number
+        if not number:
+            continue
         pattern = re.compile(rf"^(?:adr-?)?{number}(?:-|$)", re.I)
         matches = [d for d in docs if pattern.match(d.id)]
         if len(matches) != 1 or any(pattern.match(key) for key in blocked):
             proposal.notes = [f"skipped: ambiguous or missing successor status for ADR {number}"]
-        else:
-            target = matches[0]
-            eligible = (
-                target.id != doc.id and target.path.stem == target.id and target.body.strip()
-                and target.status == "active" and not target.superseded_by
-                and not validate_doc_id(target.id) and not validate_doc_id(doc.id)
-                and doc.path.stem == doc.id and doc.id not in blocked
-            )
-            if eligible and target.id not in publishing:
+            resolved.append((doc, proposal))
+            continue
+        target = matches[0]
+        if (
+            target.path.stem != target.id or not target.body.strip()
+            or validate_doc_id(target.id) or validate_doc_id(doc.id)
+            or doc.path.stem != doc.id or doc.id in blocked
+        ):
+            resolved.append((doc, proposal))
+            continue
+        pending[doc.id] = (doc, proposal, target.id)
+
+    while pending:
+        ready = [key for key, (_, _, target) in pending.items() if target not in pending]
+        if not ready:
+            for doc, proposal, _ in pending.values():
+                proposal.notes = ["skipped: cycle in ADR status chain"]
+                resolved.append((doc, proposal))
+            break
+        for key in ready:
+            doc, proposal, target = pending.pop(key)
+            if target not in publishing:
                 try:
-                    links.published_successor(doc.path, target.id)
+                    links.published_successor(doc.path, target, replay=True)
                 except ValueError:
-                    eligible = False
-            if eligible:
-                proposal = propose_backfill(doc, adr_target=target.id)
-        resolved.append((doc, proposal))
-    return sorted(resolved, key=lambda pair: pair[1].adr_number is not None)
+                    resolved.append((doc, proposal))
+                    continue
+            proposal = propose_backfill(doc, adr_target=target)
+            if any(f.name == "superseded_by" for f in proposal.fields):
+                publishing.add(doc.id)
+            resolved.append((doc, proposal))
+    return resolved
 
 
 def propose_backfill(doc: Doc, *, adr_target: str | None = None) -> BackfillProposal:
@@ -719,7 +734,9 @@ def _apply_backfill_locked(doc: Doc, proposal: BackfillProposal, successor: str 
         )
 
     try:
-        published = links.published_successor(doc.path, successor) if successor else None
+        published = links.published_successor(
+            doc.path, successor, replay=bool(proposal.adr_number)
+        ) if successor else None
     except ValueError as exc:
         raise BackfillWriteError(f"{doc.path.name}: {exc}") from exc
 
@@ -738,7 +755,7 @@ def _apply_backfill_locked(doc: Doc, proposal: BackfillProposal, successor: str 
             parse_document(tmp_path)
             if published:
                 edge = links.parse_links(staged_text, doc.id)
-                if edge.status != "superseded" or edge.successor != published.id:
+                if edge.status != "superseded" or edge.successor != successor:
                     raise BackfillWriteError(
                         f"{doc.path.name}: staged supersession differs from the proposal"
                     )
