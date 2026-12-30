@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +13,7 @@ from engmem import confined
 from engmem.decisions import Decision, parse_decisions
 from engmem.links import Links, parse_metadata
 from engmem.output import _escape_controls
-from engmem.spine import load_store
+from engmem.spine import DOC_ID_RE, load_store
 from engmem.staging import version_of
 
 
@@ -43,6 +44,74 @@ def cycles(edges: dict[str, str]) -> Iterator[list[str]]:
             node = edges[node]
         if node in path:
             yield list(path)[path[node]:] + [node]
+
+
+@dataclass(frozen=True)
+class Pending:
+    """A `supersedes` claim its predecessor does not confirm. `kind` names no other record."""
+
+    old: str
+    new: str
+    kind: str
+    detail: str = ""
+    retryable: bool = False
+
+    @property
+    def reason(self) -> str:
+        return self.detail or self.kind
+
+
+def _unfinished(records: dict[str, Record]) -> dict[str, str]:
+    return {
+        name: old for name, r in records.items() if (old := r.links.predecessor)
+        and (old not in records or not records[old].links.explicit_id
+             or records[old].links.status != "superseded" or records[old].links.successor != name)
+    }
+
+
+def intent_cycles(records: dict[str, Record]) -> Iterator[str]:
+    pending = _unfinished(records)
+    intents = {name: r.links.predecessor for name, r in records.items() if r.links.predecessor}
+    for cycle in cycles(intents):
+        if any(name in pending for name in cycle):
+            yield "supersedes cycle: " + " -> ".join(cycle)
+
+
+def pending_replacements(records: dict[str, Record]) -> Iterator[Pending]:
+    pending = _unfinished(records)
+    claims = Counter(r.links.predecessor for r in records.values() if r.links.predecessor)
+    targets = {r.links.successor for r in records.values()}
+    for name, old in pending.items():
+        record = records[name]
+        prior = records.get(old)
+        if not prior:
+            yield Pending(old, name, "missing or invalid predecessor")
+        elif prior.links.successor or prior.links.status == "superseded":
+            kind = "conflict with existing replacement"
+            yield Pending(old, name, kind, f"{kind} {prior.links.successor}")
+        elif name in targets:
+            yield Pending(old, name, "conflict with another predecessor")
+        elif not DOC_ID_RE.fullmatch(name):
+            yield Pending(old, name, "invalid replacement id")
+        elif claims[old] > 1:
+            yield Pending(old, name, "competing replacements, review before proceeding")
+        elif reason := prior.publication_error() or record.publication_error():
+            yield Pending(
+                old, name, f"incomplete replacement ({reason}), check publication first"
+            )
+        elif record.links.status != "active" or record.links.successor:
+            yield Pending(old, name, "conflict, replacement is no longer active")
+        elif old in pending:
+            yield Pending(
+                old, name, "an earlier replacement is unfinished",
+                f"finish {pending[old]} -> {old} first",
+            )
+        elif prior.version != record.links.version:
+            yield Pending(
+                old, name, "stale predecessor version, read and review both documents again"
+            )
+        else:
+            yield Pending(old, name, "pending replacement", retryable=True)
 
 
 @dataclass

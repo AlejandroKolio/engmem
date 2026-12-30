@@ -158,6 +158,15 @@ def _related_part(safe_rid: str, notes: list[str], target: Doc, doc: Doc) -> str
     return f"{safe_rid} ({', '.join(notes)})" if notes else safe_rid
 
 
+def successor_label(successor: Doc) -> tuple[str, str] | None:
+    """The short note and the clause for a successor that is not a current record."""
+    return {
+        "draft": ("draft", "is still a draft"),
+        UNCONFIRMED: ("status not confirmed", "status is not confirmed"),
+        "superseded": ("itself superseded", "is itself superseded"),
+    }.get(successor.status)
+
+
 def related_ids(doc: Doc, by_id: dict[str, Doc], strict: bool) -> list[str]:
     if not strict:
         return doc.related
@@ -182,6 +191,8 @@ def _related_line(doc: Doc, docs_by_id: dict[str, Doc], strict: bool = False) ->
                 parts.append(f"{safe_rid} (superseded)")
             else:
                 notes = [f"superseded by {_escape_controls(successor.id)}"]
+                if label := successor_label(successor):
+                    notes.append(label[0])
                 parts.append(_related_part(safe_rid, notes, successor, doc))
         elif related_doc.status == "draft":
             parts.append(_related_part(safe_rid, ["draft"], related_doc, doc))

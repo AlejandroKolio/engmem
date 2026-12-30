@@ -130,6 +130,9 @@ class Doc:
     aliases: list[str] = field(default_factory=list)
     # the front matter's own value when `status` is `UNCONFIRMED`, so a reader can name it
     unknown_status: str | None = None
+    # as written; `links.parse_metadata` verifies both before anything relies on them
+    supersedes: str | None = None
+    has_decisions: bool = False
 
 
 def linked_repos(doc: Doc) -> list[str]:
@@ -600,6 +603,8 @@ def _parse_text(path: Path, text: str, identity: tuple[int, int] | None) -> Doc:
         task_date=task_date,
         status=status,
         unknown_status=str(raw["status"]) if status == UNCONFIRMED else None,
+        supersedes=raw["supersedes"] if isinstance(raw.get("supersedes"), str) else None,
+        has_decisions=bool(raw.get("decisions")),
         superseded_by=superseded_by,
         backfilled=backfilled,
         tags=tags,

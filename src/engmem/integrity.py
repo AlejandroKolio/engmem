@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
-from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -16,7 +15,9 @@ from engmem.drafts import WriteRefused
 from engmem.decisions import history
 from engmem.links import parse_links
 from engmem.output import _escape_controls
-from engmem.publication_graph import Record, cycles as _cycles, scan_graph
+from engmem.publication_graph import (
+    Record, cycles as _cycles, intent_cycles, pending_replacements, scan_graph,
+)
 from engmem.runtime import fail, resolve_store
 from engmem.mcp_documents import replacement_text
 from engmem.spine import DOC_ID_RE, validate_doc_id
@@ -70,44 +71,17 @@ def _retry_hint(old: str, new: str, version: str, store: Path) -> str:
 
 
 def _pending(records: dict[str, Record], store: Path, blocked: set[str]) -> Iterator[str]:
-    intents = {name: r.links.predecessor for name, r in records.items() if r.links.predecessor}
-    pending = {
-        name: old for name, old in intents.items()
-        if old not in records or not records[old].links.explicit_id
-        or records[old].links.status != "superseded" or records[old].links.successor != name
-    }
-    for cycle in _cycles(intents):
-        if any(name in pending for name in cycle):
-            yield "supersedes cycle: " + " -> ".join(cycle)
-    claims = Counter(intents.values())
-    targets = {r.links.successor for r in records.values()}
-    for name, old in pending.items():
-        record = records[name]
-        prior = records.get(old)
-        pair = f"{old} -> {name}"
-        if not prior:
-            yield f"{pair}: missing or invalid predecessor"
-        elif prior.links.successor or prior.links.status == "superseded":
-            yield f"{pair}: conflict with existing replacement {prior.links.successor}"
-        elif name in targets:
-            yield f"{pair}: conflict with another predecessor"
-        elif not DOC_ID_RE.fullmatch(name):
-            yield f"{pair}: invalid replacement id"
-        elif claims[old] > 1:
-            yield f"{pair}: competing replacements, review before proceeding"
-        elif reason := prior.publication_error() or record.publication_error():
-            yield f"{pair}: incomplete replacement ({reason}), check publication first"
-        elif record.links.status != "active" or record.links.successor:
-            yield f"{pair}: conflict, replacement is no longer active"
-        elif old in pending:
-            yield f"{pair}: finish {pending[old]} -> {old} first"
-        elif prior.version != record.links.version:
-            yield f"{pair}: stale predecessor version, read and review both documents again"
-        else:
-            hint = "review both documents before retrying"
-            if blocked.isdisjoint((old, name, prior.links.predecessor)):
-                hint += _retry_hint(old, name, prior.version, store)
-            yield f"{pair}: pending replacement, {hint}"
+    yield from intent_cycles(records)
+    for pending in pending_replacements(records):
+        pair = f"{pending.old} -> {pending.new}"
+        if not pending.retryable:
+            yield f"{pair}: {pending.reason}"
+            continue
+        prior = records[pending.old]
+        hint = "review both documents before retrying"
+        if blocked.isdisjoint((pending.old, pending.new, prior.links.predecessor)):
+            hint += _retry_hint(pending.old, pending.new, prior.version, store)
+        yield f"{pair}: {pending.reason}, {hint}"
 
 
 def cmd_history(args: argparse.Namespace) -> int:
