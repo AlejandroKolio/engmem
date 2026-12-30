@@ -99,7 +99,7 @@ written only by `engmem store set` and `engmem mode set`, each holding one line.
 default.
 
 **`engmem search` runs read-only git commands.** When a hit has an anchor to compare, the
-search runs `git rev-parse --show-toplevel HEAD` once in its working directory. When `HEAD` has
+search runs `git rev-parse --show-toplevel --git-dir HEAD` once in its working directory. When `HEAD` has
 moved and the record lists `covers_files`, it runs one `git cat-file --batch` per such result,
 which reads commits and trees only and never fetches. Each is bounded to 5 seconds, with git
 taken from an absolute `PATH` entry, never from the project directory. It runs neither

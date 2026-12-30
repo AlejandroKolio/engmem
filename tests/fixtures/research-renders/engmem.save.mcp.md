@@ -50,7 +50,8 @@ Derive these fields; never guess them:
   available. Never invent a name.
 - `repos` — the repositories this work touched, as a list: `[platform-core]`, or
   `[platform-core, widget-cache-client]` only where `covers_files` spans more than one checkout.
-  Spell each as its directory name, every time: `engmem search --repo` filters on it.
+  Spell each as its directory name, every time: `engmem search --repo` filters on it. If
+  `--git-dir` is `…/orders/.git/worktrees/…`, use `orders`.
 - `branch` — `git rev-parse --abbrev-ref HEAD`; blank on a detached HEAD or without a shell.
   Never fabricate a name.
 - `pr` — the pull request number (`#482`) or URL; blank if no PR exists yet. Never invent one.

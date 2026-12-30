@@ -325,7 +325,7 @@ def cmd_draft_status(args: argparse.Namespace) -> int:
         print(f"engmem: {_escape_controls(checkout.reason)}")
         return 0
     try:
-        found = unsaved_drafts.unsaved_drafts(resolve_store(args.store), checkout.name)
+        found = unsaved_drafts.unsaved_drafts(resolve_store(args.store), *checkout.draft_names)
     except OSError as exc:
         fail(f"engmem draft status: cannot read the store ({exc})")
         return 2
@@ -337,7 +337,7 @@ def _draft_status_hook(store: Path) -> str:
     checkout = find_checkout(Path.cwd())
     if checkout.name is None:
         return ""
-    found = unsaved_drafts.unsaved_drafts(store, checkout.name)
+    found = unsaved_drafts.unsaved_drafts(store, *checkout.draft_names)
     return unsaved_drafts.hook_json(found, datetime.date.today())
 
 

@@ -52,14 +52,15 @@ When `verified_at` has entries, the old field is ignored. The templates no longe
 
 engmem knows no local path of any repository, and a mapping file of paths is more than a
 one-line setting. So the current snapshot is the one checkout at hand: the git checkout the
-process's working directory is in. Its identity is the top-level directory's name, the same
-convention `repos` already asks the templates to follow. That checkout's `HEAD` is compared
+process's working directory is in. Its identity is the repository's name
+([Worktrees](#worktrees-share-a-name-not-a-head)), the same convention `repos` already asks
+the templates to follow. That checkout's `HEAD` is compared
 with the anchor recorded for the repository of the same name. Every other repository is
 `unknown, no checkout of it here, engmem's working directory is in <top-level path>`. An
 agent working in `platform-core` sees `platform-core` compared, and `widget-cache-client`
 said to be unchecked, rather than certified by the first.
 
-The lookup is one `git rev-parse --show-toplevel HEAD`:
+The lookup is one `git rev-parse --show-toplevel --git-dir HEAD`:
 
 - **At most once per search, and only when needed.** `SessionCheckout` runs it the first time
   a shown block has a well-formed anchor to compare, and reuses the answer for the rest of
@@ -80,6 +81,24 @@ The lookup is one `git rev-parse --show-toplevel HEAD`:
 - **Bounded.** `GIT_LOOKUP_SECONDS` (5.0), stdin closed, output to temporary files like doctor's
   probes. A timeout, a git that cannot start, a directory outside any checkout, or a checkout
   with no commit yet becomes a reason. None of them is an exception, and none fails the search.
+
+## Worktrees share a name, not a HEAD
+
+A linked worktree's git directory is `<repository>/.git/worktrees/<id>`, so `orders-fix` made by
+`git worktree add` belongs to `orders` (`_repository_name`). Records saved there name `orders`,
+and search, `draft status` and the SessionStart hook look for `orders`. `HEAD` and the
+covered files are read in the worktree at hand, so two worktrees give two snapshots.
+
+Every other checkout is named by its own directory: an independent clone, a submodule, a
+`--separate-git-dir` checkout, whose `.git` is a file, and a worktree of a bare repository,
+which has no main checkout to take a name from. A bare repository kept as `orders/.git` cannot
+be told apart by its path, so its worktrees are `orders`. Nothing scans for neighbouring projects.
+
+- A draft saved by an earlier version as `orders-fix` is still listed in that worktree. An
+  anchor under that name is not compared, since it names no repository.
+- An equal name only selects which record to compare. It is no evidence that two directories
+  hold the same project or that the source is trusted.
+- Checkpoints keep their own identity, one per worktree (`worktree.worktree_scope`).
 
 ## The states, and what they do not say
 

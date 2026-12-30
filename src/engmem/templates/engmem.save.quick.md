@@ -109,8 +109,8 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 3. *Daily only (research: next step 3).* Use the example's fields, `status: active`,
    `mode: daily`, `id` as `<YYYYMMDD>-<slug>`
    (lowercase letters, digits, hyphens), `date` and `task_date` today. With a shell, run
-   `git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name` once: the
-   directory name gives `repos`, then candidate SHA, `branch` (blank for `HEAD`) and `author`.
+   `git rev-parse --show-toplevel --git-dir HEAD --abbrev-ref HEAD; git config user.name` once: the
+   directory name gives `repos` (but `orders` if line 2 is `…/orders/.git/worktrees/…`), then candidate SHA, `branch` (blank for `HEAD`) and `author`.
    Without a shell leave unknowns blank. If proven: `verified_at: {platform-core: <sha>}`.
    Use `git ls-files` paths in `covers_files`. Search favours `title` and `entities`.
    `related` lists ids (before `@`) of prior documents this work used. No heading numbers.

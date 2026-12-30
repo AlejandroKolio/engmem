@@ -108,7 +108,7 @@ tags: []
 entities: []
 related: []
 covers_files: []
-repos: [<repository>]            # this checkout's top-level directory name; [] if unknown
+repos: [<repository>]            # this checkout's top-level directory name (a linked worktree: the main checkout's); [] if unknown
 verified_at:                     # left empty: filled per repository at save
 capture_minutes:                 # left empty: a draft has measured nothing yet
 mode: <daily|research from step 0>   # the one word; engmem refuses this placeholder

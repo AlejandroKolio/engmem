@@ -53,7 +53,7 @@ Research only: with a shell, `git -C <its checkout> rev-parse HEAD` gives each r
 Daily mode: leave out `capture_minutes`; `mode: daily`; `id` is `<YYYYMMDD>-<slug>` in lowercase
 letters, digits and hyphens; `date` and `task_date` are today; `related` lists the ids (the part
 before `@`) of the prior documents this work used.
-With a shell, run `git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name`
+With a shell, run `git rev-parse --show-toplevel --git-dir HEAD --abbrev-ref HEAD; git config user.name`
 once for the checkout (directory name in `repos`), candidate SHA, branch and author.
 
 <!-- engmem-branch: end -->
@@ -68,7 +68,8 @@ Derive these fields; never guess them:
   available. Never invent a name.
 - `repos` — the repositories this work touched, as a list: `[platform-core]`, or
   `[platform-core, widget-cache-client]` only where `covers_files` spans more than one checkout.
-  Spell each as its directory name, every time: `engmem search --repo` filters on it.
+  Spell each as its directory name, every time: `engmem search --repo` filters on it. If
+  `--git-dir` is `…/orders/.git/worktrees/…`, use `orders`.
 - `branch` — `git rev-parse --abbrev-ref HEAD`; blank on a detached HEAD or without a shell.
   Never fabricate a name.
 - `pr` — the pull request number (`#482`) or URL; blank if no PR exists yet. Never invent one.

@@ -16,9 +16,10 @@ NAMED_MAX = 3
 RECENT_DAYS = 14
 
 
-def unsaved_drafts(store: Path, repo: str) -> list[Doc]:
-    """Drafts whose `repos` names `repo`, newest first; raises `OSError` on an unreadable store."""
-    scope = Scope(repos=(repo,))
+def unsaved_drafts(store: Path, *repos: str) -> list[Doc]:
+    """Drafts whose `repos` names one of `repos`, newest first; raises `OSError` on an unreadable
+    store."""
+    scope = Scope(repos=repos)
     drafts = [d for d in read_drafts(store / "sessions") if in_scope(d, scope)]
     return sorted(drafts, key=lambda d: (d.date, d.id), reverse=True)
 

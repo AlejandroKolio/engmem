@@ -21,7 +21,7 @@ GOLDEN = REPO_ROOT / "tests" / "fixtures" / "research-renders"
 START, SAVE, QUICK = "engmem.start.md", "engmem.save.md", "engmem.save.quick.md"
 SOURCES = (START, SAVE, QUICK)
 CHANNELS = {"files": False, "mcp": True}
-GIT_FACTS = "git rev-parse --show-toplevel HEAD --abbrev-ref HEAD; git config user.name"
+GIT_FACTS = "git rev-parse --show-toplevel --git-dir HEAD --abbrev-ref HEAD; git config user.name"
 TARGET_BYTES = {(START, "files"): 4500, (START, "mcp"): 4000, (QUICK, "files"): 6500, (SAVE, "files"): 11000}
 
 
