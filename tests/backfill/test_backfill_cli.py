@@ -545,6 +545,10 @@ def test_accepted_or_unmarked_adr_can_be_backfilled(store, capsys, status):
 
 
 @pytest.mark.parametrize("name,status,accepted", [
+    ("4711-themes", "- Status: Delivered", True),
+    ("2026-01-02-rule", "- Status: Delivered 2026-01-02", True),
+    ("support-policy", "- Status: Delivered (PR 12)", True),
+    ("summary-note", "- Status: Delivered\n## 17. Status at a Glance\n| Status | Item |", True),
     ("1000001-response-cache", "- Status: Delivered", True),
     ("20261230-new-rule", "- Status: In progress", True),
     ("adr-policy", "## Status:\nRejected", False),
