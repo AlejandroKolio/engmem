@@ -1,6 +1,7 @@
 """Runs one T1 request through an external isolator, a local program the owner names. It knows no
 provider, model or credentials: isolation and the `max_usd` ceiling are the isolator's to enforce."""
 
+import contextlib
 import json
 import math
 import os
@@ -45,19 +46,27 @@ def _end_group(group: int) -> bool:
     return False
 
 
-def _wait(process: subprocess.Popen, timeout: float) -> bool:
-    """Whether the isolator exited in time. If not, it gets SIGTERM and `GRACE` to clean up."""
+def _exited(process: subprocess.Popen, timeout: float) -> bool:
     try:
         process.wait(timeout)
-        return True
     except subprocess.TimeoutExpired:
-        _signal_group(process.pid, signal.SIGTERM)
+        return False
+    return True
+
+
+def _stop(process: subprocess.Popen) -> bool:
+    """Ends the group and says whether it is gone. A running isolator first gets SIGTERM and up to
+    `GRACE` to clean up; an interruption meanwhile cuts that short."""
     try:
-        process.wait(GRACE)
-    except subprocess.TimeoutExpired:
-        _signal_group(process.pid, signal.SIGKILL)
-        process.wait()
-    return False
+        if process.returncode is None:
+            _signal_group(process.pid, signal.SIGTERM)
+            _exited(process, GRACE)
+    finally:
+        if process.returncode is None:
+            _signal_group(process.pid, signal.SIGKILL)
+            process.wait()
+        ended = _end_group(process.pid)
+    return ended
 
 
 def _read(output) -> str:
@@ -69,7 +78,8 @@ def make_transport(executable: Path) -> Transport:
     """A transport that starts `executable` without arguments in the checkout, with exactly
     `box.env`, writes the request to its stdin as one JSON object and returns its output as printed.
 
-    The isolator leads a process group of its own, which is ended before every return. A process
+    The isolator leads a process group of its own, which is ended before every return and before an
+    interruption is passed on, at most `GRACE` for cleanup and as long again for the kill. A process
     that leaves the group (`setsid`) is out of reach here; the isolator must contain it. Return codes
     besides the isolator's own: `TIMED_OUT`, 127 when it cannot start, `NOT_ENDED` when the group
     outlived SIGKILL and the disk may still change."""
@@ -94,12 +104,12 @@ def make_transport(executable: Path) -> Transport:
             except OSError as exc:
                 return Completed("", str(exc), 127, time.perf_counter() - started)
             try:
-                in_time = _wait(process, request.timeout)
-            finally:
-                if process.returncode is None:
-                    _signal_group(process.pid, signal.SIGKILL)
-                    process.wait()
-                ended = _end_group(process.pid)
+                in_time = _exited(process, request.timeout)
+                ended = _stop(process)
+            except BaseException:
+                with contextlib.suppress(BaseException):
+                    _stop(process)
+                raise
             code, note = process.returncode, ""
             if not in_time:
                 code, note = TIMED_OUT, f"timed out after {request.timeout} s"
