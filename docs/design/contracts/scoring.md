@@ -395,7 +395,7 @@ in a matched section, so `LongerWidgetCache` does not carry `WidgetCache`.
   an identifier.
 - Anything less is a partial match: `service` or the prose word `is` for `InvoiceService`, `pool`
   for `db_pool`, or `invoice` and `service` in different places. It never counts toward
-  `MIN_COVERED_WORDS`, and the weak line names the name.
+  `MIN_COVERED_WORDS`, and the weak line reports the partial match without supplying a missing name.
 
 Separate words (`db pool`) form no name and keep the word rules. `--exact` compares the query as
 typed, so there the two spellings stay different. Ranking formulas and weights are unchanged.

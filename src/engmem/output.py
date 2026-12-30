@@ -512,14 +512,19 @@ def _weak_line(strength: Strength) -> str:
     """Why a hit is only a weak candidate, from the words it matched; never a likelihood."""
     if strength.word_forms:
         return f"weak candidate: word forms ({strength.word_forms}) — verify the meaning"
+    if strength.partial:
+        counted = ", ".join(map(_escape_controls, strength.counted))
+        detail = f" ({counted})" if counted else ""
+        return (
+            f"weak candidate: partial compound name — {len(strength.counted)} of {strength.n_words} "
+            f"query words counted{detail}. Verify the full name in the source."
+        )
     covered = ", ".join(_escape_controls(word) for word in strength.covered)
     short = (
         f"; words of {SHORT_WORD_MAX_CHARS} characters or fewer count only as identifiers"
         if any(len(w) <= SHORT_WORD_MAX_CHARS for w in strength.covered)
         else ""
     )
-    if strength.partial:
-        short += f"; only part of the name, or its parts apart: {', '.join(map(_escape_controls, strength.partial))}"
     return (
         f"weak candidate: matched {len(strength.covered)} of {strength.n_words} query words "
         f"({covered}{short}) and no identifier — check it before relying on it"

@@ -3,7 +3,7 @@
 import pytest
 
 from support.docs import write_file
-from support.search import run_search
+from support.search import cli_search, mcp_search, run_search
 
 from engmem.scoring import Scope, search
 from engmem.spine import load_store
@@ -100,7 +100,23 @@ def test_the_weak_line_says_only_part_of_the_name_matched(tmp_path, capsys):
     code, out, _ = run_search(tmp_path, "InvoiceService", capsys=capsys)
     assert code == 0
     line, = [line for line in out.splitlines() if line.startswith("weak candidate")]
-    assert "its parts apart: invoiceservice" in line
+    assert "partial compound name" in line and "0 of 1" in line
+    assert "invoiceservice" not in line.casefold()
+
+
+@pytest.mark.parametrize("lookup", [cli_search, mcp_search])
+def test_warning_cannot_supply_a_missing_identifier_to_a_reader(tmp_path, capsys, lookup):
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    _write(sessions, "raster-workers", "Send data to RasterPool then to the store.", title="Worker count",
+           entity="RasterPool")
+    for index in range(6):
+        _write(sessions, f"other-{index}", title="Other")
+    out = lookup(tmp_path, "ReportStore connection pool size client", capsys)
+    assert "raster-workers" in out and "[weak candidate]" in out
+    line, = [line for line in out.splitlines() if line.startswith("weak candidate:")]
+    assert "reportstore" not in line.casefold()
+    assert "partial compound name" in line and "1 of 5" in line and "pool" in line
 
 
 @pytest.mark.parametrize("query", ["InvoiceService", "invoice_service", "InvoiceService timeout"])
