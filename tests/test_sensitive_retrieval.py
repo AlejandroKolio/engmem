@@ -5,7 +5,6 @@ import pytest
 from engmem import confined, sensitive
 from engmem.cli import main
 from engmem.scoring import Scope
-from engmem.telemetry import QUERY_RECORD_MAX
 from support import rpc
 from support.docs import write_file
 from test_repo_scope import _doc
@@ -50,10 +49,10 @@ def warning(text):
 
 
 @pytest.mark.parametrize("options", [[], ["--exact"], ["--role", "decisions"]])
-def test_query_checked_before_truncation_and_versions_retained(
+def test_a_long_query_is_checked_whole_and_versions_retained(
     store, records, capsys, options, no_logging
 ):
-    query = "Settings" + " " * QUERY_RECORD_MAX + PRIVATE
+    query = "Settings" + " " * 1000 + PRIVATE
     text = cli(store, capsys, "search", query, "--strict-repo", "--repo", ALPHA, *options)
     warning(text)
     assert OTHER not in text and f"scope: strict repo {ALPHA}" in text
@@ -101,7 +100,7 @@ def test_private_mcp_search_then_clean_call_in_one_server(
     assert ("cite as" in text) == (not read_only)
     assert "logging skipped" not in rpc.text(recovery)
     row, = rpc.telemetry_lines(store)
-    assert row["query"] == clean_query and row["session_id"] == "draft"
+    assert "query" not in row and row["session_id"] == "draft"
     cost = store / "cost.jsonl"
     if read_only:
         assert not cost.exists() and not (store / "versions").exists()

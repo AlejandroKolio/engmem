@@ -578,7 +578,8 @@ the record whose id its query names, and only when that same search showed that 
 matched whole, between characters that cannot be part of an id (`[a-z0-9-]`), so
 `20261011-storefront` does not name `20261011-s`, and a search naming one record that shows
 another counts for neither. AC-18.2 is about finding it by its id, and the telemetry
-row's existing `query` is read for that. `SessionRow` gained the field. The row format did not.
+row's `named` says that without the query's text (`contracts/output.md`, "The row never holds
+the typed text"). For a row written before that field its `query` is matched the same way.
 
 **The unavailable source (AC-18.3) was already handled by US-11.** A search run where the record's
 repository has no checkout keeps the anchor and shows `<repo> <anchor>: unknown, no checkout of

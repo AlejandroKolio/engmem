@@ -60,7 +60,8 @@ def test_two_queries_keep_scope_and_attribution_without_external_translation(sto
     second = search(rewrite)
     assert "Reuse the delivery key" in second and "signal-two" not in second
     rows = rpc.telemetry_lines(store)
-    assert [r["query"] for r in rows] == [original, rewrite]
+    log = (store / "telemetry.jsonl").read_text(encoding="utf-8")
+    assert not [word for word in (original, "duplicate notification") if word in log]
     assert [r["result"] for r in rows] == ["miss", "hit"]
     for row in rows:
         assert row["session_id"] == session and row["role"] == "decisions"

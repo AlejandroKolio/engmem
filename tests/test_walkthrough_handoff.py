@@ -521,6 +521,33 @@ def test_a_search_naming_the_id_amid_other_words_counts(real_store, tmp_path, ca
     assert code == 0, out
 
 
+@pytest.mark.parametrize("row", [
+    pytest.param({"session_id": CLAUDE_ID, "named": [CLAUDE_ID]}, id="the-authors-own-search"),
+    pytest.param({"session_id": "20261011-unknown", "named": [CLAUDE_ID]}, id="unknown-session"),
+    pytest.param({"session_id": None, "named": [CLAUDE_ID]}, id="unattributed"),
+    pytest.param({"session_id": FOLLOW_UP_ID, "named": []}, id="shown-but-not-named"),
+    pytest.param({"session_id": FOLLOW_UP_ID}, id="says-nothing-about-names"),
+    pytest.param({"session_id": FOLLOW_UP_ID, "named": [CLAUDE_ID], "weak_only": True}, id="weak"),
+    pytest.param({"session_id": FOLLOW_UP_ID, "named": [CLAUDE_ID], "surfaced": [CODEX_ID]},
+                 id="named-but-not-shown"),
+])
+def test_a_logged_id_counts_only_for_the_session_that_searched_it(real_store, tmp_path, capsys, row):
+    demo = tmp_path / "demo"
+    _complete_handoff(demo, capsys)
+    (demo / "store" / "telemetry.jsonl").unlink()
+    _telemetry(
+        demo,
+        {"session_id": CLAUDE_ID, "surfaced": [CODEX_ID]},
+        {"surfaced": [CLAUDE_ID], **row},
+    )
+
+    code, out = _verify(demo, capsys)
+
+    assert code == 1
+    assert "ok: codex to claude:" in out
+    assert "missing: claude to codex:" in out
+
+
 def test_weakness_is_per_search_and_the_docs_say_so(real_store, tmp_path, capsys):
     """A row records only whether every result was weak (no new telemetry field, §9), so a search
     with one strong hit counts every record it showed; the docs must not claim more."""

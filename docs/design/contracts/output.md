@@ -147,8 +147,7 @@ joined list passes `SCOPE_NAMES_DISPLAY_MAX` characters, the rest counted as `an
 (`_scope_names`). For a checked, clean list the first name is always shown, so the line never lists nothing. With both
 caps the lead stays a few hundred characters whatever the caller passes, well inside the
 budget left after `SCOREBOARD_RESERVE`. The telemetry row keeps more, but not without bound:
-up to `SCOPE_NAMES_RECORD_MAX` names, each to `SCOPE_NAME_RECORD_MAX` characters, and the query
-to `QUERY_RECORD_MAX` characters; a capped row says so (`ENGMEM-SPEC.md` §5, search step 6c).
+up to `SCOPE_NAMES_RECORD_MAX` names, each to `SCOPE_NAME_RECORD_MAX` characters; a capped row says so (`ENGMEM-SPEC.md` §5, search step 6c).
 
 ## Strict repository search
 
@@ -198,17 +197,31 @@ unscoped and still prints no `scope:` or `repos:` line. Owner decision (2026-10-
 shown in the default search output, always; recorded in
 `contracts/provenance.md`, "Where it is shown".
 
-## Query and scope names are bounded in the telemetry row, and a capped row says so
+## The row never holds the typed text
 
-`compose` writes the row whatever the caller typed, so one call with a book-length query or
-thousands of names would otherwise add that much to the line, and every reader of
-`telemetry.jsonl` reads every line. `query` and the scope's names are capped; `session_id` is
-the one caller-typed field no cap applies to, kept whole by design (below), so the row as a
-whole is not bounded. The caps are far above real use and the marks are additive:
+A query can carry a customer name or an incident detail that no note holds, and the log is
+append-only. No reader needs the words. The Gate 1 join, the usefulness summary and the cost
+report use `session_id`, `surfaced`, `weak_only` and the counts. Only the handoff walkthrough
+asks whether a search named a record, so the row records that answer instead of the text:
 
-- `query` keeps its first `QUERY_RECORD_MAX` (1000) characters. A real query is a few words
-  to a sentence; at 1000 an analysis still sees what was asked. A cut query adds
-  `"query_truncated": true` right after it.
+- `named`, right after `surfaced`, holds the shown ids that the query contains whole, ignoring
+  case, between characters that cannot be part of an id. It is `[]` when there are none, so a
+  row that says "named nothing" differs from one written before the field. It repeats ids from
+  `surfaced` and never adds one, so an id typed for a record that was not shown leaves no trace.
+- No hash of the query is kept: a short query can be guessed from its hash.
+- `named` replaces `query` and says less, so it adds no measurement under the §9 freeze.
+- Rows written earlier keep their `query` and `query_truncated`. engmem does not rewrite them.
+  `read_session_rows` derives `named` from an old row's `query`, and trusts `named` when the
+  row has it. A row with neither names nothing.
+- This holds in daily and research mode and for both channels, the search-only MCP server
+  included. Keeping `versions/` copies does not depend on it: a shown document is retained
+  before the row is written, and still when the row cannot be.
+
+The caller still types `session_id` and the scope's repository names, and the row keeps both.
+The names are capped, since every reader of `telemetry.jsonl` reads every line; `session_id` is
+kept whole by design (below), so the row as a whole is not bounded. The caps are far above real
+use and the marks are additive:
+
 - Exact searches add `"exact": true` to the search telemetry row, including role
   searches. Ordinary searches omit this field, as do earlier records.
 - `scope.repos` keeps its first `SCOPE_NAMES_RECORD_MAX` (50) names, each to
@@ -217,16 +230,14 @@ whole is not bounded. The caps are far above real use and the marks are additive
   limit, so a real name is never cut. When any name was cut or dropped the scope adds
   `"repos_truncated": true` and `"repos_total": N`, the number of distinct names chosen, so an
   analysis can tell a capped row from a real one and knows how many there were.
-- A row under every cap is byte-identical to the row before the caps: no new key, no new
-  value. Against the row before US-14 the keys are the same, since `weak_only` appears only on a
-  row where it is true; the values are not always (below, "Weak candidates are marked, never
+- `weak_only` appears only on a row where it is true (below, "Weak candidates are marked, never
   dropped"). The caps change only what is recorded: the search, `n_searched`, `context_bytes`
   (measured on the rendered result, never on the row) and `session_id` are the same.
   `session_id` is not capped: it is the attribution key the Gate 1 join matches against a
   draft's id, and a cut id would quietly attribute the row to no session.
 - Every reader keeps working on old and new rows: `summarize` reads `channel`, `result`,
-  `weak_only` and the context counts, `read_session_rows` reads `session_id` and `ts`, and
-  neither reads `query` or `scope`.
+  `weak_only` and the context counts, `read_session_rows` reads `session_id`, `ts`, `surfaced`,
+  `weak_only` and `named` (or an old row's `query`), and neither reads `scope`.
 
 ## Search load warnings
 

@@ -14,7 +14,6 @@ from engmem.output import SCOPE_NAME_DISPLAY_MAX, RoleHit
 from engmem.scoring import Scope, search, search_with_role_sections
 from engmem.spine import load_store
 from engmem.telemetry import (
-    QUERY_RECORD_MAX,
     SCOPE_NAMES_RECORD_MAX,
     estimate_tokens,
     log_role_search,
@@ -37,7 +36,7 @@ def test_log_search_appends_one_json_line_with_expected_schema(tmp_path):
     assert len(lines) == 1
 
     record = json.loads(lines[0])
-    assert record["query"] == "1000001"
+    assert "query" not in record
     assert record["n_docs"] == len(docs)
     assert record["result"] == "hit"
     assert isinstance(record["hits"], list)
@@ -225,7 +224,7 @@ def test_log_role_search_records_the_role_and_the_role_filtered_surfaced_set(tmp
     assert error is None
     record = json.loads(jsonl_path.read_text().strip())
     assert record["role"] == "decisions"
-    assert record["query"] == "1000001"
+    assert "query" not in record
     assert record["surfaced"] == ["1000001-response-cache"]
     assert record["hits"] == [{"id": "1000001-response-cache", "score": 9.9}]
     assert record["result"] == "hit"
@@ -538,8 +537,8 @@ def test_read_session_rows_raises_on_a_file_that_cannot_be_read(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# One call cannot write an unbounded row: `query` and the scope's names are capped, and a capped
-# row says so (ENGMEM-SPEC.md §5, search step 6c).
+# The scope's names cannot make a row unbounded: they are capped, and a capped row says so
+# (ENGMEM-SPEC.md §5, search step 6c).
 # ---------------------------------------------------------------------------
 
 
@@ -565,16 +564,14 @@ def _write(jsonl_path, *, role=None, query="nothing-matches-xyz", names=("svc-a"
 ORDINARY_ROWS = [
     pytest.param(None, (
         '{"ts": "2026-01-02T03:04:05+00:00", "engmem_version": "' + __version__ + '", '
-        '"query": "nothing-matches-xyz", '
-        '"session_id": "sess-1", "channel": "mcp", "n_docs": 7, "hits": [], "surfaced": [], '
+        '"session_id": "sess-1", "channel": "mcp", "n_docs": 7, "hits": [], "surfaced": [], "named": [], '
         '"result": "miss", "context_bytes": 42, "context_tokens_estimate": 12, '
         '"scope": {"repos": ["svc-a", "svc-b"], "n_searched": 3}}\n'
     ), id="search"),
     pytest.param("decisions", (
         '{"ts": "2026-01-02T03:04:05+00:00", "engmem_version": "' + __version__ + '", '
-        '"query": "nothing-matches-xyz", '
         '"role": "decisions", "session_id": "sess-1", "channel": "mcp", "n_docs": 7, '
-        '"hits": [], "surfaced": [], "result": "miss", "context_bytes": 42, '
+        '"hits": [], "surfaced": [], "named": [], "result": "miss", "context_bytes": 42, '
         '"context_tokens_estimate": 12, "scope": {"repos": ["svc-a", "svc-b"], '
         '"n_searched": 3}}\n'
     ), id="role"),
@@ -582,7 +579,7 @@ ORDINARY_ROWS = [
 
 
 @pytest.mark.parametrize("role, expected", ORDINARY_ROWS)
-def test_an_ordinary_row_is_written_byte_for_byte_as_before_the_caps(
+def test_an_ordinary_row_is_written_byte_for_byte(
     tmp_path, monkeypatch, role, expected
 ):
     monkeypatch.setattr(telemetry, "datetime", _FixedClock)
@@ -592,26 +589,11 @@ def test_an_ordinary_row_is_written_byte_for_byte_as_before_the_caps(
 
 @pytest.mark.parametrize("role", [None, "decisions"])
 def test_a_row_exactly_at_every_cap_is_recorded_whole(tmp_path, role):
-    query = "q" * QUERY_RECORD_MAX
     names = [f"{n:02d}" + "r" * (SCOPE_NAME_DISPLAY_MAX - 2) for n in range(SCOPE_NAMES_RECORD_MAX)]
 
-    record = json.loads(_write(tmp_path / "t.jsonl", role=role, query=query, names=names))
+    record = json.loads(_write(tmp_path / "t.jsonl", role=role, names=names))
 
-    assert record["query"] == query
     assert record["scope"] == {"repos": names, "n_searched": 3}
-    assert "query_truncated" not in record
-
-
-@pytest.mark.parametrize("role", [None, "decisions"])
-def test_a_query_past_the_cap_is_cut_and_marked(tmp_path, role):
-    query = "q" * (QUERY_RECORD_MAX - 1) + "XYZ"
-
-    record = json.loads(_write(tmp_path / "t.jsonl", role=role, query=query))
-
-    assert record["query"] == query[:QUERY_RECORD_MAX]
-    assert record["query_truncated"] is True
-    keys = list(record)
-    assert keys[keys.index("query") + 1] == "query_truncated", "the mark sits next to the field"
 
 
 @pytest.mark.parametrize("names, recorded", [
@@ -630,7 +612,7 @@ def test_scope_names_past_the_caps_are_cut_and_counted(names, recorded):
 def test_a_capped_row_still_reads_everywhere(tmp_path):
     jsonl_path = tmp_path / "t.jsonl"
     names = [f"name-{n}" for n in range(SCOPE_NAMES_RECORD_MAX * 4)]
-    _write(jsonl_path, query="q" * (QUERY_RECORD_MAX * 5), names=names, session_id="sess-9")
+    _write(jsonl_path, query="q" * 5000, names=names, session_id="sess-9")
     _write(jsonl_path)
 
     summary = summarize(jsonl_path)

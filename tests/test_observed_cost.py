@@ -24,7 +24,7 @@ WIDGET_BODY = (
     "## Lessons Learned\n\nMeasure before tuning."
 )
 SEARCH_ROW_KEYS = {
-    "ts", "engmem_version", "query", "session_id", "channel", "n_docs", "hits", "surfaced",
+    "ts", "engmem_version", "session_id", "channel", "n_docs", "hits", "surfaced", "named",
     "result", "context_bytes", "context_tokens_estimate", "scope",
 }
 
