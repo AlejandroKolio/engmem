@@ -86,6 +86,8 @@ def _sleeping_child() -> str:
 
 def _with_docs(store: Path) -> None:
     for doc in FIXTURES.glob("*.md"):
+        if doc.name == "broken.md":
+            continue
         (store / "sessions" / doc.name).write_bytes(doc.read_bytes())
 
 

@@ -4,14 +4,15 @@ description: Save a decision, reason, rejected alternative, source and context
 
 # /engmem.save.quick — save the useful core
 
-Close `/engmem` with one record. Omit credentials before preview.
+Omit credentials.
 On `sensitive input` (including `check unavailable`), stop that write.
 Never echo or retry the rejected input. Never save it by hand.
 Use `<placeholder>` and reconfirm any corrected document.
 
 ## The five components
 
-Decision, reason, rejected alternative, source and an actionable primer for the next task.
+Check allowed projects via `engmem conflicts --entity <name> --repo <repo>`
+or scoped MCP search. Offer full save for overlaps or multiple decisions.
 
 <!-- engmem-branch: research -->
 The first four go in `## Decision Log`, one labelled line each. The fifth is
@@ -22,12 +23,12 @@ Pre-reg (step 5) when it has one, no other section needs filling.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
-Daily mode needs only steps 1–2 for the body.
+
 
 <!-- engmem-branch: end -->
 ## Rules
 
-- **Never invent.** Prefer current evidence from the conversation, diff and git history.
+- Prefer current evidence from chat, diff and git.
   Copy Source exactly from them. Never build links or IDs from patterns.
 - **After resume.** Never fetch a checkpoint. Only use a successful `engmem resume` for this
   task in this session with the note body and both ID and revision from the CLI header.
@@ -53,7 +54,7 @@ Daily mode needs only steps 1–2 for the body.
 <!-- engmem-branch: daily -->
 - Daily mode: if no decision, say so and save nothing.
 <!-- engmem-branch: end -->
-- One confirmation. No field, YAML or supersede questions.
+- For explicit replacements stop before writing and offer the full save. Never infer replacement.
 - Clear inherited `verified_at` and omit `verified_at_commit`. For each repo, add a SHA to
   `verified_at` only if evidence shows every recorded decision there was checked at that
   exact commit. HEAD alone or a later clean tree is insufficient.
@@ -92,7 +93,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    - Source: <PR, commit, ticket, path or link>
    ```
 
-   Record a pitfall actually hit under `## Lessons Learned`; otherwise leave that section out.
+   Record pitfalls in `## Lessons Learned`; otherwise leave that section out.
 
    ```
    - Tried: <what was done, one sentence ending with a full stop>
@@ -101,8 +102,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
      Files: <paths as git ls-files prints them, comma-separated>
    ```
 
-   Nothing precedes the first bullet in the section: search shows its first sentence. `Tried:`
-   is always filled.
+   Nothing precedes the first bullet in the section: search shows its first sentence. Fill `Tried:`.
 2. Write `## Future LLM Context (cold-start primer)` in 2–4 lines. The first two form a
    standalone search preview of about 240 characters.
 <!-- engmem-branch: daily -->
@@ -114,8 +114,8 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    Without a shell leave unknowns blank. If proven: `verified_at: {platform-core: <sha>}`.
    Use `git ls-files` paths in `covers_files`. Search favours `title` and `entities`.
    `related` lists ids (before `@`) of prior documents this work used. No heading numbers.
-4. **The preview.** Show the document and ask once whether to save it.
-   Publish as confirmed. Apply requested edits without a second preview.
+4. **The preview.** Show the document. Ask to save.
+   After edits show the result and ask again. Require approval.
    Declined, or a reply you cannot read as either: publish nothing.
 5. **Publish** in two calls. Never write `sessions/<id>.md` yourself.
    Prefer MCP. Send only front matter with `status: draft` to `engmem_create_draft`
@@ -172,9 +172,9 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    readings. Take this reading here, not at publishing: the document must not change after the
    user confirms it. Without both readings, leave it blank; the draft's `date:` is no start time.
 7. **The preview.** Show the user the finished document in one message and ask exactly one
-   thing: save it? Then act on the reply once:
+   thing: save it? Act on the reply:
    - **Confirmed** (`ok`, `yes`): publish that document as shown.
-   - **Edits**: apply them and publish. Do not show it again and do not ask again.
+   - **Edits**: show the revised document and ask again before publishing.
    - **Declined** (`no`, `cancel`, `don't save`), or a reply you cannot read as either of
      the above: publish nothing. Do not run `engmem draft complete`, do not call
      `engmem_complete_draft`, and do not set

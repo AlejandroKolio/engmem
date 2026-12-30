@@ -112,7 +112,9 @@ def integrity_errors(store: Path) -> list[str]:
     except OSError:
         return [*errors, "cannot inspect sessions/ for locks"]
     for name in sorted(names):
-        if name.startswith(".") and name.endswith((".md.write-lock", ".md.create-lock")):
+        if name == ".publication-graph.write-lock" or (
+            name.startswith(".") and name.endswith((".md.write-lock", ".md.create-lock"))
+        ):
             blocked.add(name[1:].rsplit(".md.", 1)[0])
             errors.append(
                 f"sessions/{name}: active or interrupted write, remove this empty lock "

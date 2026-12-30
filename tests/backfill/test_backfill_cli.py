@@ -513,3 +513,86 @@ def test_backfilling_a_ritual_document_keeps_the_ritual_count(tmp_path, capsys):
     assert exit_code == 0
     assert load_store(sessions).docs[0].spine_complete, "backfill must actually have written"
     assert ritual_counts() == before == (1, 0)
+
+
+@pytest.mark.parametrize("flag", ["--dry-run", "--yes"])
+@pytest.mark.parametrize("status", [
+    "## Status\n\nSuperseded by ADR 0002", "## Status\nRejected", "Status: Deprecated",
+    "- Status: Proposed", "- Status: Unclear", "## Status\n", "## Status\nAccepted or Proposed",
+    "- Status: Accepted\n\n## Status\nRejected", "## Status\nAccepted\nDeprecated",
+    "## Status\nAccepted\n\n## Status\nProposed", "- Status: Superseded by [next](0002-new.md)",
+])
+def test_adr_with_unsafe_status_is_skipped_before_preview(store, capsys, status, flag):
+    path = store / "sessions" / "0001-old.md"
+    original = f"# Old\n\n{status}\n\n## Context\nRetry\n"
+    path.write_text(original, encoding="utf-8")
+    code, out, _ = _run(["--id", path.stem, flag, "--store", str(store)], capsys)
+    assert code == 0
+    assert "skipped" in out and "status" in out.lower()
+    assert "status: active" not in out
+    assert path.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.parametrize("status", ["## Status\n\nAccepted", "Status: Accepted", "- Status: Accepted", ""])
+def test_accepted_or_unmarked_adr_can_be_backfilled(store, capsys, status):
+    path = store / "sessions" / "0001-old.md"
+    path.write_text(f"# Old\n\n{status}\n\n## Context\nRetry\n", encoding="utf-8")
+    code, out, _ = _run(["--id", path.stem, "--yes", "--store", str(store)], capsys)
+    assert code == 0
+    assert "status: active" in path.read_text(encoding="utf-8")
+    if status:
+        assert "Accepted" in out
+
+
+@pytest.mark.parametrize("name,status,accepted", [
+    ("4711-themes", "- Status: Delivered", True),
+    ("2026-01-02-rule", "- Status: Delivered 2026-01-02", True),
+    ("support-policy", "- Status: Delivered (PR 12)", True),
+    ("summary-note", "- Status: Delivered\n## 17. Status at a Glance\n| Status | Item |", True),
+    ("1000001-response-cache", "- Status: Delivered", True),
+    ("20261230-new-rule", "- Status: In progress", True),
+    ("adr-policy", "## Status:\nRejected", False),
+    ("policy-note", "| Status | Rejected |", False),
+    ("policy-note", "- Status: Delivered, then rolled back", False),
+    ("policy-note", "- Status: Active until rejected", False),
+    ("0007-old", "## Status\nAccepted.", True),
+    ("0007-old", "## Status\nAccepted (2026-12-29)", True),
+])
+def test_distinguish_adr_from_legacy_product_note(store, capsys, name, status, accepted):
+    path = store / "sessions" / f"{name}.md"
+    path.write_text(f"# Retry\n\n{status}\n\n## Context\nOrders\n", encoding="utf-8")
+    code, out, _ = _run(["--id", name, "--yes", "--store", str(store)], capsys)
+    assert code == 0
+    assert ("status: active" in path.read_text(encoding="utf-8")) is accepted
+    assert ("skipped" in out) is not accepted
+
+
+@pytest.mark.parametrize("date_line", ["Date: 2020-05-04", "- Date: 2020-05-04"])
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_adr_pair_uses_source_date_and_only_a_unique_successor(tmp_path, capsys, date_line, ambiguous):
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    old = sessions / "0001-old.md"
+    original = f"# Old\n\n{date_line}\n\n## Status\nSuperseded by ADR 0002\n\n## Context\nOrders\n"
+    old.write_text(original, encoding="utf-8")
+    new = sessions / "0002-new.md"
+    new.write_text("# New\n\nDate: 2021-06-05\n\n## Status\nAccepted\n\n## Context\nRetry\n",
+                   encoding="utf-8")
+    if ambiguous:
+        (sessions / "0002-other.md").write_bytes(new.read_bytes())
+    args = ["--all", "--store", str(tmp_path)]
+    code, preview, _ = _run([*args, "--dry-run"], capsys)
+    assert code == 0 and old.read_text(encoding="utf-8") == original
+    assert ("superseded_by: 0002-new" in preview) is not ambiguous
+    code, out, err = _run([*args, "--yes"], capsys)
+    assert code == 0, (out, err)
+    if ambiguous:
+        assert "ambiguous" in preview and old.read_text(encoding="utf-8") == original
+    else:
+        text = old.read_text(encoding="utf-8")
+        assert "status: superseded" in text and "superseded_by: 0002-new" in text
+        assert "date: 2020-05-04" in text and "Date: 2020-05-04" in preview
+    assert "date: 2021-06-05" in new.read_text(encoding="utf-8")
+    before = {p: p.read_bytes() for p in sessions.iterdir()}
+    assert _run([*args, "--yes"], capsys)[0] == 0
+    assert before == {p: p.read_bytes() for p in sessions.iterdir()}

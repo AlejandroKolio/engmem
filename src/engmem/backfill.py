@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import os
 import posixpath
 import re
@@ -19,6 +20,7 @@ from engmem.spine import (
     compose_yaml,
     load_yaml,
     parse_document,
+    preamble,
     preamble_label_value,
     split_front_matter,
     stated,
@@ -116,6 +118,7 @@ class BackfillProposal:
     # — not as of `propose_backfill`, which runs later. `apply_backfill` refuses to write
     # these values into anything else
     source_identity: tuple[int, int] | None = None
+    adr_number: str | None = None
 
 
 def _split_terms(text: str) -> list[str]:
@@ -214,6 +217,44 @@ def _extract_entities(section_body: str) -> list[str]:
                 entities.append(text)
 
     return entities
+
+
+_STATUS_LABEL = re.compile(
+    r"^(?:[-*][^\S\r\n]*)?\*{0,2}Status\*{0,2}[^\S\r\n]*:(.*)$", re.I | re.M
+)
+
+
+_ADR_ID = re.compile(r"^(?:adr-|adr\d+\b|0\d{3}(?:-|$))", re.I)
+_STATUS_ROW = re.compile(r"^[ \t]*\|[ \t*]*Status[ \t*:]*\|([^|\n]*)\|", re.I | re.M)
+
+
+def _import_status(body: str, doc_id: str) -> tuple[str, str | None]:
+    sections = split_sections(body)
+    headers = [
+        s.body for s in sections if s.heading.rstrip(": ").casefold() == "status"
+    ]
+    intro = sections[0].body if sections and not sections[0].heading else ""
+    labels = [m.group(1) for m in _STATUS_LABEL.finditer(preamble(intro))]
+    rows = _STATUS_ROW.findall(intro)
+    values = [value.strip().strip("*").strip() for value in labels + headers + rows]
+    if not values:
+        return "active", None
+    if len(values) != 1:
+        return "skip", "ambiguous status"
+    value = values[0]
+    if re.fullmatch(r"accepted(?: \(\d{4}-\d{2}-\d{2}\))?\.?", value, re.I):
+        return "active", value
+    if re.fullmatch(r"superseded by (?:ADR[- ]?|#)?(\d{4})\.?", value, re.I):
+        return "redirect", value
+    if not (headers or rows or _ADR_ID.match(doc_id)):
+        legacy = re.fullmatch(
+            r"(?:active|delivered|in progress)(?: (?:\(PR #?\d+\)|\d{4}-\d{2}-\d{2}))?"
+            r"(?: [—–] (?:see|supersedes|this superseded) .+)?"
+            r"|superseded\b.*", value, re.I
+        )
+        if not value or (legacy and _PREAMBLE_STATUS_RE.search(preamble(body))):
+            return _derive_status(body)
+    return "skip", "unaccepted or unknown status, expected Accepted"
 
 
 def _derive_status(body: str) -> tuple[str, str | None]:
@@ -367,7 +408,58 @@ def _entities_empty_note(locator: str) -> str:
     )
 
 
-def propose_backfill(doc: Doc) -> BackfillProposal:
+def _source_date(doc: Doc, raw: dict) -> tuple[datetime.date, str]:
+    if stated(raw, "date"):
+        return doc.date, "front matter date"
+    label = re.search(
+        r"^(?:[-*][ \t]*)?\**(Date|Updated)\**[ \t]*:\**[ \t]*(\d{4}-\d{2}-\d{2})\b",
+        preamble(doc.body), re.I | re.M,
+    )
+    if label:
+        try:
+            return datetime.date.fromisoformat(label[2]), f"{label[1]}: {label[2]}"
+        except ValueError:
+            pass
+    return doc.date, "file mtime fallback, historical date unverified"
+
+
+def resolve_adr_pairs(
+    pairs: list[tuple[Doc, BackfillProposal]], docs: list[Doc], blocked: set[str]
+) -> list[tuple[Doc, BackfillProposal]]:
+    publishing = {
+        doc.id for doc, proposal in pairs
+        if any(f.name == "status" and f.value == "active" for f in proposal.fields)
+    }
+    resolved = []
+    for doc, proposal in pairs:
+        if not proposal.adr_number:
+            resolved.append((doc, proposal))
+            continue
+        number = proposal.adr_number
+        pattern = re.compile(rf"^(?:adr-?)?{number}(?:-|$)", re.I)
+        matches = [d for d in docs if pattern.match(d.id)]
+        if len(matches) != 1 or any(pattern.match(key) for key in blocked):
+            proposal.notes = [f"skipped: ambiguous or missing successor status for ADR {number}"]
+        else:
+            target = matches[0]
+            eligible = (
+                target.id != doc.id and target.path.stem == target.id and target.body.strip()
+                and target.status == "active" and not target.superseded_by
+                and not validate_doc_id(target.id) and not validate_doc_id(doc.id)
+                and doc.path.stem == doc.id and doc.id not in blocked
+            )
+            if eligible and target.id not in publishing:
+                try:
+                    links.published_successor(doc.path, target.id)
+                except ValueError:
+                    eligible = False
+            if eligible:
+                proposal = propose_backfill(doc, adr_target=target.id)
+        resolved.append((doc, proposal))
+    return sorted(resolved, key=lambda pair: pair[1].adr_number is not None)
+
+
+def propose_backfill(doc: Doc, *, adr_target: str | None = None) -> BackfillProposal:
     """What `engmem backfill` would write for `doc`, without writing it."""
     if doc.spine_complete:
         return BackfillProposal(doc.id, doc.path, True, [], [])
@@ -378,25 +470,33 @@ def propose_backfill(doc: Doc) -> BackfillProposal:
 
     body = doc.body
 
+    date, source = _source_date(doc, raw)
     candidates: list[FieldProposal] = [
         FieldProposal("id", doc.id, "filename stem"),
         FieldProposal(
             "title", doc.title,
             "first '# H1' heading ('Knowledge Base — ' prefix stripped), else filename stem",
         ),
-        FieldProposal(
-            # a real datetime.date, not its isoformat() string, so PyYAML
-            # renders it unquoted like every hand-written document's own `date:`
-            "date", doc.date,
-            "stated '- Date:'/'- Updated:' preamble line, else file mtime",
-        ),
-        FieldProposal("task_date", doc.date, "= date"),
+        FieldProposal("date", date, source),
+        FieldProposal("task_date", date, f"= date ({source})"),
     ]
 
-    status, status_source = _derive_status(body)
+    status, status_source = _import_status(body, doc.id)
+    number = None
+    if status == "redirect":
+        number = re.search(r"\d{4}", status_source)[0]
+        if not adr_target or stated(raw, "status") or stated(raw, "superseded_by"):
+            return BackfillProposal(
+                doc.id, doc.path, False, [], ["skipped: verify successor status before import"],
+                adr_number=number if not stated(raw, "status") else None,
+            )
+        status = "superseded"
+        candidates.append(FieldProposal("superseded_by", adr_target, f"ADR {number}"))
+    if status == "skip":
+        return BackfillProposal(doc.id, doc.path, False, [], [f"skipped: {status_source}"])
     candidates.append(FieldProposal(
         "status", status,
-        f"preamble line '- Status: {status_source}'" if status_source
+        f"Status: {status_source}" if status_source
         else "no '- Status:' preamble line with a value found — defaulted to active",
     ))
     # a superseded document with no successor is a dead end: `output.py` prints a bare
@@ -482,7 +582,7 @@ def propose_backfill(doc: Doc) -> BackfillProposal:
     if not stated(raw, "status") and status == "active" and stated(raw, "superseded_by"):
         fields = [f for f in fields if f.name != "status"]
         notes.append("Existing superseded_by without a status: review the link before setting status.")
-    return BackfillProposal(doc.id, doc.path, False, fields, notes, doc.source_identity)
+    return BackfillProposal(doc.id, doc.path, False, fields, notes, doc.source_identity, number)
 
 
 _YAML_NULL_TAG = "tag:yaml.org,2002:null"

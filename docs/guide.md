@@ -542,10 +542,13 @@ The daily loop runs through three agent slash commands, installed by `engmem ins
   fresh yes. The published 0.5.0 templates omit this final question. After upgrading,
   [refresh each client's instructions](#install-and-connect-an-agent) and restart it.
 - `/engmem.save.quick` — review the decision, reason, rejected alternative, source and short
-  context. The agent marks missing facts as absent. Approve with `ok` or give explicit edits
-  to publish with those edits in one round. The agent skips the YAML and replacement questions.
+  context. The agent marks missing facts as absent. Approve with `ok`. After edits,
+  review the revised text and approve it separately. The agent skips the YAML and replacement questions.
   If a failed write requires changing the ID or text, review and approve the correction.
   The research Reuse Log still requires quotes for cited documents.
+  For an explicit replacement, stop before writing and use the full save.
+  Confirm the old record and the proposed text separately. If only one decision
+  in a multi-decision note changes, see [Replace one decision](#replace-one-decision).
 
 In either workflow a refusal or unclear answer stops publication. Declining the initial
 preview leaves no daily draft. The research draft stays in place. A matching draft can
@@ -1373,3 +1376,13 @@ rows outnumber recorded search deliveries for this session.
 If the first search lost its cost entry and the second lost its telemetry entry, each
 log has one row. The total includes only the second response and the counts give no
 warning about the first. An unreadable log makes the summary exit with code 2.
+
+### Review a replacement across repositories
+
+Before saving a storefront rule, check a permitted orders repository with
+`engmem conflicts --entity OrderRequest --repo orders`. Read the candidate.
+Choose whether the new rule replaces, complements or is unrelated to it.
+A shared name alone cannot decide. For a replacement, confirm the exact
+`id@version` and the final text in full save. If publication succeeded but
+the old status was never updated, inspect `engmem doctor --integrity`
+and resume the link after confirmation. Do not publish another record.

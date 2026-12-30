@@ -148,6 +148,12 @@ def load(path: Path, key: str) -> object | None:
     return record["payload"]
 
 
+def _write_private(path: Path, data: str) -> None:
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(data)
+
+
 def store(path: Path, key: str, payload: object) -> None:
     """Best-effort write-through: a write failure warns rather than failing the search."""
     entry_path, resolved = _entry_path(path)
@@ -165,14 +171,14 @@ def store(path: Path, key: str, payload: object) -> None:
     # to stay out of a document scan; the temp file is visible to `prune_orphans`, by design.
     tmp_path = entry_path.with_name(f"{entry_path.name}.{uuid4().hex}.tmp")
     try:
-        entry_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
+        entry_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _write_private(tmp_path, json.dumps(record, separators=(",", ":")))
         tmp_path.replace(entry_path)
     except OSError as exc:
         _discard(tmp_path)
         _warn(f"cannot write cache entry for {path.name}, continuing without it ({exc})")
     except BaseException:
-        # an asynchronous interruption landing between `write_text` creating the file and
+        # an asynchronous interruption landing between `_write_private` creating the file and
         # `replace` completing — `KeyboardInterrupt` (Ctrl-C) lands here, and this arm discards
         # the file promptly. A signal that kills the process outright — `SIGTERM`, `SIGKILL`,
         # power loss — raises nothing here to catch; `prune_orphans` is the backstop for that.
@@ -231,7 +237,7 @@ def prune_orphans(current_paths: Iterable[Path]) -> None:
     # A temp file's name does not address a document, so it cannot be compared against
     # `valid` the way an entry is: presence under this name is the whole criterion, with no age
     # or ownership check. That also matches a temp file another `store` call is still writing,
-    # between `write_text` and `replace` — its `replace` then raises `FileNotFoundError`, an
+    # between `_write_private` and `replace` — its `replace` then raises `FileNotFoundError`, an
     # `OSError` that call's own `except OSError` arm turns into one lost entry and one warning,
     # not a crash. Accepted: it is the same entry loss already accepted where two stores share a
     # cache root and prune each other's entries (contracts/cache.md).

@@ -22,3 +22,10 @@ def test_unknown_argument_rejected_before_dispatch(tmp_path, tool):
         assert "private-value" not in error["message"]
         assert not list(tmp_path.iterdir())
     assert schema["additionalProperties"] is False
+
+
+def test_long_unknown_argument_does_not_amplify_response(tmp_path):
+    request = rpc.tools_call_msg(1, arguments={"query": "example", "unexpected" * 5000: False})
+    _, frames, _ = rpc.run(tmp_path, request)
+    assert frames[0]["error"]["code"] == -32602
+    assert len(frames[0]["error"]["message"]) < 200

@@ -384,7 +384,7 @@ def _handle_tools_call(
         for key in arguments:
             if key not in _ARGUMENT_NAMES[name]:
                 hint = " (expected only nonce)" if name == RUNTIME_INFO_TOOL_NAME else ""
-                raise _ProtocolError(INVALID_PARAMS, f"unknown argument: {key!r}{hint}")
+                raise _ProtocolError(INVALID_PARAMS, f"unknown argument: {ascii(key)[:96]}{hint}")
     if name == RUNTIME_INFO_TOOL_NAME:
         nonce = arguments.get("nonce") if isinstance(arguments, dict) else None
         if not identity.valid_nonce(nonce) or len(arguments) != 1:

@@ -326,14 +326,14 @@ def test_prune_orphans_deleting_an_in_flight_temp_file_is_a_warned_miss_not_a_cr
     writing — it collects on name alone, with no age or ownership check. If it lands in that
     window, `replace` raises `FileNotFoundError`, which `store`'s own `except OSError` arm
     already turns into a warning, not a crash."""
-    real_write_text = cache.Path.write_text
+    real_write_text = cache._write_private
 
-    def write_then_prune(self, data, encoding=None):
-        result = real_write_text(self, data, encoding=encoding)
+    def write_then_prune(self, data):
+        result = real_write_text(self, data)
         cache.prune_orphans([doc])
         return result
 
-    monkeypatch.setattr(cache.Path, "write_text", write_then_prune)
+    monkeypatch.setattr(cache, "_write_private", write_then_prune)
 
     cache.store(doc, _key(doc), {"sections": []})
 
@@ -404,13 +404,13 @@ def test_two_writers_in_one_process_do_not_share_a_temp_name(cache_home, doc, mo
     """`os.getpid()` separates processes but not threads; two threads sharing the name would
     interleave into one entry."""
     seen: list[str] = []
-    real_write_text = cache.Path.write_text
+    real_write_text = cache._write_private
 
-    def record_then_write(self, data, encoding=None):
+    def record_then_write(self, data):
         seen.append(self.name)
-        return real_write_text(self, data, encoding=encoding)
+        return real_write_text(self, data)
 
-    monkeypatch.setattr(cache.Path, "write_text", record_then_write)
+    monkeypatch.setattr(cache, "_write_private", record_then_write)
     cache.store(doc, _key(doc), {"round": 1})
     cache.store(doc, _key(doc), {"round": 2})
 

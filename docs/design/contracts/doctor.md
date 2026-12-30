@@ -386,3 +386,10 @@ instructions file, the listing of `sessions/` and the rows of `telemetry.jsonl` 
 never a document's content.
 `tests/install/test_doctor.py` compares byte snapshots of the whole sandbox, configs and store
 included, before and after a run.
+
+## Local copies on POSIX
+
+Doctor checks permission bits on the lexical cache directory and its JSON
+and temporary files, plus the telemetry, cost and feedback logs. Group or
+other access triggers a warning. The check reports neither cache entry names
+nor contents and never changes permissions.

@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 
 from engmem import conflicts, cost, drafts, feedback, unsaved_drafts
-from engmem.backfill import BackfillWriteError, apply_backfill, propose_backfill
+from engmem.backfill import BackfillWriteError, apply_backfill, propose_backfill, resolve_adr_pairs
 from engmem.export import ExportError, prepare_export, render_preview, write_export
 from engmem.install import agents_installed_for_another_mode
 from engmem.mcp_clients import (
@@ -355,7 +355,9 @@ def cmd_supersede(args: argparse.Namespace) -> int:
 
 
 def cmd_conflicts(args: argparse.Namespace) -> int:
-    lines, incomplete = conflicts.review(resolve_store(args.store), args.doc, args.repo, args.limit)
+    lines, incomplete = conflicts.review(
+        resolve_store(args.store), args.doc, args.repo, args.limit, entity=args.entity
+    )
     for line in lines or ["No candidates found by metadata overlap."]:
         print(line)
     return int(incomplete)
@@ -539,6 +541,7 @@ def cmd_backfill(args: argparse.Namespace) -> int:
         except (OSError, ValueError, yaml.YAMLError) as exc:
             fail(f"engmem backfill: {doc.id}: could not read ({exc})")
             proposal_failures += 1
+    pairs = resolve_adr_pairs(pairs, result.docs, result.duplicate_ids)
     for _doc, proposal in pairs:
         print(render_backfill_proposal(proposal))
 

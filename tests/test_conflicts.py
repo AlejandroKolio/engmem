@@ -109,3 +109,17 @@ def test_damaged_repository_scope_is_not_an_unscoped_match(store, capsys):
                "---\nid: plan-b\nstatus: active\nentities: [Beacon]\nrepos: {South: main}\n---\n")
     out = _run(store, capsys, expected=1)
     assert "incomplete" in out and "repos" in out and "Potential conflicts" not in out
+
+
+def test_find_candidate_by_entity_across_repos_only_in_allowed_scope(store, capsys):
+    from engmem.staging import version_of
+
+    _add(store, "old-retry", repo="orders")
+    _add(store, "other-rule", repo="accounting")
+    _add(store, "private-draft", repo="orders", status="draft")
+    version = version_of((store / "sessions/old-retry.md").read_bytes())
+    args = ("--entity", "Beacon", "--repo")
+    assert "old-retry" not in _run(store, capsys, *args, "storefront")
+    out = _run(store, capsys, *args, "orders")
+    assert f"old-retry@{version}" in out and "other-rule" not in out
+    assert "private-draft" not in out and "confirm" in out

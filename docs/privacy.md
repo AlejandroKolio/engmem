@@ -132,6 +132,11 @@ cached entries for your documents. Results stay right; your next search only reb
 Codex sign-in the demo asks for stays inside, in the demo `CODEX_HOME`, and goes with the
 directory.
 
+On POSIX, new lexical cache directories request mode `0700`. New cache files,
+temporary copies and log files request `0600`. Existing log permissions are
+preserved. `engmem doctor` warns about shared permissions without displaying
+contents or changing permissions. Windows uses inherited access controls.
+
 **The lexical cache is JSON, never pickle.** Token counts live under `~/.cache/engmem/`, which any
 process running as you can write to. Unpickling from there would execute whatever it
 contained; JSON cannot. A corrupted entry degrades to a cache miss. An entry is used only when

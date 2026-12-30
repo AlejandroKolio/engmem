@@ -53,13 +53,13 @@ def test_full_save_gets_consent_for_the_finished_document_before_writing(mode, m
 
 @pytest.mark.parametrize("mode", [Mode.DAILY, Mode.RESEARCH, None])
 @pytest.mark.parametrize("mcp", [False, True], ids=["file", "mcp"])
-def test_quick_save_still_accepts_user_edits_in_one_round(mode, mcp):
+def test_q09_quick_save_requires_fresh_approval_after_edits(mode, mcp):
     text = _save("engmem.save.quick.md", mode, mcp)
     if mode != Mode.RESEARCH:
-        assert text.index("**The preview.**") < text.index("Apply requested edits without a second preview")
+        assert text.index("**The preview.**") < text.index("After edits show the result and ask again")
         assert text.index("Declined, or a reply you cannot read as either") < text.index("**Publish**")
     if mode != Mode.DAILY:
-        assert text.index("7. **The preview.**") < text.index("**Edits**: apply them and publish")
+        assert text.index("7. **The preview.**") < text.index("**Edits**: show the revised document and ask again before publishing")
         assert text.index("**Declined**") < text.index("To publish, call")
 
 
@@ -123,3 +123,22 @@ def test_daily_mode_help_distinguishes_drafts_from_search_logging(capsys):
     assert "writes nothing" not in text
     assert "no draft, no Pre-reg" in text
     assert "may log search telemetry" in text
+
+
+@pytest.mark.parametrize("mode", [Mode.DAILY, Mode.RESEARCH, None])
+@pytest.mark.parametrize("mcp", [False, True])
+def test_q08_route_replacements_before_preview(mode, mcp):
+    text = _save("engmem.save.quick.md", mode, mcp)
+    rule = "For explicit replacements stop before writing and offer the full save."
+    assert text.index(rule) < text.index("**The preview.**")
+    assert "Never infer replacement." in text
+
+
+@pytest.mark.parametrize("mode", [Mode.DAILY, Mode.RESEARCH])
+def test_review_overlap_before_writing_and_resume_confirmed_replacement(mode):
+    quick = _save("engmem.save.quick.md", mode, False)
+    full = _save("engmem.save.md", mode, True)
+    assert quick.index("conflicts --entity") < quick.index("**The preview.**")
+    assert "multiple decisions" in quick
+    assert "complements" in full and "unrelated" in full and "confirm the exact" in full
+    assert "never create a third" in full and "re-enter" in full

@@ -8,6 +8,7 @@ import enum
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,7 @@ from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
 
-from engmem import __version__, confined, shared_skills
+from engmem import __version__, cache, confined, shared_skills
 from engmem.identity import build_id as _build_id, runtime_info, valid_nonce, valid_reply
 from engmem.install import (
     _agent_command_dir,
@@ -38,6 +39,7 @@ from engmem.install import (
 )
 from engmem.checkpoints import probe_checkpoint_write
 from engmem.integrity import integrity_errors
+from engmem.spine import load_store
 from engmem.mcp_clients import (
     CLIENT_REGISTRY_NOTE,
     codex_config_path,
@@ -199,6 +201,7 @@ def diagnose(agent: str, local: bool, explicit: str | None) -> list[Finding]:
     findings, choice = _store_findings(explicit)
     if choice is not None:
         findings += _sessions_findings(choice, agent, local)
+        findings += _private_copy_findings(choice.path)
     findings.append(
         Finding(Status.OK, "engmem", f"{__version__}, this command runs from {sys.executable}")
     )
@@ -263,6 +266,37 @@ def _store_findings(explicit: str | None) -> tuple[list[Finding], StoreChoice | 
     return findings, choice
 
 
+def _private_copy_findings(store: Path) -> list[Finding]:
+    if os.name != "posix":
+        return []
+    findings = []
+    for name in ("telemetry.jsonl", "cost.jsonl", "feedback.jsonl"):
+        try:
+            mode = (store / name).lstat().st_mode
+        except FileNotFoundError:
+            continue
+        except OSError:
+            findings.append(Finding(Status.WARNING, name, "cannot verify private log permissions"))
+            continue
+        if stat.S_ISREG(mode) and mode & 0o077:
+            findings.append(Finding(Status.WARNING, name, "shared log permissions, review mode 0600"))
+    root = cache.cache_root()
+    try:
+        mode = root.lstat().st_mode
+        if stat.S_ISDIR(mode) and (mode & 0o077 or any(
+            item.lstat().st_mode & 0o077 for item in root.iterdir()
+            if item.suffix in {".json", ".tmp"} and not item.is_symlink()
+        )):
+            findings.append(Finding(
+                Status.WARNING, "cache", "shared permissions, review directory 0700 and files 0600"
+            ))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        findings.append(Finding(Status.WARNING, "cache", "cannot verify private cache permissions"))
+    return findings
+
+
 def _sessions_findings(choice: StoreChoice, agent: str, local: bool) -> list[Finding]:
     sessions = choice.path / "sessions"
     elsewhere = {
@@ -303,7 +337,13 @@ def _sessions_findings(choice: StoreChoice, agent: str, local: bool) -> list[Fin
             f"search finds nothing until a session is saved",
         )
     else:
-        listing = Finding(Status.OK, "sessions", f"{sessions} — readable, {documents} document(s)")
+        loaded = load_store(sessions)
+        if loaded.scan_error or loaded.errors:
+            names = ", ".join(_escape_controls(p.path.name) for p in loaded.errors[:3])
+            detail = f"{loaded.n_failed} failed, {names}" if names else "directory scan failed"
+            listing = Finding(Status.ERROR, "sessions", f"incomplete load ({detail}), check the store")
+        else:
+            listing = Finding(Status.OK, "sessions", f"{sessions} — readable, {documents} document(s)")
     return [listing, _write_probe(sessions)]
 
 
