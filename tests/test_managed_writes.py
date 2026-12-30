@@ -428,3 +428,47 @@ def test_an_id_mismatch_names_the_argument_in_each_surfaces_terms(store, surface
         drafts.create_draft(store, "20260110-other", DRAFT, surface)
 
     assert f"does not match the {wording} '20260110-other'" in str(raised.value)
+
+
+def _with_decisions(items: str) -> str:
+    return ACTIVE.replace("status: active\n", f"status: active\ndecisions:\n{items}", 1)
+
+
+_ONE = "  - id: beacon-retry\n    status: active\n"
+
+
+@pytest.mark.parametrize("channel", ["cli", "mcp"])
+@pytest.mark.parametrize(("proposed", "prior", "reason"), [
+    (DRAFT.replace("status: draft", "status: active") + " \n", False, "non-empty body"),
+    (_with_decisions(_ONE + "    superseded_by: beacon-new\n"), False, "decisions[0]"),
+    (_with_decisions(_ONE * 2), False, "duplicate decision id beacon-retry"),
+    (_with_decisions(_ONE), True, "duplicate decision id beacon-retry"),
+], ids=["empty", "conflict", "local-duplicate", "store-duplicate"])
+def test_b01_rejection_keeps_exact_draft_for_retry(
+    store, capsys, monkeypatch, channel, proposed, prior, reason
+):
+    sessions = store / "sessions"
+    if prior:
+        write_file(sessions, "prior-rule.md", _with_decisions(_ONE).replace(DOC_ID, "prior-rule"))
+    code, out = _cli(capsys, monkeypatch, store, DRAFT, "draft", "create", DOC_ID)
+    assert code == 0, out
+    version = _version_in(out)
+    before = {p.name: p.read_bytes() for p in sessions.iterdir()}
+    args = ("draft", "complete", DOC_ID, "--expected-version", version)
+    if channel == "cli":
+        code, message = _cli(capsys, monkeypatch, store, proposed, *args)
+        assert code == 2, message
+    else:
+        response, error = rpc.call(store, name="engmem_complete_draft", arguments={
+            "id": DOC_ID, "content": proposed, "expected_version": version,
+        })
+        message = rpc.text(response)
+        assert error, message
+    assert reason in message
+    assert {p.name: p.read_bytes() for p in sessions.iterdir()} == before
+    valid = _with_decisions(_ONE.replace("beacon-retry", "next-retry"))
+    code, message = _cli(capsys, monkeypatch, store, valid, *args)
+    assert code == 0, message
+    if prior:
+        code, message = _cli(capsys, monkeypatch, store, None, "history", "beacon-retry")
+        assert code == 0 and "prior-rule.md" in message
