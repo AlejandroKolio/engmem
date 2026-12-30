@@ -139,7 +139,12 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
             )
         if name == "checkpoint":
             handoff.set_defaults(expected_revision=None)
-            handoff.add_argument("--complete", metavar="REVISION", help="mark this task revision complete")
+            state = handoff.add_mutually_exclusive_group()
+            state.add_argument("--complete", metavar="REVISION", help="mark this task revision complete")
+            state.add_argument(
+                "--reopen", metavar="REVISION",
+                help="save the note as the next revision of a completed task, naming its current one",
+            )
         _add_store_option(handoff)
         handoff.set_defaults(func=cmd_checkpoint)
 

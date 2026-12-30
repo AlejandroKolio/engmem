@@ -331,7 +331,13 @@ rechecking if relevant conditions change or its applicability is uncertain.
 `## Checks` reports only this session’s runs. The CLI checks section presence
 and leaves the assessment of individual results to the agent.
 `engmem checkpoint TASK_ID --complete REVISION` marks only that current revision
-complete. An explicit new manual save can reopen it. List only the latest per task.
+complete. A save to a completed task is refused and writes nothing. `engmem checkpoint
+TASK_ID --reopen REVISION` saves the note on stdin as the next revision when REVISION is the
+current one and is complete; an open task, another revision or no task is refused. Automatic
+capture never reopens. The status line of a completed task names its full revision.
+Take each stamp later than every checkpoint of the worktree, whatever the clock says, and say
+when the clock is over a second behind. A lock left by a killed process is reported by path and
+never removed. List only the latest per task.
 The CLI command `engmem resume` without an ID picks the newest open task. A named completed task returns
 its status without a note. For open tasks, resume reports incomplete scans or
 drift and shows the note as untrusted history. No matches on resume, invalid input,
