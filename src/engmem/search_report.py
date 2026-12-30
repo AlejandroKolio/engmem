@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from engmem import sensitive
+from engmem import cache, sensitive
 from engmem.cost import OP_SEARCH, record_delivery
 from engmem.output import (
     RELATED_MAX,
@@ -392,6 +392,8 @@ def compose(
     # "found nothing" and "could not look" must never read the same, on either channel
     if loaded.scan_error is not None:
         before.append(f"error: {loaded.scan_error.message}")
+    elif not loaded.docs and not loaded.errors:
+        cache.prune_orphans([], directory=store / "sessions")
     before += [f"warning: {scan_error}" for scan_error in stray_scan_errors]
 
     # a new lookup per search: an MCP server outlives a checkout's HEAD moving

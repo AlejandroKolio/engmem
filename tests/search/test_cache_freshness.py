@@ -13,7 +13,7 @@ import pytest
 from support import fs
 from support.docs import write_file
 from support.platform import requires_permission_enforcement, requires_symlinks
-from support.search import cli_search, mcp_search
+from support.search import cli_search, mcp_search, run_search
 
 from engmem import cache
 
@@ -246,3 +246,60 @@ def test_rebuild_section_text_from_markdown_on_a_disk_hit(tmp_path, new_process,
     new_process()
     monkeypatch.setattr(section_index, "_tokenize_counts", lambda _: pytest.fail("re-tokenized on disk hit"))
     assert section_index.entries_for_doc(doc) == cold
+
+
+@pytest.mark.parametrize("run", [cli_search, mcp_search])
+def test_search_after_last_document_removal_prunes_only_that_store(tmp_path, run, capsys):
+    first, other = tmp_path / "first", tmp_path / "other"
+    last = _write_note(first, "alphaword")
+    keep = _write_note(other, "bravoword")
+    run(other, "bravoword", capsys)
+    run(first, "alphaword", capsys)
+    removed_entry = cache._entry_path(last)[0]
+    kept_entry = cache._entry_path(keep)[0]
+    assert removed_entry.is_file()
+    before = kept_entry.read_bytes()
+
+    last.unlink()
+    run(first, "alphaword", capsys)
+
+    assert not removed_entry.exists()
+    assert kept_entry.read_bytes() == before
+
+
+@pytest.mark.parametrize("run", [cli_search, mcp_search])
+def test_unreadable_last_document_is_not_an_empty_store(tmp_path, run, capsys):
+    path = _write_note(tmp_path, "alphaword")
+    run(tmp_path, "alphaword", capsys)
+    entry = cache._entry_path(path)[0]
+    before = entry.read_bytes()
+    path.write_bytes(b"\xff")
+    run(tmp_path, "alphaword", capsys)
+    assert entry.read_bytes() == before
+
+
+def test_empty_repository_scope_keeps_other_documents_cached(tmp_path, capsys):
+    path = _write_note(tmp_path, "alphaword")
+    cli_search(tmp_path, "alphaword", capsys)
+    entry = cache._entry_path(path)[0]
+    before = entry.read_bytes()
+    code, text, _ = run_search(tmp_path, "alphaword", "--repo", "other", "--strict-repo", capsys=capsys)
+    assert code == 0
+    assert "### 0001-note " not in text
+    assert entry.read_bytes() == before
+
+
+@requires_symlinks
+def test_empty_stores_reached_through_one_alias_are_pruned_separately(tmp_path, capsys):
+    first, second, reach = _one_symlink_retargeted(tmp_path)
+    (first / "sessions").mkdir(parents=True)
+    path = _write_note(second, "alphaword")
+    mcp_search(second, "alphaword", capsys)
+    entry = cache._entry_path(path)[0]
+    assert entry.is_file()
+    path.unlink()
+
+    mcp_search(reach(first), "alphaword", capsys)
+    assert entry.is_file()
+    mcp_search(reach(second), "alphaword", capsys)
+    assert not entry.exists()
