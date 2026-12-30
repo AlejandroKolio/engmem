@@ -78,6 +78,8 @@ class _Collector:
             self.calls += 1
             _write(self.private / f"call-{self.calls:03}.json",
                    dict(step=step, request=asdict(request), response=asdict(done)))
+            after = self.snapshot()
+            _write(self.private / f"snapshot-{self.calls:03}.json", asdict(after))
             turn = t1_capture.parse(done)
             if resume is None and turn.session:
                 if turn.session in self.seen:
@@ -90,13 +92,17 @@ class _Collector:
                     if not has_memory:
                         continue
                 self.violations.append(issue)
-            after = self.snapshot()
             change = self.changes(current, after, step)
             self.violations.extend(change.violations)
             current = after
             return t1_chain.Evidence(turn, change.publications)
 
-        session = t1_chain.collect(self.run, step, perform, label, prior)
+        def recorded_label(text):
+            kind, document = label(text)
+            _write(self.private / f"label-{self.calls:03}.json", dict(kind=kind, document=document))
+            return kind, document
+
+        session = t1_chain.collect(self.run, step, perform, recorded_label, prior)
         total = self.changes(initial, current, step)
         wrote = bool(t1_dialogue.publications(session.events)) if self.run.arm == "E" else total.wrote_record
         return replace(session, memory_read=memory_read, wrote_record=wrote,
@@ -121,6 +127,7 @@ def collect_chain(run: t1.Chain, private: Path, invoke: Transport, label: t1_cha
                 break
             session = collector.session(step, prior, label)
             sessions.append(asdict(session))
+            _write(private / f"step-{step}.json", sessions[-1])
             if step == "A":
                 published = t1_dialogue.publications(session.events)
                 prior = published[0] if len(published) == 1 else None

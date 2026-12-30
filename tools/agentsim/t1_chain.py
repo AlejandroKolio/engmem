@@ -40,12 +40,14 @@ def collect(run: t1.Chain, step: str, perform: Perform, label: Label, prior: str
     first = start.turn
     calls = [first.call]
     lookups = live.engmem_calls(first.tools)
-    if run.arm != "E" or first.call.returncode:
+    if run.arm != "E":
         return Session(step, tuple(calls), first.answer, lookups=lookups)
-    if not first.session:
-        raise ValueError("missing session for E save")
     events = [dict(role="source", text=text) for text in first.sources]
     events.extend(start.publications)
+    if first.call.returncode:
+        return Session(step, tuple(calls), first.answer, lookups=lookups, events=tuple(events))
+    if not first.session:
+        raise ValueError("missing session for E save")
     prompt, stop, replies = "/engmem.save.quick", "final", 0
     stopped = False
     while True:

@@ -38,14 +38,17 @@ def _dialogues(log):
     prior = None
     deviations = []
     for session in log.sessions:
-        if log.run.arm != "E" or len(session.calls) < 2:
+        if log.run.arm != "E":
             _check(not session.events)
             continue
-        failed = session.save_stop == "failed"
+        start_failed = len(session.calls) == 1 and bool(session.calls[0].returncode)
+        if start_failed:
+            _check(all(isinstance(e, dict) and e.get("role") in ("source", "publish") for e in session.events))
+        failed = start_failed or session.save_stop == "failed"
         issues = t1_dialogue.inspect_dialogue(session.step, list(session.events), prior, failed=failed)
         deviations.extend(issues)
         replies = sum(e["role"] == "user" for e in session.events)
-        if replies != len(session.calls) - 2:
+        if replies != max(0, len(session.calls) - 2):
             raise ValueError("save replies and billed calls disagree")
         if session.save_stop == "bound" and replies != t1.MAX_REPLIES:
             raise ValueError("save stopped below the reply bound")

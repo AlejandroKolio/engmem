@@ -122,3 +122,45 @@ def test_memory_read_and_timeout_both_reach_c(tmp_path):
     assert len(row["sessions"]) == 3
     assert row["sessions"][1]["memory_read"]
     assert not row["refused"]
+
+
+def test_publication_before_first_call_timeout_survives_and_discloses_no_approval(tmp_path):
+    count = 0
+
+    def fixture(box, checkout, request):
+        nonlocal count
+        count += 1
+        if count == 1:
+            (box.sessions / "20261230-note.md").write_text(
+                "---\nid: 20261230-note\ntitle: T\ndate: 2026-12-30\nstatus: active\n---\n\n## Decision Log\n\nSaved."
+            )
+            return Completed("", "", 124, 900)
+        return answer(request.resume or str(count), "ANSWER: unknown")
+
+    run = example("E")
+    row = t1_runner.collect_chain(run, tmp_path / "private", fixture, label)
+    assert row["current_records"] == 1 and row["sessions"][0]["wrote_record"]
+    sessions = tuple(t1_offline._session(s) for s in json.loads(json.dumps(row["sessions"])))
+    log = t1_records.ChainLog(run, sessions, (), False, 1)
+    assert t1_offline._dialogues(log) == ("unapproved_publication",)
+    assert t1_records.assess(log)["failed"]
+
+
+def test_private_evidence_includes_file_changes_and_rejected_label(tmp_path):
+    def fixture(box, checkout, request):
+        if request.resume:
+            return answer(request.resume, "---incorrect")
+        return answer("a", "writer")
+    out = tmp_path / "e"
+    with pytest.raises(ValueError):
+        t1_runner.collect_chain(example("E"), out, fixture, lambda _: ("final", "not shown"))
+    assert json.loads((out / "label-002.json").read_text())["document"] == "not shown"
+
+    def notes(box, checkout, request):
+        (checkout / "notes" / "note.md").write_text("new window")
+        return answer("a", "writer")
+
+    with pytest.raises(ValueError, match="session"):
+        t1_runner.collect_chain(example("GN+"), tmp_path / "gn", notes, label)
+    saved = json.loads((tmp_path / "gn" / "snapshot-001.json").read_text())
+    assert any(r["text"] == "new window" for r in saved["records"].values())
