@@ -24,7 +24,9 @@ repeat these file checks under the actual isolator and test that outbound
 access to the provider works while unrelated destinations are denied.
 The bind check alone cannot establish this.
 
-The `access` table lists successful operations in ten local probes. Each
+The `access` table distinguishes `allowed`, `denied` and `not_checked` in ten
+local probes. The report includes the Git revision, working-tree status and
+SHA-256 of each policy text before substituting temporary paths. Each
 uses the tool list for the corresponding arm and step of a replacement
 task. The probe gives each arm a fresh checkout. It checks read access to
 that checkout, writes to its own home and temporary directory, store access
@@ -34,7 +36,11 @@ Both notes profiles must fail to create or append in C. A symlink in notes
 must not give access to a synthetic answer key. Any unexpected result fails
 the command.
 
-The offline fixture makes the rest of the checkout read-only. This tests a
+The offline fixture makes the rest of the checkout read-only, including
+`.git`. It checks creation, replacement and deletion, and reads the private
+Git configuration. It does not execute Git or check agent memory. The GN
+writing steps leave `notes_edit` unchecked since Write may overwrite a file.
+This tests a
 candidate restriction. Live collection, its scoring rules and the plan digest
 are unchanged. A denied operation is distinct from an observed file change.
 The OS cannot distinguish the client's Write from Edit, or a store read by

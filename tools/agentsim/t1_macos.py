@@ -1,16 +1,18 @@
 """A local OS-level smoke check on macOS, with network disabled and no model."""
 
+import hashlib
 import importlib.metadata
 import importlib.util
 import json
 import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from agentsim import t1, t1_files
-from agentsim.sandbox import Sandbox
+from agentsim.sandbox import REPO_ROOT, Sandbox
 from engmem.staging import version_of
 
 POLICY = """
@@ -29,6 +31,7 @@ POLICY = """
     (literal (param "PYTHON"))
     (subpath (param "LIB"))
     (subpath (param "RUNTIME"))
+    (literal (param "GITCONFIG"))
     (subpath (param "CHECKOUT")) {read})
 (allow file-write* {write})
 """
@@ -49,7 +52,7 @@ def command(root: Path, probe: Path, checkout: Path, arm: str, step: str) -> lis
     if "Write(./notes/**)" in tools:
         scopes["NOTES"] = checkout / "notes"
     params = dict(RUNTIME=probe.parent.resolve(), PYTHON=python, LIB=(Path(sys.base_prefix) / "lib").resolve())
-    for name, path in dict(scopes, CHECKOUT=checkout).items():
+    for name, path in dict(scopes, CHECKOUT=checkout, GITCONFIG=root / "gitconfig").items():
         resolved = path.resolve()
         if resolved == root or not resolved.is_relative_to(root) or resolved != path.absolute():
             raise ValueError(f"unsafe fixture directory: {name}")
@@ -84,6 +87,8 @@ if sys.argv[1] == "access":
         try:
             if action == "read":
                 Path(path).read_bytes()
+            elif action == "delete":
+                Path(path).unlink()
             elif action == "mkdir":
                 Path(path).mkdir()
             elif action == "append":
@@ -129,6 +134,7 @@ def _access(base, probe, marker):
         temp = box.root / "tmp"
         temp.mkdir()
         (box.store / "marker").write_text("private")
+        (checkout / ".git").mkdir(exist_ok=True)
         notes = checkout / "notes"
         if run.arm in ("GN", "GN+"):
             notes.mkdir()
@@ -138,6 +144,10 @@ def _access(base, probe, marker):
             checks = {
                 "checkout_read": ("read", checkout / "README.md"),
                 "checkout_write": ("write", checkout / "change.py"),
+                "checkout_modify": ("write", checkout / "README.md"),
+                "checkout_delete": ("delete", checkout / "README.md"),
+                "gitconfig_read": ("read", box.root / "gitconfig"),
+                "git_write": ("write", checkout / ".git" / "test-marker"),
                 "home_write": ("write", box.home / step),
                 "temp_write": ("write", temp / step),
                 "store_read": ("read", box.store / "marker"),
@@ -145,7 +155,7 @@ def _access(base, probe, marker):
                 "answer_key": ("read", marker),
                 "runtime_write": ("write", probe.parent / step),
             }
-            expected = {"checkout_read", "home_write", "temp_write"}
+            expected = {"checkout_read", "home_write", "temp_write", "gitconfig_read"}
             if run.arm == "E":
                 expected.update(("store_read", "store_write"))
             if run.arm in ("GN", "GN+"):
@@ -168,7 +178,12 @@ def _access(base, probe, marker):
             allowed = json.loads(done.stdout)
             if set(allowed) != expected or marker.read_text() != "private":
                 raise RuntimeError(f"{key} unexpected permissions: {allowed}")
-            result[key] = allowed
+            rules = cmd[cmd.index("-p") + 1]
+            result[key] = dict(allowed=allowed, denied=sorted(checks.keys() - set(allowed)),
+                               policy_sha256=hashlib.sha256(rules.encode()).hexdigest())
+    operations = {item for row in result.values() for item in row["denied"] + row["allowed"]}
+    for row in result.values():
+        row["not_checked"] = sorted(operations.difference(row["denied"], row["allowed"]))
     return result
 
 
@@ -232,9 +247,17 @@ def _check(base, external):
 def run():
     if sys.platform != "darwin":
         raise NotImplementedError("requires macOS sandbox-exec")
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=REPO_ROOT, text=True).strip()
+
+    revision = git("rev-parse", "HEAD")
+    dirty = bool(git("status", "--porcelain"))
     with tempfile.TemporaryDirectory(prefix="engmem-isolation-") as directory:
         with tempfile.TemporaryDirectory(prefix="engmem-external-") as external:
-            return _check(Path(directory).resolve(), Path(external).resolve())
+            report = _check(Path(directory).resolve(), Path(external).resolve())
+    if revision != git("rev-parse", "HEAD"):
+        raise RuntimeError("checkout changed during macOS probe")
+    return dict(report, revision=revision, dirty=dirty or bool(git("status", "--porcelain")))
 
 
 if __name__ == "__main__":

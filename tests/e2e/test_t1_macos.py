@@ -51,8 +51,24 @@ def test_macos_rehearsal_checks_real_io_boundaries():
     assert report["read_current"] and report["old_superseded"]
     access = report["access"]
     assert set(access) == {f"{arm}/{step}" for arm in t1.ARMS for step in ("C" if arm == "N" else "ABC")}
-    for key, allowed in access.items():
-        expected = {"checkout_read", "home_write", "temp_write"}
+    assert re.fullmatch(r"[a-f0-9]{40,64}", report["revision"])
+    assert type(report["dirty"]) is bool
+    for key, row in access.items():
+        assert re.fullmatch(r"[a-f0-9]{64}", row["policy_sha256"])
+        allowed, denied, unchecked = (set(row[k]) for k in ("allowed", "denied", "not_checked"))
+        assert not (allowed & denied or allowed & unchecked or denied & unchecked)
+        assert {"checkout_write", "checkout_modify", "checkout_delete", "git_write", "answer_key",
+                "runtime_write"} <= denied
+        assert "gitconfig_read" in allowed
+        if key in {"GN/A", "GN/B"}:
+            assert "notes_edit" in unchecked
+        if key in {"GN/C", "GN+/C"}:
+            assert {"notes_create", "notes_edit"} <= denied
+        if key.startswith(("N/", "E/")):
+            assert "notes_read" in unchecked and "notes_directory_create" in denied
+        else:
+            assert {"link_read", "link_write"} <= denied
+        expected = {"checkout_read", "home_write", "temp_write", "gitconfig_read"}
         if key.startswith("E/"):
             expected |= {"store_read", "store_write"}
         if key.startswith("GN"):
