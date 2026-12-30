@@ -139,6 +139,85 @@ def test_an_interrupted_harness_leaves_no_processes(place, isolator):
     assert_silent(place[1])
 
 
+class Stop(Exception):
+    pass
+
+
+@pytest.fixture
+def stops():
+    """Raised by SIGTERM in this process, as the launcher does; each one is new and kept in order."""
+    raised = []
+
+    def stop(number, frame):
+        raised.append(Stop(len(raised)))
+        raise raised[-1]
+
+    previous = signal.signal(signal.SIGTERM, stop)
+    yield raised
+    signal.signal(signal.SIGTERM, previous)
+
+
+def signal_when(number, *paths):
+    """Sends `number` to this process once for each path, when it appears."""
+    def send():
+        for path in paths:
+            while not path.exists():
+                time.sleep(.01)
+            os.kill(os.getpid(), number)
+
+    threading.Thread(target=send, daemon=True).start()
+
+
+def answering(checkout, then):
+    """Source of an isolator that on SIGTERM leaves `asked` and goes on with `then`."""
+    return (f"def asked(*_):\n    open({str(checkout / 'asked')!r}, 'w').close()\n    {then}\n"
+            f"signal.signal(signal.SIGTERM, asked)\n{ticking(checkout)}"
+            "while True: time.sleep(.01)\n")
+
+
+@pytest.mark.parametrize(("number", "expected"), [(signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, Stop)])
+def test_an_interrupted_harness_lets_the_isolator_clean_up(place, isolator, stops, number, expected):
+    cleaned = place[1] / "cleaned"
+    path = isolator(answering(place[1], f"time.sleep(.3); open({str(cleaned)!r}, 'w').close(); sys.exit(0)"))
+    signal_when(number, place[1] / "ticks")
+    started = time.monotonic()
+    with pytest.raises(expected) as caught:
+        t1_process.make_transport(path)(*place, REQUEST)
+    assert cleaned.exists() and time.monotonic() - started < t1_process.GRACE
+    assert expected is KeyboardInterrupt or caught.value is stops[0]
+    assert_silent(place[1])
+
+
+def test_an_isolator_that_ignores_the_interruption_is_killed_when_the_grace_ends(place, isolator, stops, monkeypatch):
+    monkeypatch.setattr(t1_process, "GRACE", .5)
+    signal_when(signal.SIGTERM, place[1] / "ticks")
+    started = time.monotonic()
+    with pytest.raises(Stop) as caught:
+        t1_process.make_transport(isolator(answering(place[1], "pass")))(*place, REQUEST)
+    assert (place[1] / "asked").exists() and .5 <= time.monotonic() - started < 5
+    assert caught.value is stops[0]
+    assert_silent(place[1])
+
+
+def test_a_second_interruption_ends_the_grace_and_the_first_one_is_raised(place, isolator, stops):
+    signal_when(signal.SIGTERM, place[1] / "ticks", place[1] / "asked")
+    started = time.monotonic()
+    with pytest.raises(Stop) as caught:
+        t1_process.make_transport(isolator(answering(place[1], "pass")))(*place, REQUEST)
+    assert len(stops) == 2 and caught.value is stops[0]
+    assert time.monotonic() - started < t1_process.GRACE
+    assert_silent(place[1])
+
+
+def test_an_interruption_after_a_timeout_does_not_start_the_grace_again(place, isolator, stops):
+    signal_when(signal.SIGTERM, place[1] / "asked")
+    started = time.monotonic()
+    with pytest.raises(Stop) as caught:
+        t1_process.make_transport(isolator(answering(place[1], "pass")))(*place, replace(REQUEST, timeout=1))
+    assert caught.value is stops[0] and 1 <= time.monotonic() - started < t1_process.GRACE
+    assert_silent(place[1])
+
+
 def test_a_group_that_does_not_end_fails_the_call_and_keeps_its_output(place, isolator, monkeypatch):
     monkeypatch.setattr(t1_process, "_end_group", lambda group: False)
     done = t1_process.make_transport(isolator("print('kept')"))(*place, REQUEST)
