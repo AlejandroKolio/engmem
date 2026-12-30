@@ -24,6 +24,23 @@ repeat these file checks under the actual isolator and test that outbound
 access to the provider works while unrelated destinations are denied.
 The bind check alone cannot establish this.
 
+The `access` table lists successful operations in ten local probes. Each
+uses the tool list for the corresponding arm and step of a replacement
+task. The probe gives each arm a fresh checkout. It checks read access to
+that checkout, writes to its own home and temporary directory, store access
+only for the EngMem CLI profile (including C), and creation of notes only in
+GN and GN+ at A and B. GN+ also exercises appending to an existing note.
+Both notes profiles must fail to create or append in C. A symlink in notes
+must not give access to a synthetic answer key. Any unexpected result fails
+the command.
+
+The offline fixture makes the rest of the checkout read-only. This tests a
+candidate restriction. Live collection, its scoring rules and the plan digest
+are unchanged. A denied operation is distinct from an observed file change.
+The OS cannot distinguish the client's Write from Edit, or a store read by
+an allowed CLI from direct access under the same policy. Verify these limits
+with the actual client, tool logs and service before accepting a pilot.
+
 The check command prints a registration template. With
 `--isolator /absolute/path` it resolves and hashes that executable without
 starting it. Keep the executable, its dependencies and configuration immutable.

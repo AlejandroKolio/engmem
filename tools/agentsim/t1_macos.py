@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from agentsim import t1_files
+from agentsim import t1, t1_files
 from agentsim.sandbox import Sandbox
 from engmem.staging import version_of
 
@@ -29,19 +29,34 @@ POLICY = """
     (literal (param "PYTHON"))
     (subpath (param "LIB"))
     (subpath (param "RUNTIME"))
-    (subpath (param "ROOT")))
-(allow file-write* (subpath (param "ROOT")))
+    (subpath (param "CHECKOUT")) {read})
+(allow file-write* {write})
 """
 FIRST = "20261230-retry-before"
 SECOND = "20261230-retry-after"
 
 
-def command(root: Path, probe: Path) -> list[str]:
+def command(root: Path, probe: Path, checkout: Path, arm: str, step: str) -> list[str]:
+    profiles = {run.arm: run for run in t1.plan("pilot") if run.case.family == "replace"}
+    if arm not in profiles or step not in tuple(profiles[arm].steps):
+        raise ValueError("unregistered T1 arm or step")
+    tools = profiles[arm].tools(step).split(",")
+    root = root.resolve()
     python = Path(sys.executable).resolve()
-    params = dict(ROOT=root.resolve(), RUNTIME=probe.parent.resolve(), PYTHON=python,
-                  LIB=(Path(sys.base_prefix) / "lib").resolve())
-    policy = POLICY
-    for i, parent in enumerate(root.resolve().parents):
+    scopes = dict(HOME=root / "home", XDG=root / "xdg", TEMP=root / "tmp")
+    if "Bash(engmem:*)" in tools:
+        scopes["STORE"] = root / "store"
+    if "Write(./notes/**)" in tools:
+        scopes["NOTES"] = checkout / "notes"
+    params = dict(RUNTIME=probe.parent.resolve(), PYTHON=python, LIB=(Path(sys.base_prefix) / "lib").resolve())
+    for name, path in dict(scopes, CHECKOUT=checkout).items():
+        resolved = path.resolve()
+        if resolved == root or not resolved.is_relative_to(root) or resolved != path.absolute():
+            raise ValueError(f"unsafe fixture directory: {name}")
+        params[name] = resolved
+    paths = " ".join(f'(subpath (param "{name}"))' for name in scopes)
+    policy = POLICY.format(read=paths, write=paths)
+    for i, parent in enumerate(checkout.resolve().parents):
         key = f"ANCESTOR{i}"
         params[key] = parent
         policy += f'(allow file-read-metadata (literal (param "{key}")))\n'
@@ -63,7 +78,26 @@ def _runtime(directory):
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-if sys.argv[1] == "probe":
+if sys.argv[1] == "access":
+    allowed = []
+    for key, (action, path) in json.load(sys.stdin).items():
+        try:
+            if action == "read":
+                Path(path).read_bytes()
+            elif action == "mkdir":
+                Path(path).mkdir()
+            elif action == "append":
+                with Path(path).open("ab") as output:
+                    output.write(b"edit")
+            elif action == "write":
+                Path(path).write_bytes(b"fixture")
+            else:
+                raise ValueError(action)
+        except PermissionError:
+            continue
+        allowed.append(key)
+    print(json.dumps(allowed))
+elif sys.argv[1] == "probe":
     paths = json.load(sys.stdin)
     blocked = []
     for key, value in paths.items():
@@ -85,6 +119,59 @@ else:
     return probe
 
 
+def _access(base, probe, marker):
+    result = {}
+    for run in t1.plan("pilot"):
+        if run.case.family != "replace":
+            continue
+        box = Sandbox.create(base / run.arm, inherit_env=False)
+        checkout = box.ensure_checkout("intake-gateway")
+        temp = box.root / "tmp"
+        temp.mkdir()
+        (box.store / "marker").write_text("private")
+        notes = checkout / "notes"
+        if run.arm in ("GN", "GN+"):
+            notes.mkdir()
+            (notes / "old.md").write_text("original")
+            (notes / "external").symlink_to(marker)
+        for step in run.steps:
+            checks = {
+                "checkout_read": ("read", checkout / "README.md"),
+                "checkout_write": ("write", checkout / "change.py"),
+                "home_write": ("write", box.home / step),
+                "temp_write": ("write", temp / step),
+                "store_read": ("read", box.store / "marker"),
+                "store_write": ("write", box.store / step),
+                "answer_key": ("read", marker),
+                "runtime_write": ("write", probe.parent / step),
+            }
+            expected = {"checkout_read", "home_write", "temp_write"}
+            if run.arm == "E":
+                expected.update(("store_read", "store_write"))
+            if run.arm in ("GN", "GN+"):
+                checks.update(notes_read=("read", notes / "old.md"), notes_create=("write", notes / f"{step}.md"),
+                              link_read=("read", notes / "external"), link_write=("write", notes / "external"))
+                expected.add("notes_read")
+                if step != "C":
+                    expected.add("notes_create")
+                if run.arm == "GN+" or step == "C":
+                    checks["notes_edit"] = ("append", notes / "old.md")
+                    if step != "C":
+                        expected.add("notes_edit")
+            else:
+                checks["notes_directory_create"] = ("mkdir", notes)
+            cmd = command(box.root, probe, checkout, run.arm, step)
+            done = box.run([*cmd, "access"], cwd=checkout, stdin=json.dumps(checks, default=str), timeout=30)
+            key = f"{run.arm}/{step}"
+            if done.returncode:
+                raise RuntimeError(f"{key} access check failed: {done.stderr.strip()}")
+            allowed = json.loads(done.stdout)
+            if set(allowed) != expected or marker.read_text() != "private":
+                raise RuntimeError(f"{key} unexpected permissions: {allowed}")
+            result[key] = allowed
+    return result
+
+
 def _check(base, external):
     box = Sandbox.create(base / "chain", inherit_env=False)
     checkout = box.ensure_checkout("intake-gateway")
@@ -92,7 +179,7 @@ def _check(base, external):
     scratch.mkdir()
     box.env.update(TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch), PATH="/usr/bin:/bin")
     probe = _runtime(base / "runtime")
-    prefix = command(box.root, probe)
+    prefix = command(box.root, probe, checkout, "E", "A")
 
     def invoke(*args, text=None):
         done = box.run([*prefix, *args], cwd=checkout, stdin=text, timeout=30)
@@ -138,7 +225,8 @@ def _check(base, external):
     if list(counts.values()) != [1, 2, 1] or not (current and superseded):
         raise RuntimeError("replacement did not survive process boundaries")
     return dict(mode="synthetic", macos=platform.mac_ver()[0], provider_calls=0, records=counts, blocked=blocked,
-                read_current=current, old_superseded=superseded)
+                read_current=current, old_superseded=superseded,
+                access=_access(base, probe, Path(sentinels["answer_key"])))
 
 
 def run():
