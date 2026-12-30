@@ -293,7 +293,7 @@ considers only the records its scope admits, and names only their files; a copy 
 
 Byte-identical copies are one record. The search that shows it adds one
 `note: <id> has identical copies` line. `doctor --integrity` still reports them, since a
-replacement would change only one file.
+replacement would change only one file. They block neither a publication nor `history`.
 
 Like the stray-file note, these lines sit outside `context_bytes` and the telemetry row.
 The failed-load count includes every copy of a conflicting id.

@@ -105,7 +105,8 @@ def cmd_history(args: argparse.Namespace) -> int:
 def integrity_errors(store: Path) -> list[str]:
     sessions = store / "sessions"
     scan = scan_graph(store)
-    records, errors, blocked = scan.records, scan.errors, scan.blocked
+    records, blocked = scan.records, scan.blocked
+    errors = scan.errors + scan.identical_copies
     try:
         names = confined.list_names(sessions, confined.SESSIONS_DEPTH)
     except OSError:

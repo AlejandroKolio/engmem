@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -120,6 +120,8 @@ class Scan:
     decisions: dict[str, Decision]
     errors: list[str]
     blocked: set[str]
+    # copies of one record leave no link ambiguous, so only `doctor --integrity` reports them
+    identical_copies: list[str] = field(default_factory=list)
 
 
 def check_proposed_decisions(store: Path, proposed: tuple[Decision, ...]) -> None:
@@ -140,7 +142,6 @@ def scan_graph(store: Path, proposed: tuple[Decision, ...] = ()) -> Scan:
         if problem.message.startswith(f"{problem.path.name}: ") else problem.message
         for problem in result.errors
     ]
-    errors += [p.message for p in result.warnings if p.category == "identical_copies"]
     for doc in result.docs:
         try:
             data = confined.read_bytes(doc.path, confined.SESSION_DEPTH)
@@ -168,4 +169,5 @@ def scan_graph(store: Path, proposed: tuple[Decision, ...] = ()) -> Scan:
             errors.append(f"{decisions[name].filename}: decision {name} has missing successor {target}")
     for cycle in cycles(edges):
         errors.append(f"{decisions[cycle[0]].filename}: decision cycle: " + " -> ".join(cycle))
-    return Scan(records, decisions, errors, result.duplicate_ids.copy())
+    copies = [p.message for p in result.warnings if p.category == "identical_copies"]
+    return Scan(records, decisions, errors, result.duplicate_ids.copy(), copies)
