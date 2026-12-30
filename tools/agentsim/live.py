@@ -733,7 +733,7 @@ def _without_draft_text(command: str) -> str:
     """The command without the literal documents given to `engmem draft create|complete`. It follows
     quotes, `$(...)`, comments and here-documents only as far as needed to find a marker the shell
     would act on. Whatever it cannot follow to the end is returned whole, so it is still checked."""
-    if "<<" not in command:
+    if "<<" not in command and "\\\n" not in command and "\\\r\n" not in command:
         return command
     text = command.replace("\r\n", "\n")
     kept, copied = [], 0
@@ -744,6 +744,9 @@ def _without_draft_text(command: str) -> str:
         char = text[index]
         quoted = bool(nesting) and nesting[-1][0] == '"'
         if char == "\\":
+            if text[index + 1:index + 2] == "\n":
+                kept.append(text[copied:index])
+                copied = index + 2
             index += 2
         elif char == '"':
             begin = nesting.pop()[1] if quoted else begin

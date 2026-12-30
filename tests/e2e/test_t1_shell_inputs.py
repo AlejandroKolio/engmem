@@ -152,3 +152,11 @@ def test_a_file_beside_them_still_counts(tmp_path, command):
 
 def test_dev_null_as_an_operand_still_counts(tmp_path):
     assert violations(tmp_path, "cat /dev/null > /dev/null") != []
+
+
+def test_continuation_does_not_create_a_drive_root_operand_or_hide_the_following_path():
+    text = "engmem draft \\\n complete x \\\n --expected-version v <<'END'\nPOST /orders\nEND\ncat \\\n /external"
+    assert live._segments(text) == [
+        ["engmem", "draft", "complete", "x", "--expected-version", "v", "<<END"],
+        ["cat", "/external"],
+    ]
