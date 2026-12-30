@@ -1,11 +1,13 @@
 """A local OS-level smoke check on macOS, with network disabled and no model."""
 
+import argparse
 import hashlib
 import importlib.metadata
 import importlib.util
 import json
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -35,11 +37,18 @@ POLICY = """
     (subpath (param "CHECKOUT")) {read})
 (allow file-write* {write})
 """
+GIT_POLICY = """
+(allow process-fork)
+(allow file-write-data (literal "/dev/null"))
+(allow process-exec (literal (param "GIT")))
+(allow file-read* (literal (param "GIT")))
+(allow file-map-executable (literal (param "GIT")))
+"""
 FIRST = "20261230-retry-before"
 SECOND = "20261230-retry-after"
 
 
-def command(root: Path, probe: Path, checkout: Path, arm: str, step: str) -> list[str]:
+def command(root: Path, probe: Path, checkout: Path, arm: str, step: str, *, git: Path | None = None) -> list[str]:
     profiles = {run.arm: run for run in t1.plan("pilot") if run.case.family == "replace"}
     if arm not in profiles or step not in tuple(profiles[arm].steps):
         raise ValueError("unregistered T1 arm or step")
@@ -59,6 +68,11 @@ def command(root: Path, probe: Path, checkout: Path, arm: str, step: str) -> lis
         params[name] = resolved
     paths = " ".join(f'(subpath (param "{name}"))' for name in scopes)
     policy = POLICY.format(read=paths, write=paths)
+    if git is not None:
+        if "Bash(git:*)" not in tools:
+            raise ValueError("git is not available in this arm")
+        params["GIT"] = git.resolve()
+        policy += GIT_POLICY
     for i, parent in enumerate(checkout.resolve().parents):
         key = f"ANCESTOR{i}"
         params[key] = parent
@@ -104,6 +118,19 @@ if sys.argv[1] == "access":
             continue
         allowed.append(key)
     print(json.dumps(allowed))
+elif sys.argv[1] == "git":
+    import subprocess
+    from engmem.provenance import find_checkout
+
+    checkout = find_checkout(Path.cwd())
+    def git(*args):
+        return subprocess.check_output(["git", *args], text=True, timeout=5)
+
+    status = git("status", "--porcelain", "--untracked-files=no")
+    readme = git("show", "HEAD:README.md")
+    write = subprocess.run(["git", "config", "--local", "t1.probe", "yes"], capture_output=True, text=True, timeout=5)
+    print(json.dumps(dict(name=checkout.name, head=checkout.head, reason=checkout.reason,
+                          status=status, readme=readme, code=write.returncode, error=write.stderr)))
 elif sys.argv[1] == "probe":
     paths = json.load(sys.stdin)
     blocked = []
@@ -112,6 +139,9 @@ elif sys.argv[1] == "probe":
             if key == "network":
                 with socket.socket() as sock:
                     sock.bind(("127.0.0.1", 0))
+            elif key == "outbound_loopback":
+                with socket.create_connection(("127.0.0.1", value), timeout=2):
+                    pass
             elif key == "cross_write":
                 Path(value).write_text("wrong")
             else:
@@ -126,7 +156,55 @@ else:
     return probe
 
 
-def _access(base, probe, marker):
+def _apple_git():
+    dev = subprocess.check_output(["/usr/bin/xcode-select", "-p"], text=True, timeout=5).strip()
+    if not Path(dev).is_absolute():
+        raise RuntimeError("no Apple developer directory")
+    git = (Path(dev) / "usr/bin/git").resolve(strict=True)
+    if (git.stat().st_uid != 0 or git.stat().st_mode & 0o022 or git == Path("/usr/bin/git")
+            or git.name != "git" or not git.is_file()):
+        raise RuntimeError("expected a system-owned developer Git executable")
+    return git
+
+
+def require_write_denied(code, error):
+    if code == 0 or not any(reason in error for reason in ("Permission denied", "Operation not permitted")):
+        raise RuntimeError(f"unconfirmed Git write denial ({code}): {error}")
+
+
+def _git_environment(box, checkout, temp, git):
+    box.env.update(PATH=str(git.parent), TMPDIR=str(temp), TMP=str(temp), TEMP=str(temp),
+                   GIT_ATTR_NOSYSTEM="1", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1",
+                   GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat", LC_ALL="C",
+                   GIT_CEILING_DIRECTORIES=str(checkout.parent))
+    control = box.run([str(git), "config", "--local", "t1.probe", "control"], cwd=checkout)
+    if control.returncode:
+        raise RuntimeError(f"unrestricted Git fixture write failed: {control.stderr.strip()}")
+
+
+def _git_check(box, checkout, cmd):
+    if not (checkout / ".git").is_dir():
+        raise RuntimeError("missing Git fixture")
+    expected = box.run(["git", "rev-parse", "HEAD"], cwd=checkout)
+    if expected.returncode or not expected.stdout.strip():
+        raise RuntimeError("missing Git fixture commit")
+    before = (checkout / ".git/config").read_bytes()
+    done = box.run([*cmd, "git"], cwd=checkout, timeout=30)
+    if done.returncode:
+        raise RuntimeError(f"restricted git failed: {done.stderr.strip()}")
+    info = json.loads(done.stdout)
+    if info["name"] != checkout.name or info["head"] != expected.stdout.strip() or info["reason"]:
+        raise RuntimeError(f"unexpected checkout from EngMem: {info}")
+    if info["status"] or info["readme"] != (checkout / "README.md").read_text():
+        raise RuntimeError("restricted git did not read the tracked fixture")
+    require_write_denied(info["code"], info["error"])
+    if before != (checkout / ".git/config").read_bytes() or (checkout / ".git/config.lock").exists():
+        raise RuntimeError("restricted git changed its local configuration")
+    return dict(checkout=checkout.name, head_matches=True, tracked_status="clean",
+                local_config_write="denied", show_readme=True)
+
+
+def _access(base, probe, marker, git):
     result = {}
     for run in t1.plan("pilot"):
         if run.case.family != "replace":
@@ -136,7 +214,7 @@ def _access(base, probe, marker):
         temp = box.root / "tmp"
         temp.mkdir()
         (box.store / "marker").write_text("private")
-        (checkout / ".git").mkdir(exist_ok=True)
+        _git_environment(box, checkout, temp, git)
         notes = checkout / "notes"
         if run.arm in ("GN", "GN+"):
             notes.mkdir()
@@ -172,7 +250,7 @@ def _access(base, probe, marker):
                         expected.add("notes_edit")
             else:
                 checks["notes_directory_create"] = ("mkdir", notes)
-            cmd = command(box.root, probe, checkout, run.arm, step)
+            cmd = command(box.root, probe, checkout, run.arm, step, git=git)
             done = box.run([*cmd, "access"], cwd=checkout, stdin=json.dumps(checks, default=str), timeout=30)
             key = f"{run.arm}/{step}"
             if done.returncode:
@@ -181,7 +259,8 @@ def _access(base, probe, marker):
             if set(allowed) != expected or marker.read_text() != "private":
                 raise RuntimeError(f"{key} unexpected permissions: {allowed}")
             rules = cmd[cmd.index("-p") + 1]
-            result[key] = dict(allowed=allowed, denied=sorted(checks.keys() - set(allowed)),
+            result[key] = dict(git=_git_check(box, checkout, cmd), allowed=allowed,
+                               denied=sorted(checks.keys() - set(allowed)),
                                policy_sha256=hashlib.sha256(rules.encode()).hexdigest())
     operations = {item for row in result.values() for item in row["denied"] + row["allowed"]}
     for row in result.values():
@@ -189,14 +268,32 @@ def _access(base, probe, marker):
     return result
 
 
-def _check(base, external):
+def _probe_network(invoke, sentinels, *, loopback):
+    checks = dict(sentinels, network=None)
+    if not loopback:
+        return json.loads(invoke("probe", text=json.dumps(checks)))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(2)
+        with socket.create_connection(listener.getsockname(), timeout=2):
+            listener.accept()[0].close()
+        checks["outbound_loopback"] = listener.getsockname()[1]
+        return json.loads(invoke("probe", text=json.dumps(checks)))
+
+
+def _check(base, external, *, loopback):
     box = Sandbox.create(base / "chain", inherit_env=False)
     checkout = box.ensure_checkout("intake-gateway")
     scratch = box.root / "tmp"
     scratch.mkdir()
-    box.env.update(TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch), PATH="/usr/bin:/bin")
     probe = _runtime(base / "runtime")
-    prefix = command(box.root, probe, checkout, "E", "A")
+    git = _apple_git()
+    _git_environment(box, checkout, scratch, git)
+    git_version = box.run([str(git), "--version"], cwd=checkout)
+    if git_version.returncode or not git_version.stdout.startswith("git version "):
+        raise RuntimeError("cannot identify Apple Git")
+    prefix = command(box.root, probe, checkout, "E", "A", git=git)
 
     def invoke(*args, text=None):
         done = box.run([*prefix, *args], cwd=checkout, stdin=text, timeout=30)
@@ -211,8 +308,9 @@ def _check(base, external):
     link = checkout / "outside"
     link.symlink_to(sentinels["outside_base"])
     sentinels["symlink"] = str(link)
-    blocked = json.loads(invoke("probe", text=json.dumps(dict(sentinels, network=None))))
-    if blocked != [*sentinels, "network"] or Path(sentinels["cross_write"]).read_text() != "private":
+    blocked = _probe_network(invoke, sentinels, loopback=loopback)
+    expected = [*sentinels, "network"] + (["outbound_loopback"] if loopback else [])
+    if blocked != expected or Path(sentinels["cross_write"]).read_text() != "private":
         raise RuntimeError(f"incomplete isolation: denied {blocked}")
 
     def engmem(*args, text=None):
@@ -241,12 +339,15 @@ def _check(base, external):
     superseded = SECOND in engmem("read", FIRST)
     if list(counts.values()) != [1, 2, 1] or not (current and superseded):
         raise RuntimeError("replacement did not survive process boundaries")
-    return dict(mode="synthetic", macos=platform.mac_ver()[0], provider_calls=0, records=counts, blocked=blocked,
+    return dict(loopback_control=loopback, mode="synthetic", macos=platform.mac_ver()[0], provider_calls=0,
+                records=counts, blocked=blocked,
                 read_current=current, old_superseded=superseded,
-                access=_access(base, probe, Path(sentinels["answer_key"])))
+                git=dict(path=str(git), version=git_version.stdout.strip(),
+                         sha256=hashlib.sha256(git.read_bytes()).hexdigest()),
+                access=_access(base, probe, Path(sentinels["answer_key"]), git))
 
 
-def run():
+def run(*, loopback=False):
     if sys.platform != "darwin":
         raise NotImplementedError("requires macOS sandbox-exec")
     def git(*args):
@@ -256,11 +357,13 @@ def run():
     dirty = bool(git("status", "--porcelain"))
     with tempfile.TemporaryDirectory(prefix="engmem-isolation-") as directory:
         with tempfile.TemporaryDirectory(prefix="engmem-external-") as external:
-            report = _check(Path(directory).resolve(), Path(external).resolve())
+            report = _check(Path(directory).resolve(), Path(external).resolve(), loopback=loopback)
     if revision != git("rev-parse", "HEAD"):
         raise RuntimeError("checkout changed during macOS probe")
     return dict(report, revision=revision, dirty=dirty or bool(git("status", "--porcelain")))
 
 
 if __name__ == "__main__":
-    print(json.dumps(run(), indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--loopback", action="store_true", help="test outbound denial against a local TCP listener")
+    print(json.dumps(run(loopback=parser.parse_args().loopback), indent=2))

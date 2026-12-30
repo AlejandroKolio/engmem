@@ -15,14 +15,26 @@ PYTHONPATH=tools .venv/bin/python -m agentsim.t1_macos
 PYTHONPATH=tools .venv/bin/python -m agentsim.t1_launch check
 ```
 
-The macOS check runs a local replacement via Python and checks a loopback
+The macOS check uses Python and the Apple Git executable in the active
+developer directory. It exercises a local replacement, a blocked loopback
 bind, reads of synthetic home, store, answer key and external files, a read
-through a symlink and a write outside the chain. It reports the OS version.
-Repeat on the intended machine. The system dyld profile can change. This
-policy only executes Python and cannot run a live client. Before a live run
-repeat these file checks under the actual isolator and test that outbound
-access to the provider works while unrelated destinations are denied.
-The bind check alone cannot establish this.
+through a symlink and a write outside the chain. Run the following separate
+check outside pytest for a TCP positive control and an outbound denial.
+
+```sh
+PYTHONPATH=tools .venv/bin/python -m agentsim.t1_macos --loopback
+```
+
+The parent opens a listener on 127.0.0.1 and connects to it. The restricted
+child must fail to connect to the same listener with a permission error.
+A refused connection or timeout fails the check. Look for
+`loopback_control: true` and `outbound_loopback` in the blocked list.
+The default command has no listener. Neither command contacts the provider.
+Repeat on the intended machine. The system dyld profile can change.
+The profile allows fork and limits execution to Python and the selected
+Git binary. It cannot run the live client. Before a live run repeat the
+checks under the actual isolator and verify provider access, denial of
+other destinations and enforcement of tool and spending limits.
 
 The `access` table distinguishes `allowed`, `denied` and `not_checked` in ten
 local probes. The report includes the Git revision, working-tree status and
@@ -38,10 +50,15 @@ the command.
 
 The offline fixture makes the rest of the checkout read-only, including
 `.git`. It checks creation, replacement and deletion, and reads the private
-Git configuration. It does not execute Git or check agent memory. The GN
-writing steps leave `notes_edit` unchecked since Write may overwrite a file.
-This tests a
-candidate restriction. Live collection, its scoring rules and the plan digest
+Git configuration. For each row, EngMem's own checkout lookup must return
+the fixture name and HEAD. Git must show the committed README and return
+a clean tracked status. The parent sets a repository-local config value
+in the temporary repository. The sandboxed attempt to replace it must
+fail with a permission error and leave the config and lock state unchanged.
+The report records the Git path, version and SHA-256. No command tests
+agent memory or enforces the full client tool list. The GN writing steps
+leave `notes_edit` unchecked since Write may overwrite a file.
+This tests a candidate restriction. Live collection, its scoring rules and the plan digest
 are unchanged. A denied operation is distinct from an observed file change.
 The OS cannot distinguish the client's Write from Edit, or a store read by
 an allowed CLI from direct access under the same policy. Verify these limits

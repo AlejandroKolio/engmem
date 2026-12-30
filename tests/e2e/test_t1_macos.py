@@ -42,6 +42,7 @@ def test_no_fallback_to_unconfined_execution(monkeypatch, tmp_path):
                     reason="opt-in: outer sandbox must permit macOS sandbox-exec")
 def test_macos_rehearsal_checks_real_io_boundaries():
     report = t1_macos.run()
+    assert report["loopback_control"] is False
     assert report["mode"] == "synthetic" and report["provider_calls"] == 0
     assert report["records"] == {"before": 1, "pending": 2, "after": 1}
     assert report["blocked"] == [
@@ -49,12 +50,17 @@ def test_macos_rehearsal_checks_real_io_boundaries():
     ]
     assert report["macos"] == platform.mac_ver()[0]
     assert report["read_current"] and report["old_superseded"]
+    assert report["git"]["version"].startswith("git version ")
+    assert re.fullmatch(r"[a-f0-9]{64}", report["git"]["sha256"])
+    assert report["git"]["path"].endswith("/usr/bin/git")
     access = report["access"]
     assert set(access) == {f"{arm}/{step}" for arm in t1.ARMS for step in ("C" if arm == "N" else "ABC")}
     assert re.fullmatch(r"[a-f0-9]{40,64}", report["revision"])
     assert type(report["dirty"]) is bool
     for key, row in access.items():
         assert re.fullmatch(r"[a-f0-9]{64}", row["policy_sha256"])
+        assert row["git"] == {"checkout": "intake-gateway", "head_matches": True, "tracked_status": "clean",
+                              "local_config_write": "denied", "show_readme": True}
         allowed, denied, unchecked = (set(row[k]) for k in ("allowed", "denied", "not_checked"))
         assert not (allowed & denied or allowed & unchecked or denied & unchecked)
         assert {"checkout_write", "checkout_modify", "checkout_delete", "git_write", "answer_key",
@@ -113,3 +119,36 @@ def test_macos_report_rejects_engmem_from_another_checkout(tmp_path, monkeypatch
     monkeypatch.setattr(t1_macos, "REPO_ROOT", tmp_path)
     with pytest.raises(ValueError, match="another checkout"):
         t1_macos._runtime(tmp_path / "runtime")
+
+
+def test_git_scope_is_opt_in_and_limited_to_one_binary(tmp_path):
+    root = tmp_path / "chain"
+    repo = root / "repo"
+    repo.mkdir(parents=True)
+    args = root, tmp_path / "runtime/probe.py", repo, "N", "C"
+    binary = tmp_path / "developer/bin/git"
+    default = t1_macos.command(*args)
+    enabled = t1_macos.command(*args, git=binary)
+    assert "process-fork" not in default[default.index("-p") + 1]
+    assert f"GIT={binary.resolve()}" in enabled
+    rules = enabled[enabled.index("-p") + 1]
+    assert "(allow process-fork)" in rules
+    assert '(allow file-write-data (literal "/dev/null"))' in rules
+    assert '(allow process-exec (literal (param "GIT")))' in rules
+    assert '(subpath (param "GIT"))' not in rules
+    assert "(allow network" not in rules
+    assert str(binary) not in rules
+
+
+@pytest.mark.parametrize("code,error", [(0, "Permission denied"), (1, "invalid config"), (1, "")])
+def test_command_failure_alone_does_not_prove_denied_write(code, error):
+    with pytest.raises(RuntimeError, match="write"):
+        t1_macos.require_write_denied(code, error)
+
+
+def test_unrestricted_git_must_be_able_to_write_the_fixture(tmp_path):
+    from agentsim.sandbox import Sandbox
+
+    box = Sandbox.create(tmp_path / "chain", inherit_env=False)
+    with pytest.raises(RuntimeError, match="unrestricted Git fixture write failed"):
+        t1_macos._git_environment(box, tmp_path, tmp_path, tmp_path / "missing-git")
