@@ -1464,9 +1464,9 @@ through one wrapper. The cost, accepted for a module of about 640 lines instead 
 names that were private are now imported across modules (`entries_for_doc`,
 `build_section_index`, `SectionEntry`, `camel_expansion`, `is_restricted`).
 
-**Limited word forms after a miss.** This narrow exception permits a second
+**Limited word forms after a miss or a weak result.** This narrow exception permits a second
 pass for common Russian noun and adjective endings and regular English plurals
-when ordinary search has no hits or redirects, before role selection. Only
+when ordinary search has no reliable hit or redirect, before role selection. Only
 active documents can supply weak candidates. Exact mode and draft suggestions
 skip the pass. See `docs/design/contracts/scoring.md` for limits. The token
 index retains the original forms.
