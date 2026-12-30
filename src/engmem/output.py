@@ -451,7 +451,7 @@ def _near_duplicates(hits: list[Hit]) -> list[list[Hit]]:
     ordered: list[list[Hit]] = []
     for hit in hits:
         subject = _subject(hit.doc)
-        if subject is None:
+        if subject is None or hit.named:
             ordered.append([hit])
             continue
         key = (hit.weak, subject)
@@ -471,7 +471,7 @@ def _selected(outcome: SearchOutcome) -> Selection:
     groups = _near_duplicates(outcome.hits)[:TOP_N]
     # a redirect applies only to a doc that would have WON a top-3 place
     cutoff = _rank(groups[-1][0]) if len(groups) == TOP_N else None
-    notes = [n for n in outcome.superseded_notes if cutoff is None or _rank(n) < cutoff]
+    notes = [n for n in outcome.superseded_notes if n.named or cutoff is None or _rank(n) < cutoff]
     shown = []
     for group in groups:
         newest = max(group, key=lambda hit: hit.doc.date)
@@ -512,9 +512,11 @@ def _weak_line(strength: Strength) -> str:
     covered = ", ".join(_escape_controls(word) for word in strength.covered)
     short = (
         f"; words of {SHORT_WORD_MAX_CHARS} characters or fewer count only as identifiers"
-        if strength.counted != strength.covered
+        if any(len(w) <= SHORT_WORD_MAX_CHARS for w in strength.covered)
         else ""
     )
+    if strength.partial:
+        short += f"; only part of the name, or its parts apart: {', '.join(map(_escape_controls, strength.partial))}"
     return (
         f"weak candidate: matched {len(strength.covered)} of {strength.n_words} query words "
         f"({covered}{short}) and no identifier — check it before relying on it"

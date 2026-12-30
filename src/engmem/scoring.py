@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from engmem import cache, section_index, sensitive
 from engmem.inflections import WordForms
@@ -17,7 +17,15 @@ from engmem.sections import (
     split_sections,
 )
 from engmem.spine import UNCONFIRMED, Doc, linked_repos
-from engmem.tokens import camel_expansion, contains_literal, is_restricted, normalize_token, tokenize_raw
+from engmem.tokens import (
+    camel_expansion,
+    contains_literal,
+    is_restricted,
+    normalize_token,
+    tokenize_raw,
+    underscore_names,
+)
+from engmem.versions import split_reference
 
 FIELD_WEIGHTS = {"id": 5, "entities": 3, "title": 2, "tags": 1}
 
@@ -88,6 +96,51 @@ class _QueryWord:
     camel: bool
 
 
+@dataclass(frozen=True)
+class _CompoundName:
+    """`WidgetCache` or `widget_cache` as typed: the query words it spans, its parts, and both
+    spellings (contracts/scoring.md, "Compound names")."""
+
+    words: tuple[str, ...]
+    parts: tuple[str, ...]
+
+    @property
+    def joined(self) -> str:
+        return "".join(self.parts)
+
+    @property
+    def snake(self) -> str:
+        return "_".join(self.parts)
+
+    def whole_in(self, text: str) -> bool:
+        return contains_literal(text, self.joined) or contains_literal(text, self.snake)
+
+    def side_by_side_in(self, text: str) -> bool:
+        words = " ".join(text.replace("-", " ").split())
+        return contains_literal(words, " ".join(self.parts))
+
+    def literal_tokens(self, entry: SectionEntry, body: str) -> set[str]:
+        """The query tokens this section's own spelling of the name vouches for."""
+        if self.joined in entry.literal_tf and contains_literal(body, self.joined):
+            return {self.joined, *self.parts}
+        if contains_literal(body, self.snake):
+            return set(self.parts)
+        return set()
+
+
+def _compound_names(query: str) -> list[_CompoundName]:
+    names: dict[tuple[str, ...], _CompoundName] = {}
+    for raw in tokenize_raw(query):
+        word = normalize_token(raw)
+        expansion = None if is_restricted(word) else camel_expansion(raw)
+        if expansion:
+            names[(word,)] = _CompoundName((word,), tuple(expansion[0]))
+    for tokens in underscore_names(query):
+        words = tuple(map(normalize_token, tokens))
+        names[words] = _CompoundName(words, words)
+    return list(names.values())
+
+
 def _build_query_words(query: str) -> list[_QueryWord]:
     """Distinct query words in first-seen order, the same tokens `_build_query_tokens` searches
     for grouped by the word that produced them (contracts/scoring.md, "Weak candidates")."""
@@ -141,6 +194,8 @@ class Strength:
     # the covered words that count toward MIN_COVERED_WORDS; a short word only as an identifier
     counted: tuple[str, ...] = ()
     word_forms: str | None = None
+    # compound names the hit matched only by a part, the acronym, or parts standing apart
+    partial: tuple[str, ...] = ()
 
 
 @dataclass
@@ -160,6 +215,8 @@ class Hit:
     # (see _search_core) — this is the fuller list the renderer walks
     section_hits: list[SectionHit] = field(default_factory=list)
     strength: Strength = field(default_factory=lambda: Strength(False, (), 0))
+    # the query is this record's whole id, or that of a record it replaced
+    named: bool = False
 
     @property
     def weak(self) -> bool:
@@ -175,6 +232,7 @@ class SupersededNote:
     # the chain past `successor` (contracts/output.md, "A redirect follows the chain")
     onward: tuple[Doc, ...] = ()
     loops: bool = False
+    named: bool = False  # the query is this record's whole id
 
     @property
     def weak(self) -> bool:
@@ -233,16 +291,38 @@ def _is_short(word: _QueryWord) -> bool:
     return len(word.original) <= SHORT_WORD_MAX_CHARS
 
 
-def _strength(words: list[_QueryWord], doc: Doc, matched: set[str]) -> Strength:
+def _name_texts(doc: Doc, section_hits: list[SectionHit]) -> list[str]:
+    fields = [doc.id, doc.title, *doc.entities, *doc.tags]
+    sections = [text for hit in section_hits for text in (hit.section.heading, hit.section.body)]
+    return [normalize_token(text) for text in fields + sections]
+
+
+def _strength(
+    words: list[_QueryWord], names: list[_CompoundName], doc: Doc, matched: set[str],
+    section_hits: list[SectionHit],
+) -> Strength:
     covered = tuple(w.original for w in words if not matched.isdisjoint(w.tokens))
     entities = _entity_token_sets(doc)
     if any(_names_identifier(w, doc, entities, matched) for w in words if w.original in covered):
         return Strength(False, covered, len(words), covered)
-    counted = tuple(w.original for w in words if w.original in covered and not _is_short(w))
+    # the text decides, not the tokens: a short part (`db` of `DbPool`) never matches a fragment
+    touched = [name for name in names if not set(covered).isdisjoint(name.words)]
+    texts = _name_texts(doc, section_hits) if touched else []
+    if any(name.whole_in(text) for name in touched for text in texts):
+        return Strength(False, covered, len(words), covered)
+    partial = [name for name in touched if not any(map(name.side_by_side_in, texts))]
+    in_part = {word for name in partial for word in name.words}
+    counted = tuple(
+        w.original for w in words
+        if w.original in covered and not _is_short(w) and w.original not in in_part
+    )
     # a query of short words alone still needs one counted word, so it never passes on none
     countable = sum(1 for w in words if not _is_short(w))
     needed = max(1, min(MIN_COVERED_WORDS, countable))
-    return Strength(len(counted) < needed, covered, len(words), counted)
+    return Strength(
+        len(counted) < needed, covered, len(words), counted,
+        partial=tuple("_".join(name.words) for name in partial),
+    )
 
 
 def _spine_score(query_tokens: list[_QueryToken], doc: Doc) -> tuple[float, dict[str, list[str]]]:
@@ -334,16 +414,21 @@ class _LiteralQuery:
     originals: set[str]
     phrase: str
     unique: set[str]
+    names: list[_CompoundName]
 
     def match(self, entry: SectionEntry) -> tuple[set[str], bool]:
-        candidate = bool(self.phrase) and self.originals <= entry.literal_tf.keys()
-        terms = self.unique & entry.literal_tf.keys() if self.unique else set()
-        if not candidate and not terms:
+        literal = entry.literal_tf.keys()
+        candidate = bool(self.phrase) and self.originals <= literal
+        terms = self.unique & literal if self.unique else set()
+        names = [n for n in self.names if n.joined in literal or literal >= set(n.parts)]
+        if not candidate and not terms and not names:
             return terms, False
         body = " ".join(normalize_token(entry.section.body).split())
-        if candidate and contains_literal(body, self.phrase):
-            return self.originals, True
-        return {word for word in terms if contains_literal(body, word)}, False
+        exact = candidate and contains_literal(body, self.phrase)
+        allowed = set(self.originals) if exact else {w for w in terms if contains_literal(body, w)}
+        for name in names:
+            allowed |= name.literal_tokens(entry, body)
+        return allowed, exact
 
 
 def _bm25_entry_score(
@@ -371,8 +456,9 @@ def _bm25_entry_score(
         if df / n > DF_CEILING_RATIO:
             if qt.text not in allowed:
                 continue
-            df = df_literal[qt.text]
-            tf = entry.literal_tf[qt.text]
+            # a part of a CamelCase name has no literal count of its own
+            if literal_tf := entry.literal_tf[qt.text]:
+                df, tf = df_literal[qt.text], literal_tf
         idf = math.log(1 + (n - df + 0.5) / (df + 0.5))
         denom = tf + BM25_K1 * (1 - BM25_B + BM25_B * entry.length / avgdl)
         score += idf * tf * (BM25_K1 + 1) / denom
@@ -381,7 +467,8 @@ def _bm25_entry_score(
 
 
 def _body_scores_from_entries(
-    entries: list[SectionEntry], query_tokens: list[_QueryToken], query: str, originals: set[str]
+    entries: list[SectionEntry], query_tokens: list[_QueryToken], query: str, originals: set[str],
+    names: list[_CompoundName],
 ) -> dict[str, tuple[float, list[SectionHit]]]:
     """A document scores its single best section, not the sum — else it wins by section count."""
     if not query_tokens:
@@ -396,13 +483,14 @@ def _body_scores_from_entries(
     df_literal, df_derived = _document_frequencies(entries, query_tokens)
 
     phrase = " ".join(normalize_token(query).split()) if len(originals) >= 2 else ""
-    frequent = {
+    common = {
         qt.text for qt in query_tokens
-        if qt.text in originals
-        and (df_literal if qt.restricted else df_derived)[qt.text] / n > DF_CEILING_RATIO
+        if (df_literal if qt.restricted else df_derived)[qt.text] / n > DF_CEILING_RATIO
     }
+    frequent = common & originals
     unique = _single_document_terms(entries, frequent) if frequent else set()
-    literal = _LiteralQuery(originals, phrase, unique)
+    lost = [name for name in names if not common.isdisjoint((*name.words, *name.parts))]
+    literal = _LiteralQuery(originals, phrase, unique, lost)
 
     by_doc: dict[str, list[SectionHit]] = {}
     for entry in entries:
@@ -518,6 +606,7 @@ def search(
     corpus = ranking_corpus(docs, scope)
     entries = _build_section_index(corpus, docs)
     outcome = _search_core(corpus, link_documents(docs, scope), query, entries, exact=exact)
+    outcome = _lead_with_named(outcome, query, corpus)
     outcome.strict_scope = scope if scope is not None and scope.strict_repo else None
     outcome.entries = entries
     outcome.n_searched = len(corpus)
@@ -526,6 +615,43 @@ def search(
     forms = WordForms.for_query(query)
     if forms:
         outcome.hits = _word_form_hits(corpus, entries, forms)
+    return outcome
+
+
+def _confirmed_end(note: SupersededNote) -> Doc | None:
+    """The active record a redirect ends at, when no link of the chain is contradicted."""
+    if note.successor is None or note.loops:
+        return None
+    chain = [note.doc, note.successor, *note.onward]
+    for prior, later in zip(chain, chain[1:]):
+        if later.supersedes and split_reference(later.supersedes)[0] != prior.id:
+            return None
+    return chain[-1] if chain[-1].status == "active" else None
+
+
+def _lead_with_named(outcome: SearchOutcome, query: str, corpus: list[Doc]) -> SearchOutcome:
+    """Puts the record whose whole id is the query first, or the confirmed current record that
+    replaced it (contracts/scoring.md, "A whole id leads")."""
+    wanted = normalize_token(query.strip())
+    if [normalize_token(doc.id) for doc in corpus].count(wanted) != 1:
+        return outcome
+    named = next((h for h in outcome.hits if normalize_token(h.doc.id) == wanted), None)
+    if named is None:
+        note = next(
+            (n for n in outcome.superseded_notes if normalize_token(n.doc.id) == wanted), None
+        )
+        if note is None:
+            return outcome
+        note.named = True
+        current = _confirmed_end(note)
+        if current is None or not any(doc is current for doc in corpus):
+            return outcome
+        named = next((h for h in outcome.hits if h.doc is current), None) or Hit(
+            current, note.score, {"replaces": [note.doc.id]}
+        )
+    named.named = True
+    named.strength = replace(named.strength, weak=False)
+    outcome.hits = [named, *(hit for hit in outcome.hits if hit is not named)]
     return outcome
 
 
@@ -690,8 +816,9 @@ def _search_core(
         return _partition_hits(_exact_hits(corpus, query, entries), store_docs, False)
     query_tokens = _build_query_tokens(query)
     query_words = _build_query_words(query)
+    names = _compound_names(query)
     body_scores = _body_scores_from_entries(
-        entries, query_tokens, query, {word.original for word in query_words}
+        entries, query_tokens, query, {word.original for word in query_words}, names
     )
 
     phrase = " ".join(normalize_token(query).split())
@@ -720,7 +847,7 @@ def _search_core(
             winner = section_hits[0]
             matched_fields[winner.section.locator] = list(winner.matched_tokens)
 
-        strength = _strength(query_words, doc, matched)
+        strength = _strength(query_words, names, doc, matched, section_hits)
         if doc.id in full_aliases:
             strength = Strength(False, strength.covered, strength.n_words, strength.covered)
         scored.append(
