@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 
@@ -87,6 +89,27 @@ def _claim(stage, registration, directory):
         raise ValueError(f"{stage} already attempted with this registration") from None
 
 
+@contextmanager
+def _shutdown_signals():
+    previous = {}
+    stopping = False
+
+    def stop(number, frame):
+        nonlocal stopping
+        if not stopping:
+            stopping = True
+            raise RuntimeError(f"stage interrupted by {signal.Signals(number).name}")
+
+    try:
+        if sys.platform in ("linux", "darwin"):
+            for number in (signal.SIGTERM, signal.SIGHUP):
+                previous[number] = signal.signal(number, stop)
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
 def _run(args):
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise ValueError("the operator needs a terminal on stdin and stderr")
@@ -95,13 +118,15 @@ def _run(args):
     pilot = pilot_evidence(args.pilot, data) if args.stage == "confirmatory" else None
     transport = t1_process.make_transport(Path(data["isolator"]))
     operator = Operator(sys.stdin, sys.stderr)
+
     def verify(index):
         _registration(data)
         if index == 0:
             _claim(args.stage, data, args.out)
 
-    path = t1_control.collect(args.stage, args.out, transport, operator.label, limits, pilot=pilot,
-                              correct_label=operator.correct_label, registration=data, verify=verify)
+    with _shutdown_signals():
+        path = t1_control.collect(args.stage, args.out, transport, operator.label, limits, pilot=pilot,
+                                  correct_label=operator.correct_label, registration=data, verify=verify)
     result = {"stage": args.stage, "archive": str(path)}
     if args.stage == "pilot":
         logs = t1_offline.decode(json.loads(path.read_bytes()), "pilot")

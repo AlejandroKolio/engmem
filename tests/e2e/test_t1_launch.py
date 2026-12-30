@@ -1,4 +1,5 @@
 import json
+import signal
 import sys
 
 import pytest
@@ -184,3 +185,27 @@ def test_registration_checked_between_chains_and_before_ready(isolated, tmp_path
     assert (root / "interrupted.json").exists() and not (root / "ready.json").exists()
     assert len(seen) < 22 if after == 1 else len(seen) == 22
     assert json.loads((root / "accounting.json").read_bytes())["stop"]
+
+
+@pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="POSIX transport")
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_shutdown_records_interruption_and_restores_handlers(isolated, tmp_path, monkeypatch, name):
+    number = getattr(signal, name)
+    previous = signal.getsignal(number)
+    calls = []
+
+    def interrupted(*args):
+        calls.append(1)
+        handler = signal.getsignal(number)
+        assert callable(handler) and handler is not previous
+        signal.raise_signal(number)
+        pytest.fail("the controller did not stop")
+
+    monkeypatch.setattr(t1_launch.t1_process, "make_transport", lambda _: interrupted)
+    with pytest.raises(SystemExit):
+        t1_launch.main(pilot_args(tmp_path, config(isolated)))
+    assert signal.getsignal(number) is previous
+    out = tmp_path / "run"
+    assert calls == [1] and not (out / "ready.json").exists()
+    assert json.loads((out / "interrupted.json").read_bytes())["completed"] == 0
+    assert json.loads((out / "accounting.json").read_bytes())["stop"] == "no confirmed bill for previous call"

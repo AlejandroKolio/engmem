@@ -55,7 +55,8 @@ registration has separate claims. Limit total spending externally as well.
 After any interruption reconcile recorded charges, outstanding calls and
 provider invoices before requesting a fresh authorization. Never erase a
 claim to retry. An ordinary interruption records the stop reason and last
-accounted balance. A hard crash can prevent that write. Back up the private
+accounted balance. During collection SIGTERM and SIGHUP trigger cleanup on
+Linux and macOS. A hard crash or SIGKILL can prevent cleanup and accounting. Back up the private
 archive outside temporary storage immediately and restore to an allowed
 location for later analysis. The launcher checks the local revision and
 isolator digest before each chain and before marking the batch ready.
