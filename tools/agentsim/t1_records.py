@@ -36,7 +36,7 @@ class Session:
             if not _amount(total) or total < previous:
                 return None
             previous = total
-        return previous if self.calls else None
+        return previous or None
 
 
 @dataclass(frozen=True)
@@ -70,12 +70,13 @@ def assess(log: ChainLog):
         prices.append(session.cost())
     cost = None if log.refused or None in prices else math.fsum(prices)
     contaminated = log.refused or bool(log.violations) or any(s.memory_read for s in log.sessions[1:])
+    failed = any(c.returncode != 0 for s in log.sessions for c in s.calls)
     answer = log.sessions[-1].answer if steps.endswith("C") else ""
     grade = live.grade_record(run.case.task(), answer)
-    if contaminated:
+    if contaminated or failed:
         grade.update(correct=False, needs_human=False)
     return dict(grade, instance=run.case.id, family=run.case.family, arm=run.arm, cost_usd=cost,
-                run_id=f"{run.case.id}/{run.arm}", contaminated=contaminated)
+                run_id=f"{run.case.id}/{run.arm}", contaminated=contaminated, failed=failed)
 
 
 def pilot(logs: list[ChainLog], *, budget: float, judging: float):
@@ -87,7 +88,7 @@ def pilot(logs: list[ChainLog], *, budget: float, judging: float):
         row = assess(log)
         if row["contaminated"] or row["cost_usd"] is None or not row["answer"]:
             raise ValueError("pilot violation, incomplete billing or unparsed answer")
-        if any(c.returncode != 0 for s in log.sessions for c in s.calls):
+        if row["failed"]:
             raise ValueError("pilot call failed")
         if log.run.arm == "E":
             if any(s.save_stop != "final" for s in log.sessions) or log.sessions[-1].lookups < 1:

@@ -95,3 +95,21 @@ def test_record_correctness_cost_and_contamination_are_distinct():
     assert unknown["correct"] and unknown["cost_usd"] is None
     mixed = replace(c, answer=c.answer + f" or {entry.run.case.initial.minutes} min")
     assert assess(replace(entry, sessions=(a, b, mixed)))["needs_human"]
+
+
+def test_zero_billing_must_not_look_like_a_free_chain():
+    data = logs()
+    index = next(i for i, log in enumerate(data) if log.run.arm == "N")
+    entry = data[index]
+    first = entry.sessions[0]
+    free = replace(first.calls[0], usage={"total_cost_usd": 0.0})
+    data[index] = replace(entry, sessions=(replace(first, calls=(free,)),))
+    with pytest.raises(ValueError):
+        pilot(data, budget=100, judging=0)
+
+
+def test_confirmatory_failed_call_never_scores_a_correct_answer():
+    entry = next(r for r in logs() if r.run.arm == "N")
+    c = entry.sessions[0]
+    failed = replace(c.calls[0], returncode=1)
+    assert not assess(replace(entry, sessions=(replace(c, calls=(failed,)),)))["correct"]
