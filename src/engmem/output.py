@@ -28,7 +28,7 @@ from engmem.scoring import (
     repo_key,
 )
 from engmem.sections import Section, split_sections
-from engmem.spine import Doc, is_commit_id, linked_repos
+from engmem.spine import UNCONFIRMED, Doc, is_commit_id, linked_repos
 
 if TYPE_CHECKING:
     # deferred to avoid a circular import (telemetry.py imports surfaced_ids
@@ -158,6 +158,15 @@ def _related_part(safe_rid: str, notes: list[str], target: Doc, doc: Doc) -> str
     return f"{safe_rid} ({', '.join(notes)})" if notes else safe_rid
 
 
+def successor_label(successor: Doc) -> tuple[str, str] | None:
+    """The short note and the clause for a successor that is not a current record."""
+    return {
+        "draft": ("draft", "is still a draft"),
+        UNCONFIRMED: ("status not confirmed", "status is not confirmed"),
+        "superseded": ("itself superseded", "is itself superseded"),
+    }.get(successor.status)
+
+
 def related_ids(doc: Doc, by_id: dict[str, Doc], strict: bool) -> list[str]:
     if not strict:
         return doc.related
@@ -182,9 +191,13 @@ def _related_line(doc: Doc, docs_by_id: dict[str, Doc], strict: bool = False) ->
                 parts.append(f"{safe_rid} (superseded)")
             else:
                 notes = [f"superseded by {_escape_controls(successor.id)}"]
+                if label := successor_label(successor):
+                    notes.append(label[0])
                 parts.append(_related_part(safe_rid, notes, successor, doc))
         elif related_doc.status == "draft":
             parts.append(_related_part(safe_rid, ["draft"], related_doc, doc))
+        elif related_doc.status == UNCONFIRMED:
+            parts.append(_related_part(safe_rid, ["status not confirmed"], related_doc, doc))
         else:
             parts.append(_related_part(safe_rid, [], related_doc, doc))
     if len(ids) > RELATED_MAX:
@@ -596,6 +609,9 @@ def render_search_results(
             # a draft is excluded from search results (data-model.md), and a redirect is
             # still a search result. Its id is named; the draft's own content is not
             blocks.append(f"{safe_id}: superseded by {chain} (successor is still a draft)")
+            continue
+        if current.status == UNCONFIRMED:
+            blocks.append(f"{safe_id}: superseded by {chain} (successor status not confirmed)")
             continue
         if current.id in newer:
             newest = _escape_controls(newer[current.id].id)

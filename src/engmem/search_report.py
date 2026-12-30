@@ -27,16 +27,18 @@ from engmem.output import (
     surfaced_ids,
 )
 from engmem.provenance import SessionCheckout
+from engmem.record_state import decisions_note, unfinished_notes
 from engmem.scoring import (
     Scope,
     SearchOutcome,
     link_documents,
     matching_drafts,
+    matching_withheld,
     search,
     search_with_role_sections,
 )
 from engmem.settings import Mode, ModeSettingError, effective_mode
-from engmem.spine import Doc, LoadResult, Problem
+from engmem.spine import UNCONFIRMED, Doc, LoadResult, Problem, SharedId
 from engmem.telemetry import (
     UNATTRIBUTED_CLI_NOTE,
     UNATTRIBUTED_MCP_NOTE,
@@ -166,6 +168,77 @@ def drafts_note(drafts: list[Doc]) -> str:
     )
 
 
+def _shared_id_note(shared: SharedId, scope: Scope | None) -> str:
+    """Names the files stating one id; under a strict scope, only those the scope admits."""
+    paths = shared.paths
+    if not shared.identical:
+        paths = tuple(doc.path for doc in link_documents(list(shared.docs), scope))
+    names = ", ".join(_escape_controls(path.name) for path in paths)
+    doc_id = _escape_controls(shared.doc_id)
+    if shared.identical:
+        return f"note: {doc_id} has identical copies ({names}) -- keep one"
+    hidden = "" if len(paths) == len(shared.paths) else ", and a copy outside this scope"
+    return (
+        f"conflict: different files share the id {doc_id} ({names}{hidden}) -- none is ranked or "
+        "citable; review them and keep one"
+    )
+
+
+def _unconfirmed_note(docs: list[Doc]) -> str:
+    named = ", ".join(
+        f"{_escape_controls(doc.id)} ({_escape_controls(repr(doc.unknown_status))})"
+        for doc in docs[:DRAFTS_NAMED_MAX]
+    )
+    more = f" +{len(docs) - DRAFTS_NAMED_MAX} more" if len(docs) > DRAFTS_NAMED_MAX else ""
+    return (
+        f"status not confirmed (not ranked, not citable): {named}{more} -- "
+        "read the record and correct its status"
+    )
+
+
+def withheld_notes(
+    loaded: LoadResult, query: str, scope: Scope | None, rendered: RenderedResult,
+    *, exact: bool, name_drafts: bool,
+) -> list[str]:
+    """One line per record this query concerns whose id or status leaves nothing current to rank
+    (contracts/output.md, "Records without a winner")."""
+    conflicts = [shared for shared in loaded.shared_ids if not shared.identical]
+    unconfirmed = [doc for doc in loaded.docs if doc.status == UNCONFIRMED]
+    withheld = unconfirmed + [
+        doc for shared in conflicts for doc in shared.docs if name_drafts or doc.status != "draft"
+    ]
+    found = matching_withheld(
+        withheld, loaded.docs, query, scope, rendered.outcome, exact=exact
+    ) if withheld else []
+    matched = {doc.id for doc in found}
+    strict = scope is not None and scope.strict_repo
+    # a redirect that ends at a conflicting id would otherwise read as a missing successor
+    ends = {
+        (note.onward[-1] if note.onward else note.successor or note.doc).superseded_by
+        for note in rendered.outcome.superseded_notes
+    } if not strict else set()
+    shown = {doc.id for doc in _shown_docs(loaded.docs, rendered)}
+    notes = [
+        _shared_id_note(shared, scope) for shared in loaded.shared_ids
+        if shared.doc_id in (shown if shared.identical else matched | ends)
+    ]
+    named = [doc for doc in unconfirmed if doc.id in matched]
+    return notes + ([_unconfirmed_note(named)] if named else [])
+
+
+def _state_notes(docs: list[Doc], rendered: RenderedResult, *, name_drafts: bool) -> list[str]:
+    scope = rendered.outcome.strict_scope
+    visible = None if scope is None else {doc.id for doc in link_documents(docs, scope)}
+    shown = _shown_docs(docs, rendered)
+    ids = {doc.id for doc in shown}
+    if rendered.selection is not None:
+        ids.update(surfaced_ids(rendered.outcome, selection=rendered.selection))
+    notes = unfinished_notes(docs, ids, visible=visible, name_drafts=name_drafts)
+    for doc in shown:
+        notes += decisions_note(doc, name_successors=scope is None)
+    return notes
+
+
 def stray_note(count: int) -> str:
     return (
         f"({count} markdown file(s) sit outside the searched set — only "
@@ -206,7 +279,8 @@ def _shown_docs(docs: list[Doc], rendered: RenderedResult) -> list[Doc]:
                 ids += _related_paths_shown(doc, by_id, scope is not None)
     unique = list(dict.fromkeys(ids))
     return [
-        by_id[i] for i in unique if i in by_id and by_id[i].status not in ("draft", "superseded")
+        by_id[i] for i in unique
+        if i in by_id and by_id[i].status not in ("draft", "superseded", UNCONFIRMED)
     ]
 
 
@@ -320,6 +394,8 @@ def compose(
         exact=exact, show_query_terms=finding is None,
     )
     before.append(rendered.text)
+    before += withheld_notes(loaded, query, scope, rendered, exact=exact, name_drafts=name_drafts)
+    before += _state_notes(loaded.docs, rendered, name_drafts=name_drafts)
     # store housekeeping, deliberately outside `rendered.text` and so outside `context_bytes`
     if not rendered.surfaced_anything and strays:
         before.append(stray_note(len(strays)))
@@ -335,7 +411,7 @@ def compose(
     )
     if drafts:
         after.append(drafts_note(drafts))
-    after.append(render_scoreboard(loaded.docs, failed=len(loaded.errors)))
+    after.append(render_scoreboard(loaded.docs, failed=loaded.n_failed))
 
     if finding:
         return _assemble(before, after, gaps, [f"warning: {finding.warning}"])

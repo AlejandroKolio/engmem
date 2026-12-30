@@ -108,11 +108,17 @@ def test_reuse_rebuild_and_invalidation(store, encoded, capsys):
     assert "signal-" not in capsys.readouterr().out
 
 
+def test_unconfirmed_status_is_never_a_candidate(store, encoded, capsys):
+    record(store, "signal-one", "lamp", status="legacy")
+    assert search(store) == 0
+    assert not encoded and "none found" in capsys.readouterr().out
+
+
 def test_store_isolation_and_normalized_status(store, encoded):
     other = store.parent / "other"
     (other / "sessions").mkdir(parents=True)
     for root in (store, other):
-        record(root, "signal-one", "lamp", status="legacy")
+        record(root, "signal-one", "lamp", status="ACTIVE")
         assert search(root) == 0
     assert len(encoded) == len(indexes()) == 2
 

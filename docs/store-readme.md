@@ -22,6 +22,10 @@ the end of each task and read back by it at the start of the next one.
 - `cost.jsonl` — the byte count of each response engmem delivered and any baseline figures
   your client reported; never the text itself.
 
+If a search reports a `conflict:`, two files in `sessions/` state the same `id`, often a copy
+left by a sync tool. Compare them, keep the current one as `<id>.md` and move the other out of
+`sessions/`. engmem uses neither until then.
+
 When you remove a fact from the store, delete the document's `versions/<id>/` too, and any
 `feedback.jsonl` line whose decision or source repeats it; `telemetry.jsonl` keeps the queries
 that were typed. `cost.jsonl` holds no text from the documents.

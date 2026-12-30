@@ -4,7 +4,7 @@ description: Save a decision, reason, rejected alternative, source and context
 
 # /engmem.save.quick — save the useful core
 
-Close `/engmem` with one record. Omit credentials before preview.
+Close `/engmem`. Omit credentials before preview.
 On `sensitive input` (including `check unavailable`), stop that write.
 Never echo or retry the rejected input. Never save it by hand.
 Use `<placeholder>` and reconfirm any corrected document.
@@ -22,7 +22,7 @@ Pre-reg (step 5) when it has one, no other section needs filling.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
-Daily mode needs only steps 1–2 for the body.
+Daily body: steps 1–2.
 
 <!-- engmem-branch: end -->
 ## Rules
@@ -53,7 +53,7 @@ Daily mode needs only steps 1–2 for the body.
 <!-- engmem-branch: daily -->
 - Daily mode: if no decision, say so and save nothing.
 <!-- engmem-branch: end -->
-- One confirmation. No field, YAML or supersede questions.
+- For explicit replacements stop before writing and offer the full save. Never infer replacement.
 - Clear inherited `verified_at` and omit `verified_at_commit`. For each repo, add a SHA to
   `verified_at` only if evidence shows every recorded decision there was checked at that
   exact commit. HEAD alone or a later clean tree is insufficient.
@@ -115,7 +115,7 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    Use `git ls-files` paths in `covers_files`. Search favours `title` and `entities`.
    `related` lists ids (before `@`) of prior documents this work used. No heading numbers.
 4. **The preview.** Show the document and ask once whether to save it.
-   Publish as confirmed. Apply requested edits without a second preview.
+   After edits show the result and ask again. Require approval.
    Declined, or a reply you cannot read as either: publish nothing.
 5. **Publish** in two calls. Never write `sessions/<id>.md` yourself.
    Prefer MCP. Send only front matter with `status: draft` to `engmem_create_draft`
@@ -172,9 +172,9 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    readings. Take this reading here, not at publishing: the document must not change after the
    user confirms it. Without both readings, leave it blank; the draft's `date:` is no start time.
 7. **The preview.** Show the user the finished document in one message and ask exactly one
-   thing: save it? Then act on the reply once:
+   thing: save it? Act on the reply:
    - **Confirmed** (`ok`, `yes`): publish that document as shown.
-   - **Edits**: apply them and publish. Do not show it again and do not ask again.
+   - **Edits**: show the revised document and ask again before publishing.
    - **Declined** (`no`, `cancel`, `don't save`), or a reply you cannot read as either of
      the above: publish nothing. Do not run `engmem draft complete`, do not call
      `engmem_complete_draft`, and do not set

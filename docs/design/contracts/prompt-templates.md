@@ -223,7 +223,7 @@ measurement protocol.
   the save needs it, naming the store for a file the user asks to write by hand.
   The full save declines a manual write without a shell or after a resolution error.
   A saved path or an environment variable alone cannot identify the current workspace. The quick save
-  accepts explicit edits as approval. Both workflows wait for approval before creating a
+  asks again after edits. Both workflows wait for approval before creating a
   daily draft. The two writes retain the ID, mode and version checks.
 - **A daily document holds the product.** The front matter as before, without `capture_minutes`;
   the Decision Log, the cold-start primer, Lessons Learned only for a pitfall hit, and in the full
@@ -504,7 +504,7 @@ match is US-14's question, not this template's. The same wording marks a lesson'
 ### One confirmation, and a decline publishes nothing
 
 The preview is the finished document. Confirmation publishes it as shown. Explicit user
-edits to the initial preview authorize publication with those edits in one round.
+edits require a revised preview and new approval before either write.
 
 After a failed write, any change to the ID or content requires a new preview and fresh
 confirmation. This includes a taken ID or changes after a stale `expected_version`
@@ -731,6 +731,8 @@ Reasons the templates no longer spell out:
 - **Plain words for internal names.** An installed agent cannot look up "Gate 1", so the start
   template says "the research comparison" and "engmem's audit". The Search Trace values keep
   their spelling, since `gate1_audit` matches them exactly.
+- Explicit replacements stop before the short capture writes anything. Offer the
+  full workflow and let the user decide. Shared words alone imply no replacement.
 - **What the short capture skips.** With no supersede question, a document the decision
   overturns keeps surfacing as current until someone marks it. With no Reuse Log review, reuse
   evidence may be missing. Its headings carry no numbers because a short record numbered 8 and

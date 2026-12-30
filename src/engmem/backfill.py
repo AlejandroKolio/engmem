@@ -19,6 +19,7 @@ from engmem.spine import (
     compose_yaml,
     load_yaml,
     parse_document,
+    preamble,
     preamble_label_value,
     split_front_matter,
     stated,
@@ -216,6 +217,42 @@ def _extract_entities(section_body: str) -> list[str]:
     return entities
 
 
+_STATUS_LABEL = re.compile(
+    r"^(?:[-*][^\S\r\n]*)?\*{0,2}Status\*{0,2}[^\S\r\n]*:(.*)$", re.I | re.M
+)
+
+
+_ADR_ID = re.compile(r"^(?:adr-|adr\d+\b|0\d{3}(?:-|$))", re.I)
+_STATUS_ROW = re.compile(r"^[ \t]*\|[ \t*]*Status[ \t*:]*\|([^|\n]*)\|", re.I | re.M)
+
+
+def _import_status(body: str, doc_id: str) -> tuple[str, str | None]:
+    sections = split_sections(body)
+    headers = [
+        s.body for s in sections if s.heading.rstrip(": ").casefold() == "status"
+    ]
+    intro = sections[0].body if sections and not sections[0].heading else ""
+    labels = [m.group(1) for m in _STATUS_LABEL.finditer(preamble(intro))]
+    rows = _STATUS_ROW.findall(intro)
+    values = [value.strip().strip("*").strip() for value in labels + headers + rows]
+    if not values:
+        return "active", None
+    if len(values) != 1:
+        return "skip", "ambiguous status"
+    value = values[0]
+    if re.fullmatch(r"accepted(?: \(\d{4}-\d{2}-\d{2}\))?\.?", value, re.I):
+        return "active", value
+    if not (headers or rows or _ADR_ID.match(doc_id)):
+        legacy = re.fullmatch(
+            r"(?:active|delivered|in progress)(?: (?:\(PR #?\d+\)|\d{4}-\d{2}-\d{2}))?"
+            r"(?: [—–] (?:see|supersedes|this superseded) .+)?"
+            r"|superseded\b.*", value, re.I
+        )
+        if not value or (legacy and _PREAMBLE_STATUS_RE.search(preamble(body))):
+            return _derive_status(body)
+    return "skip", "unaccepted or unknown status, expected Accepted"
+
+
 def _derive_status(body: str) -> tuple[str, str | None]:
     """`(status, raw_source)` — only a `- Status:` line that says so maps to `superseded`."""
     raw = preamble_label_value(_PREAMBLE_STATUS_RE, body)
@@ -393,10 +430,12 @@ def propose_backfill(doc: Doc) -> BackfillProposal:
         FieldProposal("task_date", doc.date, "= date"),
     ]
 
-    status, status_source = _derive_status(body)
+    status, status_source = _import_status(body, doc.id)
+    if status == "skip":
+        return BackfillProposal(doc.id, doc.path, False, [], [f"skipped: {status_source}"])
     candidates.append(FieldProposal(
         "status", status,
-        f"preamble line '- Status: {status_source}'" if status_source
+        f"Status: {status_source}" if status_source
         else "no '- Status:' preamble line with a value found — defaulted to active",
     ))
     # a superseded document with no successor is a dead end: `output.py` prints a bare

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from engmem import gate1
 from engmem.sections import split_sections
-from engmem.spine import Doc, load_store
+from engmem.spine import UNCONFIRMED, Doc, load_store
 from engmem.telemetry import SessionRow, read_session_rows
 
 # the Search Trace section's own vocabulary (ENGMEM-SPEC.md §4, templates/engmem.start.md
@@ -153,7 +153,7 @@ def evaluate(
     ritual_docs = [d for d in experiment if _has_role(d, "prereg")]
 
     draft = [d for d in ritual_docs if d.status == "draft"]
-    active = [d for d in ritual_docs if d.status == "active"]
+    active = [d for d in ritual_docs if d.status in ("active", UNCONFIRMED)]
     superseded = [d for d in ritual_docs if d.status == "superseded"]
 
     since_dt: datetime | None = None

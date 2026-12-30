@@ -231,8 +231,8 @@ whole is not bounded. The caps are far above real use and the marks are additive
 ## Search load warnings
 
 For each search, `spine.load_store` records one `empty_entities` warning per
-accepted document whose parsed entity list is empty. Duplicate IDs rejected
-during loading do not contribute. Ordinary searches count the loaded store,
+accepted document whose parsed entity list is empty. Files left out over a shared id
+do not contribute. Ordinary searches count the loaded store,
 including drafts and records outside the requested repositories.
 
 Before printing diagnostics, strict searches call `search_report.search_diagnostics`.
@@ -272,6 +272,62 @@ eligible warnings in load order. Strict filtering and generic wording still appl
 CLI `--semantic` uses the same warning rules and requires a complete store scan.
 Other commands and MCP tools retain their existing diagnostics. The loader keeps
 the full list in `LoadResult.warnings` in every mode.
+
+## Records without a winner
+
+Two situations leave engmem unable to say which record is current. It names them after
+the ranked result, on stdout and in the MCP text alike, and never picks one:
+
+- **`conflict:`** files whose bytes differ share an `id` (`LoadResult.shared_ids`). None is
+  ranked, cited or read, whatever the files are called. `read` fails, with `isError` over
+  MCP, and names the files. A reference with a version is refused too.
+- **`status not confirmed`** the record states a status outside `draft`, `active` and
+  `superseded`. It is not ranked or cited. `read` delivers the text with the status as
+  written and no `cite as` line. `superseded_by` is not followed. A redirect that ends at
+  such a record says `successor status not confirmed` and shows no block.
+
+A search prints a line only when its query matches one of the withheld records
+(`scoring.matching_withheld`), or when a redirect ends at a conflicting id. A strict search
+considers only the records its scope admits, and names only their files; a copy elsewhere is
+`a copy outside this scope`. A read-only server skips conflicts between drafts alone.
+
+Byte-identical copies are one record. The search that shows it adds one
+`note: <id> has identical copies` line. `doctor --integrity` still reports them, since a
+replacement would change only one file. They block neither a publication nor `history`.
+
+Like the stray-file note, these lines sit outside `context_bytes` and the telemetry row.
+The failed-load count includes every copy of a conflicting id.
+
+## Unfinished replacements
+
+`record_state.py` composes these lines once, for search and `read` on both channels. They
+never write a file.
+
+- **`replacement not finished: <old> -> <new> (<reason>)`** `<new>` declares `supersedes:
+  <old>@<version>`, but `<old>` does not name it back. The reason is the one
+  `doctor --integrity` gives (`publication_graph.pending_replacements`): pending, stale
+  version, competing replacements, an unpublished side, a missing predecessor. Neither
+  record is ranked differently. The line asks for a review of both and points to
+  `doctor --integrity`, which prints the recovery command when one is safe.
+- **`decisions in <id>: superseded: <old> -> <new>; active: <id>`** An active record can hold
+  replaced decisions. If its `decisions` list fails validation the line says it cannot be
+  verified. A read of an earlier cited version omits it, since the list describes the
+  current file.
+- **`current record: <id>`** or **`no current record: <why>`** `read` only, for a superseded
+  record. Only a chain whose every link is finished and which ends at an active record gives
+  a current one.
+
+A search prints the first line when the result shows or redirects through either side, and the
+second for each record it cites. A strict search replaces an ID outside its scope with
+`a record unavailable in this scope`, uses a reason without IDs, and leaves out the successors
+of replaced decisions. A read-only server skips claims made by drafts.
+
+The lines follow the ranked text and sit outside its output budget, so trimming never drops
+them. Files are read again only when some claim looks unfinished or a delivered record has
+`decisions`.
+
+A `related` link to a superseded record names its successor, and adds `draft`,
+`status not confirmed` or `itself superseded` when that successor is not current.
 
 ## One composed result for both channels
 

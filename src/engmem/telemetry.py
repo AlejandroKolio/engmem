@@ -157,7 +157,7 @@ def _append_search(
     record["context_tokens_estimate"] = estimate_tokens(context_bytes)
     record["scope"] = scope
     try:
-        jsonl_path.parent.mkdir(parents=True, exist_ok=True)
+        jsonl_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         confined.append_line(jsonl_path, confined.LOG_DEPTH, json.dumps(record).encode("utf-8"))
     except OSError as exc:
         return exc

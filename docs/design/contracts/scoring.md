@@ -187,6 +187,14 @@ A redirect ending in a visible draft names it and omits its body.
 Once published (`draft -> active`) a document joins the corpus on the next search and is ranked
 exactly as one that was born active.
 
+## Records withheld from the ranking (`matching_withheld`)
+
+`ranking_corpus` leaves out records whose stated status is unknown, and conflicting copies of
+one id never reach it. `matching_withheld` asks which of them the query would have found, so
+search can name them ([output contract](output.md#records-without-a-winner)). Each is matched
+alone beside the published corpus, because copies of one id would otherwise share their
+section scores. The published ranking and its statistics never see them.
+
 ## Drafts that also match (`matching_drafts`)
 
 A draft that holds finished work is still invisible to a ranked search, and the Reuse-Log A/B of

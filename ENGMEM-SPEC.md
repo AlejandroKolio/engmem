@@ -198,7 +198,8 @@ draft cannot know those values yet.
 Malformed `aliases` produce a warning. Skip invalid entries or ignore a non-list
 value and keep the document searchable.
 
-Spine validation: **error** (document excluded) — duplicate id, invalid YAML, front matter
+Spine validation: **error** (document excluded) — an id shared by files whose bytes
+differ (every copy is excluded; no file name makes one current), invalid YAML, front matter
 that is not a mapping, an unclosed front-matter block, an unparseable date, an `id`
 containing an embedded newline (breaks the `id == filename stem` invariant and, rendered
 into a `### <id> (...)` result header, forges a second, fabricated result block), a value
@@ -212,13 +213,15 @@ that the `OSError` propagates instead of reading as an empty directory — unlik
 file, whose blast radius is exactly that one document, an unlistable directory hides an
 *unknown* count of documents, which makes the whole run untrustworthy the same way a
 duplicate id does, not merely degraded; **warning**
-— empty entities, id not equal to the filename stem, incomplete spine, a scalar value in
+— an id shared by byte-identical files (loaded once, from `<id>.md` when it is one of
+them), empty entities, id not equal to the filename stem, incomplete spine, a scalar value in
 a list-typed field (`tags`, `entities`, `related`, `covers_files`) — degraded to a
 one-element list rather than exploded character-by-character by `list(str)`, or rejected
 outright, or a `status` value that is not `draft`/`active`/`superseded` once matched
-case-insensitively (`Draft`, `SUPERSEDED` are recognized; `wip` is not) — defaults to
-`active`, named on stderr, rather than silently ranking or counting as whichever of the
-three states its raw string happens to equal; a `mode` other than `daily`/`research`
+case-insensitively (`Draft`, `SUPERSEDED` are recognized; `wip` is not) — loads as
+unconfirmed: search names it without ranking or citing it, `read` shows the value as
+written, and `superseded_by` alone never makes it a replacement. A document that states no
+`status` still defaults to `active`; a `mode` other than `daily`/`research`
 (case-insensitive) — kept as written, named, and excluded from the Gate 1 count until corrected;
 a `baseline_unavailable` that is stated but is not a reason (`true`, `''`) — read as unavailable.
 
@@ -689,8 +692,8 @@ See the [output contract](docs/design/contracts/output.md#search-load-warnings).
 discovery, rank up to three candidate IDs by maximum passage cosine similarity
 using the pinned local multilingual-e5-small tokenizer and quantized ONNX model.
 Apply the selected store and repository scope before embedding. Only normalized
-active records qualify, including the usual active fallback for missing or
-unrecognized status. Strict searches use the same scope marker with the active
+active records qualify, including the usual active fallback for a missing status
+but not an unrecognized one. Strict searches use the same scope marker with the active
 record count. Require a complete store scan even in strict mode. Reject load
 errors and invalid eligible IDs. Each window includes its E5 prefix and
 special tokens within 512 tokens. Reject oversized
@@ -1288,12 +1291,12 @@ from the `cite as` line the start kept.
 
 ### `/engmem.save.quick` (short capture)
 
-One preview, one confirmation: the decision, its reason, the rejected alternative and the
+One confirmation per final preview: the decision, its reason, the rejected alternative and the
 source as labelled lines of the Decision Log, plus 2–4 lines of cold-start primer as the
 context for the next task; Reuse Log, Search Trace and (when the draft has one) Pre-reg as
 for any save; front matter filled automatically, `mode` copied from the draft, status → active. A component the session's material does not contain
-is written as `not stated in the available material.`, never invented. Confirmation
-or explicit edits authorize publication in one round. After a failed write, changes
+is written as `not stated in the available material.`, never invented. Edits require a new preview
+and explicit approval before publication. After a failed write, changes
 to the ID or content require a new preview and approval. A decline or unclear reply
 stops publication and preserves any existing draft. Skip the supersede question.
 In daily mode the record has no Reuse Log and no Search Trace, the front

@@ -187,6 +187,10 @@ becomes a surrogate the envelope check below refuses by name, identically on eve
 
 ## Protocol-level fault vs. tool-level failure
 
+All nine tools reject unknown argument keys with `-32602` before dispatch.
+The message names the first unknown key and omits its value. Clients must
+send only properties advertised by the selected tool.
+
 A malformed request — missing or wrong-typed required field, unknown method or tool, wrong
 `jsonrpc` — is a JSON-RPC error (`_ProtocolError`, codes per the 2.0 spec). A request that
 conforms to its schema but fails at runtime — a missing store, a write tool's refusal — is a

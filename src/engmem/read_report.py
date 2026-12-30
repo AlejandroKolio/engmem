@@ -9,15 +9,20 @@ from pathlib import Path
 from engmem import confined, sensitive
 from engmem.cost import OP_READ, record_delivery
 from engmem.output import _escape_control_char, _escape_controls
+from engmem.record_state import current_record_note, decisions_note, unfinished_notes
 from engmem.search_report import Channel, cite_lines, unattributed_trailer
 from engmem.sections import CANONICAL_ROLES, sections_for_role, split_sections
-from engmem.spine import Doc, Problem, load_error_for
+from engmem.spine import UNCONFIRMED, Doc, Problem, load_error_for
 from engmem.staging import version_of
 from engmem.versions import VERSION_SEPARATOR, retained_body, split_reference
 
 DRAFT_NOTE = (
     "note: draft -- not reviewed at save, so not a recorded decision and no Reuse Log reference "
     "is offered; finish it with /engmem.save"
+)
+UNCONFIRMED_NOTE = (
+    "note: this status is not draft, active or superseded, so the record may not be current and "
+    "no Reuse Log reference is offered; correct its status before relying on it"
 )
 UNATTRIBUTED_READ_NOTES = {
     "cli": "note: unattributed read — pass --session <draft-id>",
@@ -37,8 +42,13 @@ def _escape_body(text: str) -> str:
 
 def not_found_message(doc_id: str, errors: list[Problem]) -> str:
     """"No document", plus the load error that kept its file out, when one did (US-22)."""
-    message = f"no document with id '{_escape_controls(doc_id)}' in the store"
     problem = load_error_for(errors, doc_id)
+    if problem is not None and problem.category == "conflict":
+        return (
+            f"{_escape_controls(problem.message)} -- the files differ, so none is current; "
+            "review them, keep one and read again"
+        )
+    message = f"no document with id '{_escape_controls(doc_id)}' in the store"
     if problem is not None:
         message += f" -- its file was not loaded: {_escape_controls(problem.message)}"
     return message
@@ -89,6 +99,9 @@ def _cite(store: Path, doc: Doc, cited_version: str | None) -> list[str]:
 
 
 def _header(doc: Doc) -> str:
+    if doc.status == UNCONFIRMED:
+        status = f"status: not confirmed, written as {_escape_controls(repr(doc.unknown_status))}"
+        return f"document: {_escape_controls(doc.id)} -- {_escape_controls(doc.title)} ({status})"
     status = f"status: {_escape_controls(doc.status)}"
     if doc.status == "superseded" and doc.superseded_by:
         status += f", superseded by {_escape_controls(doc.superseded_by)}"
@@ -134,10 +147,16 @@ def compose_read(
         )
     if doc.status == "draft":
         lines.append(DRAFT_NOTE)
+    if doc.status == UNCONFIRMED:
+        lines.append(UNCONFIRMED_NOTE)
+    lines += current_record_note(doc, docs, errors or [])
+    lines += unfinished_notes(docs, [doc.id])
+    if not cited:
+        lines += decisions_note(doc)
     if role is not None:
         lines.append(f"section role: {role}")
     lines += ["", _escape_body(text)]
-    if doc.status != "draft":
+    if doc.status not in ("draft", UNCONFIRMED):
         lines += _cite(store, doc, version if cited else None)
     if finding:
         return "\n".join([*lines, f"warning: {finding.warning}"])
