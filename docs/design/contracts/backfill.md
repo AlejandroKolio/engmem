@@ -68,7 +68,7 @@ here; `backfill` writes only where `load_store` found a document (`contracts/mcp
 | `title` | first `# H1`, `Knowledge Base — ` prefix stripped (`doc.title`) |
 | `date` | a `- Date:` / `- Updated:` preamble line carrying the date on that same line, else file mtime (`doc.date`) |
 | `task_date` | = `date` |
-| `status` | `superseded` when a `- Status:` preamble line contains the past participle `superseded`, else `active` — every other observed spelling ("Delivered", "In progress", no line at all) is a live document |
+| `status` | Accept a single `Accepted` preamble label (with or without a bullet) or `## Status` section. Skip other explicit or conflicting ADR states with a reason, including in dry-run. No label defaults to active. For unnumbered legacy notes retain bullet labels Delivered, In progress, Active and the existing Superseded link checks. |
 | `superseded_by` | the sibling `.md` link on that `- Status:` line, only when the line passes the word test and the effective status is `superseded` |
 | `backfilled` | `true`, unless the document has a `prereg` section — then left unset, with a note |
 | `tags` | repo names from a `- Repos:` preamble line. Facet labels ("Classes", "Endpoints") are not tags: nearly every document in this genre has them, so a tag built from one distinguishes nothing |
