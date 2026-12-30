@@ -52,6 +52,11 @@ def prepare(logs: list[ChainLog], directory: Path):
     grades = [assess(log) for log in logs]
     rows, key = _blind(grades, [secrets.token_hex(12) for _ in _sample(grades)])
     directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+    judge = directory / "judge"
+    judge.mkdir(mode=0o700)
+    instructions = Path(live.REPO_ROOT, live.INSTRUCTIONS_PATH)
+    (judge / instructions.name).write_bytes(instructions.read_bytes())
+    (judge / live.AUDIT_FILE).write_bytes(_lines(rows))
     (directory / live.AUDIT_FILE).write_bytes(_lines(rows))
     (directory / live.AUDIT_KEY_FILE).write_bytes(_lines(key))
     manifest = dict(batch=_batch(logs), input_sha256=_digest(_lines(rows)), key_sha256=_digest(_lines(key)),
@@ -120,5 +125,5 @@ def report(logs: list[ChainLog], directory: Path):
         raise ValueError("pending blind adjudication")
     controls = [g for g in grades if not g["needs_human"] and g["run_id"] in verdicts]
     audit = dict(flagged=len(verdicts) - len(controls), sampled=len(controls),
-                 disagreements=sum(g["correct"] != verdicts[g["run_id"]] for g in controls))
+                 disagreements=sum(g["regex_correct"] != verdicts[g["run_id"]] for g in controls))
     return dict(analyze(final), audit=audit, observations=_observations(logs, grades))

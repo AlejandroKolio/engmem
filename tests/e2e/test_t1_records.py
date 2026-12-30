@@ -125,3 +125,25 @@ def test_chain_sum_is_decimal_at_an_exact_threshold():
 def test_pilot_projection_includes_pilot_spend_at_the_exact_budget_limit():
     data = logs()
     assert pilot(data, budget=14.12, judging=1)["within_budget"]
+
+
+def test_timeout_of_writer_and_failed_c_save_do_not_erase_a_good_c_answer():
+    entry = next(r for r in logs() if r.run.arm == "E" and r.run.steps == "AC")
+    a, c = entry.sessions
+    timed = replace(a, calls=(Call("", 124, {}),), save_stop=None)
+    row = assess(replace(entry, sessions=(timed, c)))
+    assert row["failed"] and row["correct"] and row["cost_usd"] is None
+    failed = replace(c, calls=(c.calls[0], replace(c.calls[1], returncode=1)), save_stop="failed")
+    row = assess(replace(entry, sessions=(a, failed)))
+    assert row["failed"] and row["correct"] and row["cost_usd"] == pytest.approx(.07)
+    row = assess(replace(entry, sessions=(timed,)))
+    assert row["failed"] and not row["correct"] and row["cost_usd"] is None
+    with pytest.raises(ValueError):
+        assess(replace(entry, sessions=(a,)))
+
+
+def test_failed_finder_without_model_is_retained_and_unpriced():
+    entry = next(r for r in logs() if r.run.arm == "N")
+    timed = replace(entry.sessions[0], calls=(Call("", 124, {}),), answer="")
+    row = assess(replace(entry, sessions=(timed,)))
+    assert row["failed"] and not row["correct"] and row["cost_usd"] is None

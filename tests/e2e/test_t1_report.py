@@ -74,3 +74,16 @@ def test_error_prevents_unblinding(error, tmp_path):
         data[4] = replace(data[4], current_records=10)
     with pytest.raises(ValueError):
         t1_report.report(data, folder)
+
+
+def test_audit_controls_compare_regex_not_forced_failures_and_only_return_public_files(tmp_path):
+    data = [replace(log, violations=("write",)) if log.run.arm == "N" else log for log in dataset()]
+    directory = tmp_path / "audit"
+    t1_report.prepare(data, directory)
+    public = directory / "judge"
+    assert sorted(p.name for p in public.iterdir()) == ["adjudicator.md", live.AUDIT_FILE]
+    assert (public / live.AUDIT_FILE).read_bytes() == (directory / live.AUDIT_FILE).read_bytes()
+    submit(directory)
+    result = t1_report.report(data, directory)
+    assert result["audit"]["disagreements"] == 0
+    assert result["families"]["find"]["correct"]["N"]["count"] == 0

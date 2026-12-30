@@ -57,16 +57,23 @@ def check_order(logs, stage):
 def assess(log: ChainLog):
     run = log.run
     steps = "".join(s.step for s in log.sessions)
-    if not run.steps.startswith(steps) or (not log.refused and steps != run.steps):
+    interrupted = log.sessions and any(c.returncode for c in log.sessions[-1].calls)
+    if not run.steps.startswith(steps) or not (steps == run.steps or log.refused or interrupted):
         raise ValueError("unexpected session sequence")
     prices = []
     for session in log.sessions:
-        if not session.calls or any(call.model != live.DEFAULT_MODEL for call in session.calls):
+        calls = session.calls
+        if not calls or any(c.model != live.DEFAULT_MODEL and (c.model or not c.returncode) for c in calls):
             raise ValueError("missing call or unexpected model")
         if run.arm == "E":
-            if not 2 <= len(session.calls) <= 2 + t1.MAX_REPLIES or session.save_stop not in ("final", "bound"):
+            if len(calls) == 1:
+                if not calls[0].returncode or session.save_stop is not None:
+                    raise ValueError("missing save")
+            elif len(calls) > 2 + t1.MAX_REPLIES or session.save_stop not in ("final", "bound", "failed"):
                 raise ValueError("invalid save log")
-        elif len(session.calls) != 1 or session.save_stop is not None:
+            elif (session.save_stop == "failed") != bool(calls[-1].returncode):
+                raise ValueError("save status disagrees with final call")
+        elif len(calls) != 1 or session.save_stop is not None:
             raise ValueError("unexpected notes or control save")
         prices.append(session.cost())
     cost = None if log.refused or None in prices else float(sum(Decimal(str(p)) for p in prices))
@@ -74,7 +81,8 @@ def assess(log: ChainLog):
     failed = any(c.returncode != 0 for s in log.sessions for c in s.calls)
     answer = log.sessions[-1].answer if steps.endswith("C") else ""
     grade = live.grade_record(run.case.task(), answer)
-    if contaminated or failed:
+    grade["regex_correct"] = grade["correct"]
+    if contaminated or not steps.endswith("C") or log.sessions[-1].calls[0].returncode:
         grade.update(correct=False, needs_human=False)
     return dict(grade, instance=run.case.id, family=run.case.family, arm=run.arm, cost_usd=cost,
                 run_id=f"{run.case.id}/{run.arm}", contaminated=contaminated, failed=failed)
