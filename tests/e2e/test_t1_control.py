@@ -114,3 +114,19 @@ def test_a_decreasing_counter_still_stops_the_confirmatory_run():
     guarded(None, None, replace(request, resume="same"))
     with pytest.raises(ValueError):
         meter.check_complete()
+
+
+def test_unconfirmed_last_call_reserves_one_ceiling_even_if_transport_raises():
+    meter = t1_control.open_stage("pilot", settings(budget_usd=1, judging_usd=.1, per_call_usd=.3))
+    req = t1_runner.Request("start", "Read", None)
+    meter.guard(lambda *_: answer("session", "a", .15))(None, None, req)
+
+    def interrupted(*args):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        meter.guard(interrupted)(None, None, replace(req, resume="session"))
+    assert meter.unpriced_calls == 1 and meter.remaining == Decimal(".45")
+    assert meter.totals == {"session": Decimal(".15")}
+    with pytest.raises(ValueError, match="no confirmed bill"):
+        meter.check_complete()

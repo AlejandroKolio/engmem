@@ -51,6 +51,8 @@ class Meter:
             if request.resume and request.resume not in self.totals:
                 raise ValueError("unknown session counter")
             self.stopped = "no confirmed bill for previous call"
+            self.remaining -= ceiling
+            self.unpriced_calls += 1
             done = transport(box, checkout, replace(request, max_usd=self.limits.per_call_usd))
             raw = live.claude_usage(done.stdout).get("total_cost_usd")
             session = live.claude_session(done.stdout)
@@ -58,8 +60,6 @@ class Meter:
                             or (not request.resume and session in self.totals)):
                 return done
             if raw is None and self.reserve_missing:
-                self.remaining -= ceiling
-                self.unpriced_calls += 1
                 key = session or request.resume
                 if key:
                     self.totals.setdefault(key, Decimal(0))
@@ -74,7 +74,8 @@ class Meter:
                 return done
             delta -= self.reserved.pop(session, Decimal(0))
             self.totals[session] = total
-            self.remaining -= delta
+            self.remaining += ceiling - delta
+            self.unpriced_calls -= 1
             self.stopped = "transport exceeded per-call limit" if delta > ceiling else ""
             return done
         return invoke

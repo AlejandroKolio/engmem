@@ -25,6 +25,12 @@ class Request:
 Transport = Callable[[Sandbox, Path, Request], Completed]
 
 
+class StageInterrupted(RuntimeError):
+    def __init__(self, signal_name):
+        self.signal_name = signal_name
+        super().__init__(f"stage interrupted by {signal_name}")
+
+
 def _write(path, value):
     with path.open("x", encoding="utf-8") as output:
         json.dump(value, output, allow_nan=False)
@@ -205,6 +211,8 @@ def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chai
     runs = t1.plan(stage)
     directory = check_allowed(directory)
     directory.mkdir(mode=0o700, exist_ok=False)
+    if verify:
+        verify(0)
     if registration is not None:
         _write(directory / "registration.json", registration)
     _write(directory / "plan.json", dict(stage=stage, plan_sha256=t1.summary()["plan_sha256"]))
@@ -212,7 +220,7 @@ def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chai
     count = 0
     try:
         for index, run in enumerate(runs):
-            if verify:
+            if index and verify:
                 verify(index)
             folder = directory / f"{index:04}"
             collect_chain(run, folder, invoke, label, seen=seen, correct_label=correct_label)
@@ -224,7 +232,8 @@ def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chai
         if check_complete is not None:
             check_complete()
     except (Exception, KeyboardInterrupt) as error:
-        _write(directory / "interrupted.json", dict(completed=count, reason=type(error).__name__,
+        reason = error.signal_name if isinstance(error, StageInterrupted) else type(error).__name__
+        _write(directory / "interrupted.json", dict(completed=count, reason=reason,
                                                     chain=f"{count:04}" if count < len(runs) else None))
         if on_interrupt:
             on_interrupt(error)

@@ -44,7 +44,8 @@ The pilot never starts the confirmatory stage. Inspect the pilot and verify
 billing, the E lookups, labels and client behavior before continuing.
 Confirmatory also takes `--pilot` pointing to the complete pilot directory.
 It checks matching registration, accounting, receipts, decoded observations
-and projected cost. Keep one private archive per stage. Receipts detect
+and projected cost. It reconstructs the remaining pilot allowance from the
+final cumulative bill of each session and rejects any mismatch. Keep one private archive per stage. Receipts detect
 accidental changes and cannot authenticate a rewritten archive.
 
 The command requires terminals on stdin and stderr before starting. The
@@ -55,7 +56,7 @@ registration has separate claims. Limit total spending externally as well.
 After any interruption reconcile recorded charges, outstanding calls and
 provider invoices before requesting a fresh authorization. Never erase a
 claim to retry. An ordinary interruption records the stop reason and last
-accounted balance. During collection SIGTERM and SIGHUP trigger cleanup on
+accounted balance. During collection SIGTERM, SIGHUP and SIGINT trigger cleanup on
 Linux and macOS. A hard crash or SIGKILL can prevent cleanup and accounting. Back up the private
 archive outside temporary storage immediately and restore to an allowed
 location for later analysis. The launcher checks the local revision and
@@ -156,7 +157,12 @@ retain them only for the agreed audit period.
 
 `t1_runner.completed(directory)` reads the verified prefix after a failure.
 `interrupted.json` identifies where the stage stopped. Keep the failed
-chain for review. There is no automatic replay of chargeable calls and no
+chain for review. The interruption reason includes the signal name when caught.
+While a call is in flight, its ceiling is withheld from the available balance.
+An interrupted call with no confirmed bill stays in the unpriced count even
+if the external service later reports a charge. Reconcile with the service
+before making another budget decision. Duplicate launches receive no new
+accounting file. There is no automatic replay of chargeable calls and no
 silent exclusion of a failed chain. `t1_runner.assemble(directory)` can
 reconstruct a missing aggregate from the complete set of receipts after
 the ready marker. It refuses to overwrite an existing batch. A partial

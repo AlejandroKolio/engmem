@@ -1,6 +1,7 @@
 import json
 import signal
 import sys
+from decimal import Decimal
 
 import pytest
 
@@ -101,6 +102,13 @@ def test_only_verified_completed_pilot_can_feed_main(capsys, isolated, tmp_path,
         t1_launch.pilot_evidence(root, dict(data, harness="other"))
     with pytest.raises(ValueError):
         t1_launch.pilot_evidence(root, dict(data, limits=dict(data["limits"], budget_usd=200)))
+    accounting = root / "accounting.json"
+    initial = json.loads(accounting.read_bytes())
+    for wrong in ("49", "0", "NaN", None, True):
+        put(accounting, dict(initial, remaining=wrong))
+        with pytest.raises(ValueError, match="balance"):
+            t1_launch.pilot_evidence(root, data)
+    put(accounting, initial)
     (root / "0001" / "chain.json").write_text("{}")
     with pytest.raises(ValueError, match="receipt"):
         t1_launch.pilot_evidence(root, data)
@@ -150,6 +158,7 @@ def test_single_attempt_even_after_interruption_or_registration_copy(isolated, t
     with pytest.raises(SystemExit):
         t1_launch.main(pilot_args(tmp_path, data, "another"))
     assert len(seen) == 22
+    assert not (tmp_path / "another" / "accounting.json").exists()
 
     def cancel(*args):
         raise RuntimeError("cancelled")
@@ -164,6 +173,8 @@ def test_single_attempt_even_after_interruption_or_registration_copy(isolated, t
             assert spent > 22
             account = json.loads((tmp_path / name / "accounting.json").read_bytes())
             assert account["stop"] and float(account["remaining"]) < 48.78
+        else:
+            assert not (tmp_path / name / "accounting.json").exists()
         assert len(seen) == spent
 
 
@@ -188,7 +199,7 @@ def test_registration_checked_between_chains_and_before_ready(isolated, tmp_path
 
 
 @pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="POSIX transport")
-@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP", "SIGINT"])
 def test_shutdown_records_interruption_and_restores_handlers(isolated, tmp_path, monkeypatch, name):
     number = getattr(signal, name)
     previous = signal.getsignal(number)
@@ -207,5 +218,9 @@ def test_shutdown_records_interruption_and_restores_handlers(isolated, tmp_path,
     assert signal.getsignal(number) is previous
     out = tmp_path / "run"
     assert calls == [1] and not (out / "ready.json").exists()
-    assert json.loads((out / "interrupted.json").read_bytes())["completed"] == 0
-    assert json.loads((out / "accounting.json").read_bytes())["stop"] == "no confirmed bill for previous call"
+    interruption = json.loads((out / "interrupted.json").read_bytes())
+    assert interruption["completed"] == 0 and interruption["reason"] == name
+    account = json.loads((out / "accounting.json").read_bytes())
+    assert account["stop"] == "no confirmed bill for previous call"
+    assert account["unpriced_calls"] == 1
+    assert Decimal(account["remaining"]) == Decimal("48.90")

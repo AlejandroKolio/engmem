@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 from contextlib import contextmanager
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import engmem
@@ -65,6 +65,20 @@ def pilot_evidence(directory, registration):
     batch = t1_runner.verified_batch(directory)
     if batch["stage"] != "pilot":
         raise ValueError("expected a complete pilot")
+    limits = accounting["limits"]
+    balance = Decimal(str(limits["budget_usd"])) - Decimal(str(limits["judging_usd"]))
+    for log in t1_offline.decode(batch, "pilot"):
+        for session in log.sessions:
+            cost = session.cost()
+            if cost is None:
+                raise ValueError("pilot balance includes an unpriced session")
+            balance -= Decimal(str(cost))
+    try:
+        recorded = Decimal(str(accounting.get("remaining")))
+    except InvalidOperation:
+        raise ValueError("invalid pilot balance") from None
+    if not recorded.is_finite() or recorded != balance:
+        raise ValueError("pilot balance disagrees with billed sessions")
     return batch
 
 
@@ -98,11 +112,11 @@ def _shutdown_signals():
         nonlocal stopping
         if not stopping:
             stopping = True
-            raise RuntimeError(f"stage interrupted by {signal.Signals(number).name}")
+            raise t1_runner.StageInterrupted(signal.Signals(number).name)
 
     try:
         if sys.platform in ("linux", "darwin"):
-            for number in (signal.SIGTERM, signal.SIGHUP):
+            for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
                 previous[number] = signal.signal(number, stop)
         yield
     finally:
