@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import engmem
@@ -65,14 +66,42 @@ def pilot_evidence(directory, registration):
     return batch
 
 
+def _ledger():
+    common = subprocess.check_output(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=REPO_ROOT, text=True
+    ).strip()
+    return Path(common) / "engmem-t1"
+
+
+def _claim(stage, registration, directory):
+    limits = registration["limits"].copy()
+    for name in ("budget_usd", "judging_usd", "per_call_usd"):
+        limits[name] = str(Decimal(str(limits[name])).normalize())
+    canonical = json.dumps(dict(registration, limits=limits), sort_keys=True, allow_nan=False)
+    key = hashlib.sha256(canonical.encode()).hexdigest()
+    ledger = _ledger()
+    ledger.mkdir(mode=0o700, exist_ok=True)
+    try:
+        t1_runner._write(ledger / f"{key}-{stage}.json", {"directory": str(directory.resolve())})
+    except FileExistsError:
+        raise ValueError(f"{stage} already attempted with this registration") from None
+
+
 def _run(args):
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        raise ValueError("the operator needs a terminal on stdin and stderr")
     data = json.loads(args.registration.read_bytes())
     limits = _registration(data)
     pilot = pilot_evidence(args.pilot, data) if args.stage == "confirmatory" else None
     transport = t1_process.make_transport(Path(data["isolator"]))
     operator = Operator(sys.stdin, sys.stderr)
+    def verify(index):
+        _registration(data)
+        if index == 0:
+            _claim(args.stage, data, args.out)
+
     path = t1_control.collect(args.stage, args.out, transport, operator.label, limits, pilot=pilot,
-                              correct_label=operator.correct_label, registration=data)
+                              correct_label=operator.correct_label, registration=data, verify=verify)
     result = {"stage": args.stage, "archive": str(path)}
     if args.stage == "pilot":
         logs = t1_offline.decode(json.loads(path.read_bytes()), "pilot")

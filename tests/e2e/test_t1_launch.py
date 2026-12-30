@@ -1,4 +1,5 @@
 import json
+import sys
 
 import pytest
 
@@ -15,6 +16,9 @@ def isolated(tmp_path, monkeypatch):
     binary.chmod(0o700)
     monkeypatch.setattr(t1_launch, "revision", lambda: "a" * 40)
     monkeypatch.setattr(t1_launch, "Operator", lambda *_: Dummy())
+    monkeypatch.setattr(t1_launch, "_ledger", lambda: tmp_path / "ledger", raising=False)
+    for stream in (sys.stdin, sys.stderr):
+        monkeypatch.setattr(stream, "isatty", lambda: True)
     return binary
 
 
@@ -82,7 +86,8 @@ def test_invalid_or_incomplete_registration_never_spends(isolated, tmp_path, mon
     assert exc.value.code == 2 and not seen and not out.exists()
 
 
-def test_only_verified_completed_pilot_can_feed_main(isolated, tmp_path, monkeypatch, capsys):
+def test_only_verified_completed_pilot_can_feed_main(capsys, isolated, tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     seen = fake_transport(monkeypatch)
     data = config(isolated)
     root = tmp_path / "pilot"
@@ -119,3 +124,63 @@ def test_revision_rejects_non_frozen_inputs(monkeypatch, tmp_path, changed):
                         lambda cmd, **kw: "changed" if cmd[1] == changed else "")
     with pytest.raises(ValueError):
         t1_launch.revision()
+
+
+def pilot_args(directory, data, name="run"):
+    return ["pilot", "--registration", put(directory / (name + ".json"), data),
+            "--out", str(directory / name), "--execute"]
+
+
+@pytest.mark.parametrize("stream", ["stdin", "stderr"])
+def test_operator_requires_a_terminal_before_first_call(isolated, tmp_path, monkeypatch, stream):
+    seen = fake_transport(monkeypatch)
+    monkeypatch.setattr(getattr(sys, stream), "isatty", lambda: False)
+    with pytest.raises(SystemExit):
+        t1_launch.main(pilot_args(tmp_path, config(isolated)))
+    assert not seen and not (tmp_path / "run").exists()
+
+
+def test_single_attempt_even_after_interruption_or_registration_copy(isolated, tmp_path, monkeypatch):
+    seen = fake_transport(monkeypatch)
+    data = config(isolated)
+    t1_launch.main(pilot_args(tmp_path, data))
+    assert len(seen) == 22
+    data["limits"]["budget_usd"] = 50.0
+    with pytest.raises(SystemExit):
+        t1_launch.main(pilot_args(tmp_path, data, "another"))
+    assert len(seen) == 22
+
+    def cancel(*args):
+        raise RuntimeError("cancelled")
+
+    monkeypatch.setattr(Dummy, "label", cancel)
+    for name in ("main1", "main2"):
+        args = pilot_args(tmp_path, data, name)
+        with pytest.raises(SystemExit):
+            t1_launch.main(["confirmatory", *args[1:], "--pilot", str(tmp_path / "run")])
+        if name == "main1":
+            spent = len(seen)
+            assert spent > 22
+            account = json.loads((tmp_path / name / "accounting.json").read_bytes())
+            assert account["stop"] and float(account["remaining"]) < 48.78
+        assert len(seen) == spent
+
+
+@pytest.mark.parametrize("after", [1, 22])
+def test_registration_checked_between_chains_and_before_ready(isolated, tmp_path, monkeypatch, after):
+    seen = fake_transport(monkeypatch)
+    original = t1_launch.t1_process.make_transport(isolated)
+
+    def changes(box, checkout, req):
+        result = original(box, checkout, req)
+        if len(seen) == after:
+            isolated.write_text("changed")
+        return result
+
+    monkeypatch.setattr(t1_launch.t1_process, "make_transport", lambda _: changes)
+    with pytest.raises(SystemExit):
+        t1_launch.main(pilot_args(tmp_path, config(isolated)))
+    root = tmp_path / "run"
+    assert (root / "interrupted.json").exists() and not (root / "ready.json").exists()
+    assert len(seen) < 22 if after == 1 else len(seen) == 22
+    assert json.loads((root / "accounting.json").read_bytes())["stop"]

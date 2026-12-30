@@ -94,14 +94,21 @@ def open_stage(stage: str, limits: Limits, pilot=None) -> Meter:
 
 
 def collect(stage: str, directory: Path, transport, label, limits: Limits, *, pilot=None, correct_label=None,
-            registration=None):
+            registration=None, verify=None):
     meter = open_stage(stage, limits, pilot)
 
-    def finish():
-        t1_runner._write(directory / "accounting.json", dict(limits=asdict(limits), stop=meter.stopped,
+    def record(stop):
+        t1_runner._write(directory / "accounting.json", dict(limits=asdict(limits), stop=stop,
                                                             remaining=str(meter.remaining),
                                                             unpriced_calls=meter.unpriced_calls))
+
+    def finish():
         meter.check_complete()
+        record("")
+
+    def interrupted(error):
+        record(meter.stopped or type(error).__name__)
 
     return t1_runner.collect_stage(stage, directory, meter.guard(transport), label,
-                                   check_complete=finish, correct_label=correct_label, registration=registration)
+                                   check_complete=finish, correct_label=correct_label, registration=registration,
+                                   verify=verify, on_interrupt=interrupted)

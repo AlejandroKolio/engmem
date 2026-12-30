@@ -201,7 +201,7 @@ def assemble(directory: Path):
 
 
 def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chain.Label, *,
-                  check_complete=None, correct_label=None, registration=None):
+                  check_complete=None, correct_label=None, registration=None, verify=None, on_interrupt=None):
     runs = t1.plan(stage)
     directory = check_allowed(directory)
     directory.mkdir(mode=0o700, exist_ok=False)
@@ -212,16 +212,22 @@ def collect_stage(stage: str, directory: Path, invoke: Transport, label: t1_chai
     count = 0
     try:
         for index, run in enumerate(runs):
+            if verify:
+                verify(index)
             folder = directory / f"{index:04}"
             collect_chain(run, folder, invoke, label, seen=seen, correct_label=correct_label)
             data = (folder / "chain.json").read_bytes()
             _write(folder / "chain.sha256", hashlib.sha256(data).hexdigest())
             count += 1
+        if verify:
+            verify(len(runs))
         if check_complete is not None:
             check_complete()
     except (Exception, KeyboardInterrupt) as error:
         _write(directory / "interrupted.json", dict(completed=count, reason=type(error).__name__,
                                                     chain=f"{count:04}" if count < len(runs) else None))
+        if on_interrupt:
+            on_interrupt(error)
         raise
     _write(directory / "ready.json", dict(chains=count))
     return assemble(directory)
