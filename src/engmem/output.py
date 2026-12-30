@@ -451,7 +451,7 @@ def _near_duplicates(hits: list[Hit]) -> list[list[Hit]]:
     ordered: list[list[Hit]] = []
     for hit in hits:
         subject = _subject(hit.doc)
-        if subject is None:
+        if subject is None or hit.named:
             ordered.append([hit])
             continue
         key = (hit.weak, subject)
@@ -471,7 +471,7 @@ def _selected(outcome: SearchOutcome) -> Selection:
     groups = _near_duplicates(outcome.hits)[:TOP_N]
     # a redirect applies only to a doc that would have WON a top-3 place
     cutoff = _rank(groups[-1][0]) if len(groups) == TOP_N else None
-    notes = [n for n in outcome.superseded_notes if cutoff is None or _rank(n) < cutoff]
+    notes = [n for n in outcome.superseded_notes if n.named or cutoff is None or _rank(n) < cutoff]
     shown = []
     for group in groups:
         newest = max(group, key=lambda hit: hit.doc.date)

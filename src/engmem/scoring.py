@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from engmem import cache, section_index, sensitive
 from engmem.inflections import WordForms
@@ -25,6 +25,7 @@ from engmem.tokens import (
     tokenize_raw,
     underscore_names,
 )
+from engmem.versions import split_reference
 
 FIELD_WEIGHTS = {"id": 5, "entities": 3, "title": 2, "tags": 1}
 
@@ -213,6 +214,8 @@ class Hit:
     # (see _search_core) — this is the fuller list the renderer walks
     section_hits: list[SectionHit] = field(default_factory=list)
     strength: Strength = field(default_factory=lambda: Strength(False, (), 0))
+    # the query is this record's whole id, or that of a record it replaced
+    named: bool = False
 
     @property
     def weak(self) -> bool:
@@ -228,6 +231,7 @@ class SupersededNote:
     # the chain past `successor` (contracts/output.md, "A redirect follows the chain")
     onward: tuple[Doc, ...] = ()
     loops: bool = False
+    named: bool = False  # the query is this record's whole id
 
     @property
     def weak(self) -> bool:
@@ -600,6 +604,7 @@ def search(
     corpus = ranking_corpus(docs, scope)
     entries = _build_section_index(corpus, docs)
     outcome = _search_core(corpus, link_documents(docs, scope), query, entries, exact=exact)
+    outcome = _lead_with_named(outcome, query, corpus)
     outcome.strict_scope = scope if scope is not None and scope.strict_repo else None
     outcome.entries = entries
     outcome.n_searched = len(corpus)
@@ -608,6 +613,43 @@ def search(
     forms = WordForms.for_query(query)
     if forms:
         outcome.hits = _word_form_hits(corpus, entries, forms)
+    return outcome
+
+
+def _confirmed_end(note: SupersededNote) -> Doc | None:
+    """The active record a redirect ends at, when no link of the chain is contradicted."""
+    if note.successor is None or note.loops:
+        return None
+    chain = [note.doc, note.successor, *note.onward]
+    for prior, later in zip(chain, chain[1:]):
+        if later.supersedes and split_reference(later.supersedes)[0] != prior.id:
+            return None
+    return chain[-1] if chain[-1].status == "active" else None
+
+
+def _lead_with_named(outcome: SearchOutcome, query: str, corpus: list[Doc]) -> SearchOutcome:
+    """Puts the record whose whole id is the query first, or the confirmed current record that
+    replaced it (contracts/scoring.md, "A whole id leads")."""
+    wanted = normalize_token(query.strip())
+    if [normalize_token(doc.id) for doc in corpus].count(wanted) != 1:
+        return outcome
+    named = next((h for h in outcome.hits if normalize_token(h.doc.id) == wanted), None)
+    if named is None:
+        note = next(
+            (n for n in outcome.superseded_notes if normalize_token(n.doc.id) == wanted), None
+        )
+        if note is None:
+            return outcome
+        note.named = True
+        current = _confirmed_end(note)
+        if current is None or not any(doc is current for doc in corpus):
+            return outcome
+        named = next((h for h in outcome.hits if h.doc is current), None) or Hit(
+            current, note.score, {"replaces": [note.doc.id]}
+        )
+    named.named = True
+    named.strength = replace(named.strength, weak=False)
+    outcome.hits = [named, *(hit for hit in outcome.hits if hit is not named)]
     return outcome
 
 

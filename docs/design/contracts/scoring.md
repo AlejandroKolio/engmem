@@ -615,6 +615,23 @@ Recorded, not fixed. Two classes of fix, both rejected for now:
 
 That is a ranking decision to be taken against a corpus, not a bug fix.
 
+## A whole id leads
+
+A query that equals one record's whole id, after trimming, NFKC and case folding, asks for that
+record (`_lead_with_named`). The table above is about a ticket number, one component of an id,
+and still holds. A whole id needs no weight: the record goes first, whatever the scores, in both
+ordinary and `--exact` search. The corpus is the scoped one, so drafts, unconfirmed statuses,
+conflicting copies and records outside the scope never take part.
+
+- An active record leads even when a replacement of it is pending, and the pending line is
+  printed (`contracts/output.md`, "Unfinished replacements").
+- A superseded record's redirect is always shown. The current record leads when the chain ends
+  at an active record in the scope and no successor on it names another predecessor. A successor
+  the query did not match itself is shown as `matched: replaces=<id>`.
+- A named record is not folded into a newer near-duplicate, which can still appear below it.
+
+Any other query, including an id followed by another word, keeps the ordinary order.
+
 ## Sharing one parse across ranking and role lookup
 
 `search_with_role_sections` (`ENGMEM-SPEC.md` §5, `--role`) ranks with the same `_search_core`
