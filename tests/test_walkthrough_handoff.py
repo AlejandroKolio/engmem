@@ -666,3 +666,26 @@ def test_verify_refuses_a_directory_the_handoff_did_not_build(real_store, tmp_pa
 
     assert code == 2
     assert "engmem walkthrough handoff --dir" in out
+
+
+def test_q07_handoff_explains_daily_limits(real_store, tmp_path, capsys):
+    demo = tmp_path / "demo"
+    code, setup = _setup(demo, capsys)
+    assert code == 0
+    _codex_record(demo)
+    _claude_record(demo)
+    code, out = _verify(demo, capsys)
+    assert code == 1 and "Daily searches are unattributed" in setup
+    assert "check both transcripts" in out
+
+
+def test_handoff_separates_saved_notes_from_missing_attribution(real_store, tmp_path, capsys):
+    demo = tmp_path / "demo"
+    _setup(demo, capsys)
+    _codex_record(demo)
+    _claude_record(demo)
+    code, out = _verify(demo, capsys)
+    assert code == 1 and "PASS" not in out
+    assert "records: Codex=1, Claude Code=1" in out
+    assert "code correctness: not evaluated" in out
+    assert "check both transcripts" in out

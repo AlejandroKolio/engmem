@@ -455,6 +455,8 @@ def test_rerunning_keeps_foreign_entries_and_the_agents_work_and_adds_no_second_
 def _complete_cycle(demo: Path, capsys) -> None:
     _setup(demo, capsys)
     _save_fixture(demo)
+    _write(demo / "store" / "sessions" / f"{RECALL_SESSION}.md",
+           f"---\nid: {RECALL_SESSION}\nstatus: draft\nrepos: [workspace]\nmode: research\n---\n")
     assert main([
         "search", "retry order request_id", "--session", RECALL_SESSION,
         "--store", str(demo / "store"),
@@ -640,3 +642,30 @@ def test_the_acceptance_check_counts_orders_after_two_identical_requests(
 
     assert (result.returncode == 0) is passes, result.stdout + result.stderr
     assert said in result.stdout
+
+
+def test_q07_daily_recall_has_a_manual_check(real_store, tmp_path, capsys):
+    demo = tmp_path / "demo"
+    code, setup = _setup(demo, capsys)
+    assert code == 0
+    _save_fixture(demo)
+    _add_retry(demo)
+    assert main(["search", "retry order request_id", "--store", str(demo / "store")]) == 0
+    capsys.readouterr()
+    code, out = _verify(demo, capsys)
+    assert code == 1 and "missing: recall" in out
+    assert "ok: record" in out and "ok: acceptance check" in out
+    assert "Daily searches are unattributed" in setup and "check the transcript" in out
+    assert "creates its draft" not in out
+
+
+def test_unowned_search_cannot_prove_recall_even_with_working_code(real_store, tmp_path, capsys):
+    demo = tmp_path / "demo"
+    _setup(demo, capsys)
+    _save_fixture(demo)
+    _add_retry(demo)
+    _telemetry(demo, {"session_id": "unrelated-task", "surfaced": [FIXTURE_ID]})
+    code, out = _verify(demo, capsys)
+    assert code == 1 and "PASS" not in out
+    assert "ok: acceptance check:" in out and "ok: record:" in out
+    assert "missing: recall" in out and "check the transcript" in out

@@ -8,6 +8,8 @@ changed by it. Claude Code itself, once you start it in step 2, records that you
 and keeps the session's transcript under your own `~/.claude.json` and `~/.claude/projects/`,
 as it does for any folder (from its docs; not checked by running it).
 
+Verification reports saved records and attribution separately. This example
+checks handoff, so it leaves code correctness to the project tests.
 It checks one pair of clients, Codex and Claude Code. Nothing here promises a duration.
 
 ## Before you start
@@ -17,7 +19,9 @@ It checks one pair of clients, Codex and Claude Code. Nothing here promises a du
 - Claude Code is installed and signed in, and connected with `engmem install --agent claude`.
   The walkthrough uses the `/engmem` commands that command put in `~/.claude/commands`.
 - `git` is on `PATH`. The demo store and both workspaces are git repositories.
-- Daily mode is enough (`engmem mode show`).
+- Daily mode allows manual handoff. Check both transcripts for the ID and Source.
+  Automatic verification requires searches attributed to session documents in
+  the two workspaces. Ordinary daily searches cannot establish this.
 
 ## Build the demo
 

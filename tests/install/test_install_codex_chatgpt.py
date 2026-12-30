@@ -829,3 +829,14 @@ def test_codex_project_trust_survives_refresh_and_uninstall(env, tmp_path, appro
     assert _install("--agent", "codex", "--store", str(tmp_path / "new")) == 0
     assert _uninstall("--agent", "codex", "--store", str(tmp_path / "new")) == 0
     assert cfg.read_bytes() == original + project.replace("\n", "\r\n").encode()
+
+
+def test_install_reports_new_profile_files(env, tmp_path, capsys):
+    assert _install("--agent", "codex", "--store", str(tmp_path / "teststore")) == 0
+    out = capsys.readouterr().out
+    created = [line for line in out.splitlines() if line.startswith("created: ")]
+    for name in ("config.toml", "AGENTS.md", "SKILL.md"):
+        assert any(line.endswith(name) for line in created)
+    assert "sandbox" in out
+    assert _install("--agent", "codex", "--store", str(tmp_path / "teststore")) == 0
+    assert "created: " not in capsys.readouterr().out

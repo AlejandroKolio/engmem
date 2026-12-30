@@ -45,6 +45,17 @@ to generate the ID **once per order**, outside the retry loop.
 
 ## Quick start
 
+Try the order retry example before connecting an agent. This runs the
+released CLI in an isolated tool environment, creates a temporary store
+and leaves your agent profiles alone. It needs no API key.
+
+```bash
+uvx --from engmem engmem walkthrough retry
+```
+
+Look for the original decision and its source when the second task starts.
+For a local checkout, run `engmem walkthrough retry` with that environment active.
+
 In a terminal with Git, Python 3.11+ and [uv](https://docs.astral.sh/uv/), run
 
 ```bash
@@ -60,7 +71,11 @@ When you're ready to use your own project, [return to Connect Codex](https://git
 
 ### Connect Codex
 
-Run these commands in your project directory.
+Run these commands in your project directory. Installation lists created and
+updated profile files. Codex uses `~/.agents/skills`, `$CODEX_HOME/AGENTS.md`
+and `$CODEX_HOME/config.toml` (default home `~/.codex`). A workspace-write
+sandbox can prevent saves outside the project. Verify the store path and
+grant access only to the project’s intended store.
 
 ```bash
 engmem install --agent codex

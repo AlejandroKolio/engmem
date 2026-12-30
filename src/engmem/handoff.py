@@ -210,6 +210,8 @@ def set_up(root: Path) -> int:
 
 
 def _print_steps(layout: Layout) -> None:
+    print("Daily searches are unattributed. Verify the cited ID and Source in chat. "
+          "Automatic recall checks require searches attributed to another session.")
     print("ready: the demo wiring has no blocking finding. In a new terminal:")
     print("step 1 — Codex saves the decision, in the orders workspace:")
     print(f"  cd {shell_argument(str(layout.orders))}")
@@ -390,6 +392,8 @@ def _records(docs: list[Doc], client: str, key: str | None) -> tuple[list[Doc], 
         absent = min((missing_labels(g) for g in groups), key=len)
         if doc.status == "draft":
             near.append(f"{doc.id} is still a draft")
+        elif doc.status != "active":
+            near.append(f"{doc.id} is not active")
         elif absent:
             near.append(f"{doc.id} states no {' and no '.join(absent)}")
         elif not _has_primer(doc):
@@ -542,6 +546,9 @@ def verify(root: Path) -> int:
         print("NOT COMPLETE: configuration mismatch — the handoff was not checked")
         return 1
     checks, record = _handoff_checks(layout)
+    if any(not check.passed for check in checks):
+        print("In daily mode check both transcripts for the ID and Source. Repeating "
+              "unattributed searches cannot establish recall. Search retry steps require attribution.")
     for check in checks:
         print(check)
     if record is not None:
@@ -571,12 +578,19 @@ def _handoff_checks(layout: Layout) -> tuple[list[Check], Doc | None]:
     if result.scan_error is not None:
         reason = f"{result.scan_error.message} — run step 0 again for the reason"
         return _both_missing(reason), None
+    codex, _ = _records(result.docs, CODEX, FIXTURE_KEY)
+    claude, _ = _records(result.docs, CLAUDE, None)
+    print(f"records: Codex={len(codex)}, Claude Code={len(claude)}")
+    print("code correctness: not evaluated by this handoff, check the project tests separately")
     telemetry = layout.store / "telemetry.jsonl"
     try:
         rows = read_session_rows(telemetry)
     except (OSError, UnicodeDecodeError) as exc:
         return _both_missing(f"cannot read {telemetry} ({exc})"), None
-    sessions = {doc.id: _client_of(doc) for doc in result.docs}
+    sessions = {
+        doc.id: _client_of(doc) for doc in result.docs
+        if doc.status in {"draft", "active"} and doc.id not in result.duplicate_ids
+    }
     record, forward = _codex_to_claude(result.docs, rows, sessions)
     return [forward, _claude_to_codex(result.docs, rows, sessions)], record
 
