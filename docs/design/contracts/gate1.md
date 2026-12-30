@@ -41,6 +41,9 @@ refuses are a superset of the rows the count verdicts. The store-dependent axes
 A quoted span in the taken cell needs at least four characters after trimming
 and collapsing each run of whitespace to one space. Check each pair of
 straight double quotes, curly double quotes or guillemets separately.
+Pairs are consumed from left to right, even when too short. Use a double
+prime for inches, as in `15″ "real quote"`. An unmatched straight quote
+before the citation can consume its opening delimiter.
 Keep the original span for diagnostics. If no span qualifies, the row is
 `no_quote` even when the cited version exists. Draft completion uses the
 same rule. Previously published reports remain historical results.

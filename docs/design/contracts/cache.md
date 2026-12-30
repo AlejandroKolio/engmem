@@ -15,6 +15,9 @@ Each entry name starts with a key for the resolved sessions directory. Switching
 between stores preserves both sets of entries, including pending writes. Pruning
 needs the full set of paths from one directory. An empty set without an explicit
 directory, or a mixture of directories, cannot identify a store to prune.
+A search of an empty store supplies no paths. It leaves the last entries
+until the next search with documents. Moving or deleting a store can leave
+its entire prefix behind. See [privacy](../../privacy.md) for manual cleanup.
 An older executable sharing this cache may still prune across stores.
 
 A draft has an entry once it is a candidate for the `unsaved drafts also match` line
