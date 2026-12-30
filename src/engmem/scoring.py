@@ -610,11 +610,14 @@ def search(
     outcome.strict_scope = scope if scope is not None and scope.strict_repo else None
     outcome.entries = entries
     outcome.n_searched = len(corpus)
-    if exact or outcome.hits or outcome.superseded_notes:
+    if exact or any(not found.weak for found in [*outcome.hits, *outcome.superseded_notes]):
         return outcome
     forms = WordForms.for_query(query)
     if forms:
-        outcome.hits = _word_form_hits(corpus, entries, forms)
+        # the whole phrase in another form says more than one shared word, so it goes first
+        phrases = _word_form_hits(corpus, entries, forms)
+        found = {hit.doc.id for hit in phrases}
+        outcome.hits = phrases + [hit for hit in outcome.hits if hit.doc.id not in found]
     return outcome
 
 
@@ -626,7 +629,8 @@ def _confirmed_end(note: SupersededNote) -> Doc | None:
     for prior, later in zip(chain, chain[1:]):
         if later.supersedes and split_reference(later.supersedes)[0] != prior.id:
             return None
-    return chain[-1] if chain[-1].status == "active" else None
+    end = chain[-1]
+    return end if end.status == "active" and end.body.strip() else None
 
 
 def _lead_with_named(outcome: SearchOutcome, query: str, corpus: list[Doc]) -> SearchOutcome:

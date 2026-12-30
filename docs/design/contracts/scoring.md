@@ -8,12 +8,14 @@ bodies (`ENGMEM-SPEC.md` §9, "Built after all") and the shape of the ambiguity 
 `search`, `search_with_role_sections` and `role_coverage` deliberately share one built section
 index, so they stay together in `scoring.py` (ENGMEM-SPEC "Large modules").
 
-## Word forms after a miss
+## Word forms after a miss or a weak result
 
-Run this pass only when ordinary ranking in the selected scope produces no
-hits and no superseded notes. Check before role projection. Exact searches
-and draft suggestions skip the pass. Only active documents in scope can
-supply candidates. A match never competes with an ordinary hit.
+Run this pass when ordinary ranking in the selected scope finds nothing, or only
+weak hits and weak redirects. One reliable hit or redirect prevents it. Check before
+role projection. Exact searches and draft suggestions skip the pass. Only active
+documents in scope can supply candidates. A phrase match goes before the ordinary weak
+hits, since the whole phrase says more than one shared word, and a record found both
+ways appears once, with its phrase.
 
 Accept one to six whitespace-separated words of up to 64 characters each,
 made of ASCII Latin or Russian
@@ -140,7 +142,7 @@ word.
 Limits, all deliberate and each its own slice if demand appears:
 
 - Diacritics are significant: `cafe` does not find `café`.
-- Ordinary scoring preserves inflections. See “Word forms after a miss” above.
+- Ordinary scoring preserves inflections. See “Word forms after a miss or a weak result” above.
 - Case folding is `str.casefold`, with no locale: Turkish `İ` folds to `i̇`, not `i`.
 - No segmentation for text written without spaces (Chinese, Japanese, Thai): such a run is
   one token.
@@ -627,7 +629,7 @@ conflicting copies and records outside the scope never take part.
 - An active record leads even when a replacement of it is pending, and the pending line is
   printed (`contracts/output.md`, "Unfinished replacements").
 - A superseded record's redirect is always shown. The current record leads when the chain ends
-  at an active record in the scope and no successor on it names another predecessor. A successor
+  at an active record in the scope that has a body and no successor on it names another predecessor. A successor
   the query did not match itself is shown as `matched: replaces=<id>`.
 - A named record is not folded into a newer near-duplicate, which can still appear below it.
 

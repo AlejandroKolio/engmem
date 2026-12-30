@@ -129,3 +129,37 @@ def test_free_text_keeps_the_ordinary_ranking(tmp_path, query, monkeypatch):
     monkeypatch.setattr(scoring, "_lead_with_named", lambda outcome, *_: outcome)
     before = search(docs, query)
     assert [(h.doc.id, h.score) for h in now.hits] == [(h.doc.id, h.score) for h in before.hits]
+
+
+def test_a_successor_without_a_body_is_not_promoted(tmp_path, sessions, capsys):
+    new = "1000002-lamp-rule"
+    _write(sessions, TARGET, status="superseded", extra=f"superseded_by: {new}\n")
+    write_file(sessions, f"{new}.md", f"---\nid: {new}\ntitle: Lamp\nstatus: active\n---\n")
+    assert new not in _shown(search(load_store(sessions).docs, TARGET))
+    from engmem.cli import main
+
+    assert main(["read", TARGET, "--store", str(tmp_path)]) == 0
+    assert f"no current record: successor {new} has no body" in capsys.readouterr().out
+
+
+def test_a_rival_claim_on_a_replaced_id_is_still_named(tmp_path, sessions, capsys):
+    old = _write(sessions, TARGET, title="Lamp")
+    claim = f"supersedes: {TARGET}@{version_of(old.read_bytes())}\n"
+    _write(sessions, TARGET, status="superseded", extra="superseded_by: 1000002-lamp-rule\n")
+    _write(sessions, "1000002-lamp-rule", title="Lamp two", extra=claim)
+    _write(sessions, "1000003-moon-rule", title="Moon", extra=claim)
+    _distract(sessions, 150)
+    code, out, _ = run_search(tmp_path, TARGET, capsys=capsys)
+    assert code == 0
+    assert out.index("### 1000002-lamp-rule") == out.index("###")
+    assert f"replacement not finished: {TARGET} -> 1000003-moon-rule" in out
+
+
+def test_a_pending_claim_on_the_successor_is_named_beside_it(tmp_path, sessions, capsys):
+    _write(sessions, TARGET, status="superseded", extra="superseded_by: 1000002-lamp-rule\n")
+    new = _write(sessions, "1000002-lamp-rule", title="Lamp two")
+    _write(sessions, "1000003-moon-rule", title="Moon",
+           extra=f"supersedes: 1000002-lamp-rule@{version_of(new.read_bytes())}\n")
+    code, out, _ = run_search(tmp_path, TARGET, capsys=capsys)
+    assert code == 0
+    assert "replacement not finished: 1000002-lamp-rule -> 1000003-moon-rule" in out

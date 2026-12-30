@@ -1029,10 +1029,11 @@ engmem search "повторная обработка"
 engmem search "retry"
 ```
 
-If ordinary search finds neither a hit nor a replacement notice, CLI and MCP
-can suggest these forms. Look for `weak candidate: word forms` and check the
-source. Even a weak ordinary hit prevents this second pass. This check comes
-before role selection, so a missing role alone never triggers it.
+If ordinary search finds nothing, or only weak candidates, CLI and MCP can
+suggest these forms ahead of them. Look for `weak candidate: word forms` and
+check the source. One reliable hit or replacement notice prevents this second
+pass. This check comes before role selection, so a missing role alone never
+triggers it.
 `--exact` disables this fallback.
 
 Use one to six words separated by whitespace, in lowercase or with initial
