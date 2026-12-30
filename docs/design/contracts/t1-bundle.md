@@ -90,8 +90,8 @@ isolator, outside the prefix, client filesystem and experiment checkout.
 The module needs only the Python standard library. Run it with the same
 Python used to build the prefix. Verify the copy as an isolator dependency.
 For each request, before starting any child or copying the environment,
-call `paths = t1_programs.consume(request["tools"])`. Abort on any error
-without starting the client and return status 127 to stop the controller.
+call `paths = t1_programs.consume_or_exit(request.get("tools"))`. Let its SystemExit(127) terminate the process on failure. Return 127
+on any earlier setup failure too, before starting the client.
 Never fall back to a host command. The returned mapping contains absolute
 paths keyed by the exact Bash program names. Use only these bindings in the
 client sandbox and expose a read-only product tree exclusively in E. Enforce

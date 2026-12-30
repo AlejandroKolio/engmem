@@ -102,3 +102,11 @@ def consume(tools):
     if not isinstance(bindings, dict) or bindings.keys() != names:
         raise ValueError("programs do not match request tools")
     return {name: _check_program(name, bindings[name]) for name in sorted(names)}
+
+
+def consume_or_exit(tools):
+    """Signal a transport failure before the client starts."""
+    try:
+        return consume(tools)
+    except Exception:
+        raise SystemExit(127) from None

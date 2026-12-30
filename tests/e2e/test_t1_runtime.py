@@ -176,25 +176,45 @@ def _handoff(report, tmp_path, arm="E", step="A"):
     return t1_runtime.prepare(report, box, req), req
 
 
-@pytest.mark.parametrize(("arm", "step", "expected"), [
-    ("E", "A", ["date", "engmem", "git"]), ("GN+", "B", ["date", "git", "rg"]),
-    ("GN", "C", ["git", "rg"]), ("N", "C", ["git"]),
-])
-def test_isolated_receiver_consumes_bindings_without_controller_imports(local_runtime, tmp_path, arm, step, expected):
+def _receive(tmp_path, prepared, request):
     from agentsim import t1_process, t1_programs
 
-    prepared, request = _handoff(local_runtime, tmp_path, arm, step)
     (tmp_path / "t1_programs.py").write_bytes(Path(t1_programs.__file__).read_bytes())
     probe = tmp_path / "probe"
     probe.write_text(f"#!{Path(sys.executable).resolve()} -ISB\n" + """import os, json, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from t1_programs import consume
-paths = consume(json.load(sys.stdin)["tools"])
+from t1_programs import consume_or_exit
+paths = consume_or_exit(json.load(sys.stdin)["tools"])
 print(json.dumps([paths, "ENGMEM_T1_PROGRAMS" in os.environ]))
 """)
     probe.chmod(0o700)
-    result = t1_process.make_transport(probe)(prepared, prepared.ensure_checkout("demo"), request)
+    return t1_process.make_transport(probe)(prepared, prepared.ensure_checkout("demo"), request)
+
+
+@pytest.mark.parametrize("change", ["modified", "removed", "malformed"])
+def test_failed_handoff_stops_transport_before_the_client(local_runtime, tmp_path, change):
+    prepared, request = _handoff(local_runtime, tmp_path)
+    git = Path(local_runtime["paths"]["git"])
+    if change == "modified":
+        git.write_text("changed")
+    elif change == "removed":
+        git.unlink()
+    else:
+        prepared.env["ENGMEM_T1_PROGRAMS"] = "{"
+    result = _receive(tmp_path, prepared, request)
+    assert result.returncode == 127
+    assert result.stdout == ""
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize(("arm", "step", "expected"), [
+    ("E", "A", ["date", "engmem", "git"]), ("GN+", "B", ["date", "git", "rg"]),
+    ("GN", "C", ["git", "rg"]), ("N", "C", ["git"]),
+])
+def test_isolated_receiver_consumes_bindings_without_controller_imports(local_runtime, tmp_path, arm, step, expected):
+    prepared, request = _handoff(local_runtime, tmp_path, arm, step)
+    result = _receive(tmp_path, prepared, request)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == [{name: local_runtime["paths"][name] for name in expected}, False]
 
