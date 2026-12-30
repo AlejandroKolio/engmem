@@ -901,9 +901,7 @@ def test_the_cache_key_the_docs_describe_is_the_one_the_search_uses():
             assert stale not in text, f"{name} still keys the cache by {stale!r}"
 
 
-def test_the_shared_cache_the_docs_warn_about_is_the_one_every_demo_client_uses(tmp_path, monkeypatch):
-    """No demo setting names a cache of its own, so any search on the demo store prunes the one
-    your store uses; the docs state that residual, and it holds only while this does."""
+def test_demo_clients_share_a_cache_directory_but_prune_separately(tmp_path, monkeypatch):
     import json
 
     from engmem import cache, handoff, walkthrough
@@ -918,15 +916,18 @@ def test_the_shared_cache_the_docs_warn_about_is_the_one_every_demo_client_uses(
     ]
     monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
     roots = set()
+    entries = set()
     for store in (tmp_path / "yours", pair.store):
         monkeypatch.setenv("ENGMEM_HOME", str(store))
         roots.add(cache.cache_root())
+        entries.add(cache._entry_path(store / "sessions" / "note.md")[0].name.split("-")[0])
 
+    assert len(entries) == 2
     assert [env for env in environments if "XDG_CACHE_HOME" in env] == []
     assert len(roots) == 1
     assert "uses the same `~/.cache/engmem` as your store" in USER_DOCS
-    assert "Кэш разбора у демо общий с вашим хранилищем" in _flat(ANATOMY_RU)
-    assert "The demo shares the parse cache with your store" in _flat(ANATOMY_EN)
+    assert "Поиск в демо сохраняет кэш ваших документов" in _flat(ANATOMY_RU)
+    assert "Demo searches preserve your documents’ cache entries" in _flat(ANATOMY_EN)
 
 
 @pytest.mark.parametrize("doc", [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))],
