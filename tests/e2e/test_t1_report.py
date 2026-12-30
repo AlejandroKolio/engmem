@@ -1,7 +1,6 @@
 import hashlib
 import json
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -9,6 +8,12 @@ from agentsim import live, t1, t1_report
 from test_t1_records import logs
 
 pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture(autouse=True)
+def committed_instructions(monkeypatch):
+    data = (live.REPO_ROOT / live.INSTRUCTIONS_PATH).read_bytes()
+    monkeypatch.setattr(live, "committed_instructions", lambda sha: data if sha == t1.PRODUCT_REVISION else None)
 
 
 def dataset():
@@ -31,7 +36,7 @@ def submit(directory, *, model="claude-sonnet-5-5", alter=False):
         answers[0]["answer"] = "rewritten"
     audit.write_text("".join(json.dumps(row) + "\n" for row in answers))
     record = dict(model=model, instructions_commit=t1.PRODUCT_REVISION, rows=len(answers),
-                  instructions_sha256=hashlib.sha256(Path(live.INSTRUCTIONS_PATH).read_bytes()).hexdigest(),
+                  instructions_sha256=hashlib.sha256((live.REPO_ROOT / live.INSTRUCTIONS_PATH).read_bytes()).hexdigest(),
                   input_sha256=hashlib.sha256(original).hexdigest(),
                   output_sha256=hashlib.sha256(audit.read_bytes()).hexdigest())
     (directory / live.ADJUDICATION_FILE).write_text(json.dumps(record))

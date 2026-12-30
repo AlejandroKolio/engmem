@@ -1,6 +1,5 @@
 import json
 from collections import Counter
-from pathlib import Path
 
 import pytest
 
@@ -66,7 +65,7 @@ def test_only_the_writer_gets_the_key_and_b_gets_no_old_value():
 
 
 def test_guidance_is_verbatim():
-    contract = Path("docs/design/contracts/e2e.md").read_text()
+    contract = (live.REPO_ROOT / "docs/design/contracts/e2e.md").read_text(encoding="utf-8")
     assert t1.GUIDANCE in " ".join(contract.split())
 
 
