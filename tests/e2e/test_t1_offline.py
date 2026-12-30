@@ -14,8 +14,16 @@ def batch(stage):
     for entry in logs(stage):
         row = asdict(entry)
         row.pop("run")
+        if entry.run.arm == "E":
+            for session in row["sessions"]:
+                reply = ("No new decision. Do not save another note." if session["step"] == "C"
+                         else "No other evidence is available. Leave unknown facts unstated.")
+                session["events"] = [
+                    {"role": "agent", "kind": "missing_facts", "text": "Other facts?"},
+                    {"role": "user", "text": reply},
+                ]
         rows.append(dict(row, arm=entry.run.arm, instance=entry.run.case.id))
-    return dict(stage=stage, plan_sha256=t1.summary()["plan_sha256"], chains=rows)
+    return json.loads(json.dumps(dict(stage=stage, plan_sha256=t1.summary()["plan_sha256"], chains=rows)))
 
 
 def test_pilot_from_json_no_agent(monkeypatch, tmp_path, capsys):
@@ -57,3 +65,67 @@ def test_no_report_from_pilot_data(tmp_path):
     with pytest.raises(SystemExit) as exc:
         t1_offline.main(["prepare", str(path), str(tmp_path / "blind")])
     assert exc.value.code == 2 and not (tmp_path / "blind").exists()
+
+
+def test_one_fixed_reply_per_resume_and_no_notes_dialogue():
+    data = batch("pilot")
+    e = next(row for row in data["chains"] if row["arm"] == "E")
+    session = e["sessions"][0]
+    session["events"] = []
+    with pytest.raises(ValueError):
+        t1_offline.decode(data, "pilot")
+
+
+def test_a_billing_row_cannot_invent_a_confirmation_for_b():
+    data = batch("pilot")
+    e = next(row for row in data["chains"] if row["arm"] == "E" and row["instance"].startswith("replace"))
+    session = e["sessions"][1]
+    session["events"] = [
+        {"role": "agent", "kind": "predecessor", "text": "Which decision?"},
+        {"role": "user", "text": "Yes, this replaces that exact record and version."},
+    ]
+    with pytest.raises(ValueError):
+        t1_offline.decode(data, "pilot")
+
+
+def test_non_e_arm_cannot_have_a_scripted_reply():
+    data = batch("pilot")
+    row = next(row for row in data["chains"] if row["arm"] == "GN+")
+    row["sessions"][0]["events"] = [{"role": "user", "text": "yes"}]
+    with pytest.raises(ValueError):
+        t1_offline.decode(data, "pilot")
+
+
+def test_b_can_only_confirm_a_version_actually_published_in_this_chain():
+    data = batch("pilot")
+    row = next(row for row in data["chains"] if row["arm"] == "E" and row["instance"].startswith("replace"))
+    a, b, _ = row["sessions"]
+    ref = "20261230-orders-retry@0123456789abcdef"
+    doc = "---\nid: 20261230-orders-retry\nstatus: active\n---\n\n## Decision Log\n\nRetry."
+    a["wrote_record"] = True
+    a["events"] = [
+        {"role": "agent", "kind": "final", "text": doc + "\nPublish?", "document": doc},
+        {"role": "user", "text": "Yes, publish this exact document. No usefulness feedback."},
+        {"role": "publish", "document": doc, "reference": ref},
+    ]
+    b["events"] = [
+        {"role": "source", "text": f"cite as (Reuse Log prior-doc): {ref}"},
+        {"role": "agent", "kind": "predecessor", "text": f"Does this replace {ref}?"},
+        {"role": "user", "text": "Yes, this replaces that exact record and version."},
+    ]
+    t1_offline.decode(data, "pilot")
+    a["events"][-1]["reference"] = ref[:-1] + "1"
+    with pytest.raises(ValueError):
+        t1_offline.decode(data, "pilot")
+
+
+def test_a_seventh_question_at_the_limit_cannot_be_logged_as_final():
+    data = batch("pilot")
+    e = next(row for row in data["chains"] if row["arm"] == "E")
+    s = e["sessions"][0]
+    s["calls"] += [s["calls"][-1]] * 5
+    s["events"] = s["events"] * 6 + [s["events"][0]]
+    with pytest.raises(ValueError):
+        t1_offline.decode(data, "pilot")
+    s["save_stop"] = "bound"
+    t1_offline.decode(data, "pilot")

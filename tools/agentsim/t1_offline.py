@@ -5,7 +5,7 @@ import json
 from dataclasses import fields
 from pathlib import Path
 
-from agentsim import t1, t1_report
+from agentsim import t1, t1_dialogue, t1_report
 from agentsim.t1_records import Call, ChainLog, Session, pilot
 
 
@@ -30,7 +30,32 @@ def _session(row):
     _check(type(row["lookups"]) is int and row["lookups"] >= 0 and isinstance(row["calls"], list))
     _check(all(type(row[name]) is bool for name in ("memory_read", "wrote_record", "marked_previous",
                                                      "mentioned_change")))
-    return Session(**(row | {"calls": tuple(_call(c) for c in row["calls"])}))
+    _check(isinstance(row["events"], list))
+    return Session(**(row | {"calls": tuple(_call(c) for c in row["calls"]), "events": tuple(row["events"])}))
+
+
+def _dialogues(log):
+    prior = None
+    for session in log.sessions:
+        if log.run.arm != "E" or len(session.calls) < 2:
+            _check(not session.events)
+            continue
+        if session.save_stop == "failed" and not session.events and len(session.calls) == 2:
+            continue
+        t1_dialogue.validate(session.step, list(session.events), prior)
+        replies = sum(e["role"] == "user" for e in session.events)
+        if replies != len(session.calls) - 2:
+            raise ValueError("save replies and billed calls disagree")
+        if session.save_stop == "bound" and replies != t1.MAX_REPLIES:
+            raise ValueError("save stopped below the reply bound")
+        questions = sum(e["role"] == "agent" and e["kind"] in t1_dialogue.QUESTIONS for e in session.events)
+        if (questions > replies) != (session.save_stop == "bound"):
+            raise ValueError("unanswered question disagrees with reply bound")
+        published = t1_dialogue.publications(session.events)
+        if bool(published) != session.wrote_record:
+            raise ValueError("publication and observed write disagree")
+        if session.step == "A" and len(published) == 1:
+            prior = published[0]
 
 
 def decode(data, stage):
@@ -48,6 +73,8 @@ def decode(data, stage):
         _check(isinstance(row["sessions"], list))
         logs.append(ChainLog(run, tuple(_session(s) for s in row["sessions"]), tuple(row["violations"]),
                              row["refused"], row["current_records"]))
+    for log in logs:
+        _dialogues(log)
     return logs
 
 

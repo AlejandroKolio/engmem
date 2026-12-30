@@ -136,8 +136,8 @@ def test_timeout_of_writer_and_failed_c_save_do_not_erase_a_good_c_answer():
     failed = replace(c, calls=(c.calls[0], replace(c.calls[1], returncode=1)), save_stop="failed")
     row = assess(replace(entry, sessions=(a, failed)))
     assert row["failed"] and row["correct"] and row["cost_usd"] == pytest.approx(.07)
-    row = assess(replace(entry, sessions=(timed,)))
-    assert row["failed"] and not row["correct"] and row["cost_usd"] is None
+    with pytest.raises(ValueError):
+        assess(replace(entry, sessions=(timed,)))
     with pytest.raises(ValueError):
         assess(replace(entry, sessions=(a,)))
 

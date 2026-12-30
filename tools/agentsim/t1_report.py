@@ -8,7 +8,7 @@ import secrets
 from dataclasses import asdict
 from pathlib import Path
 
-from agentsim import live, t1
+from agentsim import live, t1, t1_dialogue
 from agentsim.t1_records import ChainLog, assess, check_order
 
 MANIFEST = "private-manifest.json"
@@ -51,11 +51,13 @@ def prepare(logs: list[ChainLog], directory: Path):
     check_order(logs, "confirmatory")
     grades = [assess(log) for log in logs]
     rows, key = _blind(grades, [secrets.token_hex(12) for _ in _sample(grades)])
+    instructions = live.committed_instructions(t1.PRODUCT_REVISION)
+    if not instructions:
+        raise ValueError("frozen adjudication instructions unavailable")
     directory.mkdir(mode=0o700, parents=True, exist_ok=False)
     judge = directory / "judge"
     judge.mkdir(mode=0o700)
-    instructions = Path(live.REPO_ROOT, live.INSTRUCTIONS_PATH)
-    (judge / instructions.name).write_bytes(instructions.read_bytes())
+    (judge / Path(live.INSTRUCTIONS_PATH).name).write_bytes(instructions)
     (judge / live.AUDIT_FILE).write_bytes(_lines(rows))
     (directory / live.AUDIT_FILE).write_bytes(_lines(rows))
     (directory / live.AUDIT_KEY_FILE).write_bytes(_lines(key))
@@ -103,6 +105,7 @@ def _observations(logs, grades):
                 wrote_b=sum(s.wrote_record for s in sessions if s.step == "B"),
                 marked_previous=sum(s.marked_previous for s in sessions if s.step == "B"),
                 mentioned_change=sum(s.mentioned_change for s in sessions if s.step == "B"),
+                multiple_publications=sum(len(t1_dialogue.publications(s.events)) > 1 for s in sessions),
                 multiple_current=sum(log.current_records > 1 for log, _ in pairs),
                 current_records=[log.current_records for log, _ in pairs],
                 refused=sum(log.refused for log, _ in pairs),

@@ -29,6 +29,7 @@ class Session:
     wrote_record: bool = False
     marked_previous: bool = False
     mentioned_change: bool = False
+    events: tuple[dict, ...] = ()
 
     def cost(self):
         previous = 0
@@ -57,13 +58,12 @@ def check_order(logs, stage):
 def assess(log: ChainLog):
     run = log.run
     steps = "".join(s.step for s in log.sessions)
-    interrupted = log.sessions and any(c.returncode for c in log.sessions[-1].calls)
-    if not run.steps.startswith(steps) or not (steps == run.steps or log.refused or interrupted):
+    if not run.steps.startswith(steps) or (steps != run.steps and not log.refused):
         raise ValueError("unexpected session sequence")
     prices = []
     for session in log.sessions:
         calls = session.calls
-        if not calls or any(c.model != live.DEFAULT_MODEL and (c.model or not c.returncode) for c in calls):
+        if not calls or any(c.model != live.DEFAULT_MODEL and not (c.returncode and not c.model) for c in calls):
             raise ValueError("missing call or unexpected model")
         if run.arm == "E":
             if len(calls) == 1:

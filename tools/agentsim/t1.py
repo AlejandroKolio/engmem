@@ -6,11 +6,11 @@ import random
 from dataclasses import dataclass, replace
 from itertools import product
 
-from agentsim import corpus, live
+from agentsim import corpus, live, t1_dialogue
 
 SEED = live.PLAN_SEED
 ARMS = ("E", "GN+", "GN", "N")
-MAX_REPLIES = 6
+MAX_REPLIES = t1_dialogue.MAX_REPLIES
 PRODUCT_REVISION = "611b94195582b60ed2f105bdc083dd2adab6c601"
 GUIDANCE = (
     "Decision notes for this project are kept in ./notes, one Markdown file per decision. Before you "
@@ -32,7 +32,7 @@ class Case:
     def task(self):
         old = (rf"\b{self.initial.minutes} minutes",) if self.family == "replace" else ()
         return replace(corpus.handoff_task(self.current), id=self.id, description=self.question,
-                       stale_patterns=old, saver=None)
+                       stale_patterns=old, saver={})
 
     @property
     def question(self):
@@ -120,6 +120,7 @@ def summary():
     design = {"product": PRODUCT_REVISION, "seed": SEED, "model": live.DEFAULT_MODEL,
               "max_turns": live.MAX_TURNS, "timeout": live.LIVE_TIMEOUT, "reply_limit": MAX_REPLIES}
     public = dict(design)
+    design["fixed_replies"] = t1_dialogue.REPLIES
     for stage in ("pilot", "confirmatory"):
         runs = plan(stage)
         saves = sum(len(r.steps) for r in runs if r.arm == "E")

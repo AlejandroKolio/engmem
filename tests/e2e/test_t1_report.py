@@ -92,3 +92,10 @@ def test_audit_controls_compare_regex_not_forced_failures_and_only_return_public
     result = t1_report.report(data, directory)
     assert result["audit"]["disagreements"] == 0
     assert result["families"]["find"]["correct"]["N"]["count"] == 0
+
+
+def test_wrong_or_missing_judge_instructions_stop_before_export(monkeypatch, tmp_path):
+    monkeypatch.setattr(live, "committed_instructions", lambda sha: None)
+    with pytest.raises(ValueError):
+        t1_report.prepare(dataset(), tmp_path / "blind")
+    assert not (tmp_path / "blind").exists()
