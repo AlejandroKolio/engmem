@@ -97,8 +97,10 @@ def _primer_section(doc: Doc) -> Section | None:
     return None
 
 
-def _primer_excerpt(doc: Doc) -> str:
+def _primer_excerpt(doc: Doc, *, replacement: bool = False) -> str:
     section = _primer_section(doc)
+    if replacement and section is None:
+        section = next((s for s in split_sections(doc.body) if s.canonical == "decisions"), None)
     if section is None:
         return ""
     lines: list[str] = []
@@ -400,6 +402,7 @@ def _hit_block(
     checkout: SessionCheckout | None = None,
     strength: Strength | None = None,
     strict_scope: Scope | None = None,
+    replacement: bool = False,
 ) -> str:
     lines = [header, f"path: {_escape_controls(doc.path)}"]
     if show_repos:
@@ -411,7 +414,7 @@ def _hit_block(
         lines.append(f"matched: {why}")
     if strength is not None and strength.weak:
         lines.append(_weak_line(strength))
-    primer = _primer_excerpt(doc)
+    primer = _primer_excerpt(doc, replacement=replacement)
     for section_hit in (section_hits or [])[:SECTION_DISPLAY_MAX]:
         lines.append(_section_line(section_hit, _primer_for(doc, section_hit, primer)))
     if primer:
@@ -569,6 +572,7 @@ def render_search_results(
                 hit.doc, docs_by_id, header, _why_matched(hit) if show_query_terms else "",
                 hit.section_hits, show_repos, checkout,
                 strength=hit.strength if show_query_terms else None, strict_scope=strict_scope,
+                replacement=hit.named and bool(hit.doc.supersedes),
             )
         )
 
