@@ -159,9 +159,9 @@ def _check_runtime(nonce: str, explicit: str | None) -> int:
     return 0
 
 
-def _report_task_locks(explicit: str | None, store: Path) -> None:
+def _report_task_locks(store: Path) -> None:
     try:
-        locks = held_task_locks(explicit)
+        locks = held_task_locks(store)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"warning: checkpoint locks: not checked — {_escape_controls(exc)}")
         return
@@ -189,7 +189,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             print(f"error: checkpoint {_escape_controls(exc)}")
             return 1
         print(f"ok: checkpoint write: {_escape_controls(folder)} — lock and file created and removed")
-        _report_task_locks(args.store, folder.parent)
+        _report_task_locks(folder.parent)
         return 0
     if args.check_runtime is not None:
         if args.agent is not None or args.local or args.integrity:

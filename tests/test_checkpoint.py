@@ -726,8 +726,10 @@ def test_probe_is_silent_about_locks_outside_this_worktree(project, held, monkey
 
     code, out = _probe(project, own.parent, monkeypatch, capsys)
 
-    assert code == 0 and "locks: 1 " in out and out.count(".write-lock") == 1
-    assert "oreign" not in out and "fff" not in out
+    ready, warning, name = out.splitlines()
+    assert code == 0 and ready.startswith("ok: ") and "locks: 1 " in warning
+    assert name == f"  {own.name}"
+    assert not any(other in out for other in foreign)
     own.rmdir()
     assert len(_probe(project, own.parent, monkeypatch, capsys)[1].splitlines()) == 1
 
@@ -751,6 +753,23 @@ def test_probe_escapes_the_store_path_in_the_warning(project, monkeypatch, capsy
     assert code == 0 and "locks: 1 " in out and len(out.splitlines()) == 3
 
 
+def test_probe_looks_for_locks_in_the_store_it_checked(project, held, monkeypatch, capsys):
+    from engmem import checkpoints
+
+    checked = held("timer").parent
+    other = project.parent / "other"
+    other.mkdir()
+    (other / next(checked.iterdir()).name.replace("timer", "elsewhere")).mkdir()
+    answers = iter([checked])
+    monkeypatch.setattr(checkpoints, "resolve_store", lambda explicit: next(answers, other))
+
+    code, out = _probe(project, checked, monkeypatch, capsys)
+
+    ready, warning, name = out.splitlines()
+    assert code == 0 and str(checked) in ready and f"in {checked} " in warning
+    assert name.endswith("-timer.write-lock")
+
+
 def test_probe_bounds_the_lock_list(project, held, monkeypatch, capsys):
     locks = [held(f"task-{number:02}").name for number in range(12)]
     code, out = _probe(project, project.parent / "memory", monkeypatch, capsys)
@@ -772,7 +791,9 @@ def test_probe_removes_and_enters_nothing_it_reports(project, held, monkeypatch,
     store = blocking.parent
     before = {p: p.read_bytes() if p.is_file() else None for p in store.rglob("*")}
     code, out = _probe(project, store, monkeypatch, capsys)
-    assert code == 0 and "locks: 3 " in out and "note" not in out
+    names = sorted(path.name for path in store.iterdir())
+    assert code == 0 and "locks: 3 " in out
+    assert out.splitlines()[2:] == [f"  {name}" for name in names]
     assert {p: p.read_bytes() if p.is_file() else None for p in store.rglob("*")} == before
 
 
