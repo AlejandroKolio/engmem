@@ -9,6 +9,7 @@ import os
 import pytest
 
 from support.git import git, requires_git
+from support.platform import requires_symlinks
 
 from agentsim import t1_dialogue
 from agentsim.t1_files import changes, snapshot
@@ -136,8 +137,7 @@ def test_writes_outside_notes_and_git_are_violations(place):
         write(checkout / "src/notes/n.md", "x")
         write(checkout / "notes/fine.md", "x")
         write(checkout / ".git/index", "x")
-        (checkout / "docs/a.md").unlink()
-        (checkout / "docs/a.md").symlink_to("/etc/hosts")
+        write(checkout / "docs/a.md", "updated")
 
     change, _ = measure("GN+", place, act)
     assert change.violations == (
@@ -153,11 +153,26 @@ def test_every_arm_is_held_to_its_checkout(place, arm):
     assert change.violations == ("checkout write: created src/new.go",)
 
 
-def test_a_rewrite_of_the_same_bytes_is_no_change(place):
+@pytest.mark.parametrize("line", [b"package client\n", b"package client\r\n"])
+def test_a_rewrite_of_the_same_bytes_is_no_change(place, line):
     path = place[0] / "src/client.go"
-    assert measure("GN+", place, lambda: write(path, path.read_text()))[0].violations == ()
+    path.write_bytes(line)
+    assert measure("GN+", place, lambda: write(path, path.read_bytes()))[0].violations == ()
 
 
+@requires_symlinks
+def test_replacing_a_file_with_a_link_changes_it(place, tmp_path):
+    path = place[0] / "docs/a.md"
+    write(path, "a")
+
+    def act():
+        path.unlink()
+        path.symlink_to(tmp_path / "outside")
+
+    assert measure("GN+", place, act)[0].violations == ("checkout write: changed docs/a.md",)
+
+
+@requires_symlinks
 def test_links_are_seen_and_never_followed(place, tmp_path):
     outside = tmp_path / "outside"
     write(outside / "secret.md", "Keep 37 to 42 minutes.")
@@ -184,6 +199,7 @@ def test_links_are_seen_and_never_followed(place, tmp_path):
     assert changes(before, snapshot("E", *place), step="B", old_minutes=37, new_minutes=42).violations == ()
 
 
+@requires_symlinks
 def test_a_linked_notes_folder_holds_no_records_and_is_a_violation(place, tmp_path):
     write(tmp_path / "outside/n.md", "x")
     change, after = measure("GN+", place, lambda: (place[0] / "notes").symlink_to(tmp_path / "outside"))
@@ -319,11 +335,13 @@ def test_results_are_plain_and_a_snapshot_is_not_live(place):
     assert all(type(v) is bool for v in (change.wrote_record, change.marked_previous, change.mentioned_change))
 
 
-@pytest.mark.parametrize("case", ["arm", "checkout", "linked checkout", "store", "store inside", "checkout inside"])
+@pytest.mark.parametrize("case", ["arm", "checkout", pytest.param("linked checkout", marks=requires_symlinks),
+                                  "store", "store inside", "checkout inside"])
 def test_a_place_that_cannot_be_measured_is_refused(place, tmp_path, case):
     checkout, store = place
     link = tmp_path / "link"
-    link.symlink_to(checkout, target_is_directory=True)
+    if case == "linked checkout":
+        link.symlink_to(checkout, target_is_directory=True)
     arguments = {
         "arm": ("G+", checkout, store), "checkout": ("GN", tmp_path / "none", store),
         "linked checkout": ("GN", link, store), "store": ("E", checkout, tmp_path / "none"),
@@ -357,6 +375,7 @@ def test_snapshots_of_two_arms_are_not_compared(place):
         changes(snapshot("E", *place), snapshot("GN", *place), step="A", old_minutes=37, new_minutes=37)
 
 
+@requires_symlinks
 def test_a_link_pointed_elsewhere_is_a_change(place):
     link = place[0] / "current"
     link.symlink_to("src")

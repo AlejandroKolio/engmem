@@ -13,7 +13,7 @@ pytestmark = pytest.mark.e2e
 
 
 def test_policy_is_default_deny_and_paths_are_parameters(tmp_path):
-    root = tmp_path / 'sandbox "quoted"'
+    root = tmp_path / ("sandbox 'quoted'" if os.name == "nt" else 'sandbox "quoted"')
     root.mkdir()
     checkout = root / "work" / "repo"
     checkout.mkdir(parents=True)

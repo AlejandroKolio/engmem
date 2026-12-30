@@ -8,6 +8,32 @@ in a separate worktree. Never mount it, the answer key or the logs in a particip
 For a separate product installation and offline check of the actual
 Git, date, ripgrep and EngMem commands, see the [tool check](t1-bundle.md).
 
+## Use the frozen experiment checkout
+
+The regular test suite runs against the current product. Collection and
+registration deliberately reject newer product sources. For the original
+experiment use the following exact harness revision, which contains P0
+and the evaluation code. In a clone of AlejandroKolio/engmem with the
+usual GitHub remote, choose a new worktree directory outside the checkout.
+Fetch the full experiment history if the commit is missing. Shallow CI
+checkouts are sufficient for tests but cannot establish the freeze.
+
+```sh
+harness=9f7b7e04827d55a4f125ca64ad2a1b3231297f44
+git fetch origin "$harness"
+git worktree add --detach ../engmem-t1-frozen "$harness"
+cd ../engmem-t1-frozen
+git merge-base --is-ancestor 611b94195582b60ed2f105bdc083dd2adab6c601 HEAD
+uv sync --locked --managed-python --python 3.11 --group dev
+```
+
+Keep the worktree and its common Git directory for both stages. Do not
+reuse a different clone's attempt ledger. Use the original P0 wheel with
+the digest in `t1_wheel.py`. A wheel built from the current product can
+share its version number and still fail verification. Run the following
+checks in that isolated worktree. No test on the current product counts
+as a pilot result.
+
 ## Machine check and registration
 
 Two further commands run offline. The first requires macOS and permission to
