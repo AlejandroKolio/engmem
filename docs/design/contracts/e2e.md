@@ -122,9 +122,10 @@ scored on. A policy that is wrong for engmem stays wrong in the report.
 - **Relevance.** A result of the task query is relevant when its visible text shows at least two
   distinct query terms. A result of the component query (below) is relevant when it shows one
   component name, since an identifier is specific. A camelCase term counts when all its parts
-  show. The `path:` line engmem prints for a result is not part of its visible text: it names the
-  sandbox, not the document. The rule is lexical: it cannot reject a document that shares the words
-  and answers another question.
+  show. Exclude the sandbox path line and stop collecting result blocks at the first
+  omitted-result count, citation list or store scoreboard. Read the citation list separately
+  to retain the references. Warnings inside result blocks still count as visible text.
+  The lexical rule may accept a document that shares the words and answers another question.
 - **Second search.** Only when the first shows no relevant result: the names of the files the
   task touches, as the agent sees them in its checkout. At most two searches. `paste` never runs
   it: each search costs the user a round trip, and the template asks for one.
