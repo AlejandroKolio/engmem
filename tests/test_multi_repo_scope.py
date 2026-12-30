@@ -531,7 +531,7 @@ def test_a_capped_row_keeps_its_session_and_measures_the_same_result(store, caps
     assert row["session_id"] == "sess-7"
     assert row["context_bytes"] == len(rendered.text.encode("utf-8"))
     assert rendered.text in out
-    assert (row["query_truncated"], row["scope"]["repos_truncated"]) == (True, True)
+    assert row["scope"]["repos_truncated"] is True
     assert row["scope"]["repos_total"] == len(names)
     assert row["scope"]["n_searched"] == 2
 

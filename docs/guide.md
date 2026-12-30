@@ -29,7 +29,7 @@ on it. This step runs in research mode only; in daily mode, the default, it is s
 (see "Daily or research mode" below).
 
 **2. Search, on the record.** Unless [logging is skipped](#sensitive-input),
-a lexical search tries to record the query, matches and ranked result size in
+a lexical search tries to record the matches and ranked result size, not your query, in
 `telemetry.jsonl`. A separate [cost report](#measure-gate-1-telemetry-feedback-and-cost)
 counts the full text of recorded responses.
 
@@ -898,7 +898,7 @@ and five distinct documents to read, including related documents.
 
 A useful result, an error, an exact request or manual copy and paste ends this
 lookup. Running one CLI command yourself still makes one search. Each logged call
-records its own query in local telemetry. Engmem calls no translation service.
+adds its own row to local telemetry, without the query. Engmem calls no translation service.
 After upgrading, rerun `engmem install` with the original options and start a
 new agent session to refresh the instructions. Restart MCP clients that cache
 tool descriptions.

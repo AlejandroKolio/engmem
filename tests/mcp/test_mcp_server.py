@@ -1110,7 +1110,6 @@ def test_tools_call_writes_a_telemetry_line(store):
 
     rows = rpc.telemetry_lines(store)
     assert len(rows) == 1
-    assert rows[0]["query"] == "WidgetCache"
     assert rows[0]["result"] == "hit"
     assert rows[0]["surfaced"] == ["20260101-widget-cache"]
 

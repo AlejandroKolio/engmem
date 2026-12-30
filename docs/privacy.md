@@ -51,8 +51,11 @@ A match or an unavailable check blocks these writes before staging or appending.
 See [how to correct a refusal](guide.md#sensitive-input). Search and read still
 run locally with the requested scope. The warning `logging skipped` means this
 request adds no telemetry or cost row, even on a search-only MCP bridge. The
-next clean request follows the usual logging rules. A normal search log can
-include your query, repository names and session ID in plain text.
+next clean request follows the usual logging rules. A search log row never
+holds your query. It keeps the IDs of the records shown, which of them the query named,
+the requested repository names and the session ID in plain text. Rows written by
+earlier versions still contain queries, and engmem does not rewrite them. To drop them,
+edit or delete `telemetry.jsonl` yourself. A store under Git also keeps them in its history.
 
 Existing records stay as they are. Search results, reads, checkpoint resumes,
 exports, backfills and supersession can still expose or copy old credentials.

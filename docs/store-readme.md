@@ -13,7 +13,8 @@ their reasons, rejected alternatives, landmines) in `sessions/`, plus what the e
 (https://github.com/AlejandroKolio/engmem) records around them. It's populated by the tool at
 the end of each task and read back by it at the start of the next one.
 
-- `telemetry.jsonl` — one line per search: the query, what surfaced, bytes of context spent.
+- `telemetry.jsonl` — one line per search: what surfaced, which of it the query named by id,
+  bytes of context spent; never the query itself.
 - `versions/<id>/` — an exact copy of each document version a search or `engmem read` showed,
   so a Reuse Log quote can later be checked against the text it was taken from.
   `versions/.gitattributes` stops git from rewriting the copies' line endings; keep it.
@@ -27,8 +28,8 @@ left by a sync tool. Compare them, keep the current one as `<id>.md` and move th
 `sessions/`. engmem uses neither until then.
 
 When you remove a fact from the store, delete the document's `versions/<id>/` too, and any
-`feedback.jsonl` line whose decision or source repeats it; `telemetry.jsonl` keeps the queries
-that were typed. `cost.jsonl` holds no text from the documents.
+`feedback.jsonl` line whose decision or source repeats it; `telemetry.jsonl` lines
+written by engmem 0.6.0 and earlier keep the queries that were typed. `cost.jsonl` holds no text from the documents.
 
 ## Owner
 
