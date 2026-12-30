@@ -669,3 +669,19 @@ def test_unowned_search_cannot_prove_recall_even_with_working_code(real_store, t
     assert code == 1 and "PASS" not in out
     assert "ok: acceptance check:" in out and "ok: record:" in out
     assert "missing: recall" in out and "check the transcript" in out
+
+
+@pytest.mark.parametrize("repo,expected", [("Workspace", True), ("other", False)])
+def test_recall_matches_the_demo_repo_like_search(tmp_path, repo, expected):
+    from engmem.walkthrough import Layout, _recall_check
+    from engmem.spine import load_store
+
+    layout = Layout.under(tmp_path)
+    sessions = layout.store / "sessions"
+    sessions.mkdir(parents=True)
+    _save_fixture(tmp_path)
+    records = load_store(sessions).docs
+    _write(sessions / f"{RECALL_SESSION}.md",
+           f"---\nid: {RECALL_SESSION}\nstatus: draft\nrepos: [{repo}]\n---\n")
+    _telemetry(tmp_path, {"session_id": RECALL_SESSION, "surfaced": [FIXTURE_ID]})
+    assert _recall_check(layout, records)[1].passed is expected

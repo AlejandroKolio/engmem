@@ -37,6 +37,7 @@ from engmem.install import _ensure_store
 from engmem.mcp_clients import shell_argument
 from engmem.user_files import SetupError
 from engmem.runtime import fail
+from engmem.scoring import repo_key
 from engmem.spine import Doc, linked_repos, load_store
 from engmem.telemetry import read_session_rows
 
@@ -322,7 +323,7 @@ def _recall_check(layout: Layout, records: list[Doc]) -> tuple[Doc | None, Check
     attributed = {
         doc.id for doc in sessions.docs
         if doc.id not in sessions.duplicate_ids and doc.status in {"active", "draft"}
-        and layout.workspace.name in linked_repos(doc)
+        and repo_key(layout.workspace.name) in map(repo_key, linked_repos(doc))
     }
     recalls = sorted(
         (session, record.id)
