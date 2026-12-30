@@ -43,13 +43,17 @@ def project(tmp_path, monkeypatch):
     return root
 
 
-def cli(root, *args, note="", error=False, store=None):
+def _run_cli(root, *args, note="", store=None):
     store = store or root.parent / "memory"
-    result = subprocess.run(
+    return subprocess.run(
         [sys.executable, "-m", "engmem.cli", *args, "--store", str(store)],
         cwd=root, input=note.encode(), capture_output=True, timeout=20,
         env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
     )
+
+
+def cli(root, *args, note="", error=False, store=None):
+    result = _run_cli(root, *args, note=note, store=store)
     out = result.stdout.decode().replace("\r\n", "\n")
     assert result.returncode == (2 if error else 0), (out, result.stderr)
     if error:
@@ -820,12 +824,7 @@ def test_of_several_agents_reopening_one_revision_exactly_one_succeeds(project):
     current = _closed(project)
 
     def reopen(_):
-        return subprocess.run(
-            [sys.executable, "-m", "engmem.cli", "checkpoint", "timer", "--reopen", current,
-             "--store", str(project.parent / "memory")],
-            cwd=project, input=NOTE.encode(), capture_output=True,
-            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
-        )
+        return _run_cli(project, "checkpoint", "timer", "--reopen", current, note=NOTE)
 
     with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(reopen, range(4)))
