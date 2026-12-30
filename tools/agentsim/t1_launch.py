@@ -67,12 +67,7 @@ def pilot_evidence(directory, registration):
         raise ValueError("expected a complete pilot")
     limits = accounting["limits"]
     balance = Decimal(str(limits["budget_usd"])) - Decimal(str(limits["judging_usd"]))
-    for log in t1_offline.decode(batch, "pilot"):
-        for session in log.sessions:
-            cost = session.cost()
-            if cost is None:
-                raise ValueError("pilot balance includes an unpriced session")
-            balance -= Decimal(str(cost))
+    balance -= t1_records.billed_total(t1_offline.decode(batch, "pilot"))
     try:
         recorded = Decimal(str(accounting.get("remaining")))
     except InvalidOperation:

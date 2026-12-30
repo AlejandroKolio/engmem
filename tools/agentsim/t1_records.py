@@ -89,11 +89,21 @@ def assess(log: ChainLog):
                 run_id=f"{run.case.id}/{run.arm}", contaminated=contaminated, failed=failed)
 
 
+def billed_total(logs: list[ChainLog]) -> Decimal:
+    total = Decimal(0)
+    for log in logs:
+        for session in log.sessions:
+            cost = session.cost()
+            if cost is None:
+                raise ValueError("pilot balance includes an unpriced session")
+            total += Decimal(str(cost))
+    return total
+
+
 def pilot(logs: list[ChainLog], *, budget: float, judging: float):
     if not _amount(budget) or not budget or not _amount(judging):
         raise ValueError("a positive budget and a nonnegative adjudication estimate are required")
     check_order(logs, "pilot")
-    costs = []
     for log in logs:
         row = assess(log)
         if row["contaminated"] or row["cost_usd"] is None or not row["answer"]:
@@ -103,8 +113,7 @@ def pilot(logs: list[ChainLog], *, budget: float, judging: float):
         if log.run.arm == "E":
             if any(s.save_stop != "final" for s in log.sessions) or log.sessions[-1].lookups < 1:
                 raise ValueError("pilot save unfinished or C did not look up the record")
-        costs.append(row["cost_usd"])
-    spent = sum(Decimal(str(cost)) for cost in costs)
+    spent = billed_total(logs)
     estimate = 40 * spent + Decimal(str(judging))
     return dict(pilot_usd=float(spent), projected_usd=float(estimate),
                 within_budget=estimate <= 200 and spent + estimate <= Decimal(str(budget)))

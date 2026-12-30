@@ -130,3 +130,13 @@ def test_unconfirmed_last_call_reserves_one_ceiling_even_if_transport_raises():
     assert meter.totals == {"session": Decimal(".15")}
     with pytest.raises(ValueError, match="no confirmed bill"):
         meter.check_complete()
+
+
+def test_pilot_projection_and_opening_balance_use_unrounded_session_bills():
+    data = batch("pilot")
+    row = next(item for item in data["chains"] if item["arm"] == "GN+")
+    row["sessions"][0]["calls"][0]["usage"]["total_cost_usd"] = .010000000000000002
+    meter = t1_control.open_stage("confirmatory", settings(), data)
+    assert meter.remaining == Decimal("47.679999999999999998")
+    with pytest.raises(ValueError, match="projected cost"):
+        t1_control.open_stage("confirmatory", settings(budget_usd=15.12), data)

@@ -87,10 +87,11 @@ def open_stage(stage: str, limits: Limits, pilot=None) -> Meter:
         return Meter(limits, remaining)
     if stage != "confirmatory" or pilot is None:
         raise ValueError("confirmatory requires a completed pilot and pilot requires a fresh batch")
-    result = t1_records.pilot(t1_offline.decode(pilot, "pilot"), budget=limits.budget_usd, judging=limits.judging_usd)
+    logs = t1_offline.decode(pilot, "pilot")
+    result = t1_records.pilot(logs, budget=limits.budget_usd, judging=limits.judging_usd)
     if not result["within_budget"]:
         raise ValueError("projected cost exceeds the approved budget or protocol cap")
-    return Meter(limits, min(remaining - Decimal(str(result["pilot_usd"])),
+    return Meter(limits, min(remaining - t1_records.billed_total(logs),
                              Decimal(200) - Decimal(str(limits.judging_usd))), reserve_missing=True)
 
 
