@@ -485,3 +485,11 @@ def test_identical_copies_elsewhere_do_not_block_a_decision(store, capsys, monke
     args = ("draft", "complete", DOC_ID, "--expected-version", _version_in(out))
     code, message = _cli(capsys, monkeypatch, store, _with_decisions(_ONE), *args)
     assert code == 0, message
+
+
+def test_unreadable_store_blocks_decision_check_without_blaming_new_content(store):
+    (store / "sessions" / "broken.md").write_bytes(b"\xff")
+    drafts.create_draft(store, DOC_ID, DRAFT, drafts.CLI)
+    version = version_of((store / "sessions" / f"{DOC_ID}.md").read_bytes())
+    with pytest.raises(drafts.WriteRefused, match="cannot validate decisions.*broken.md"):
+        drafts.complete_draft(store, DOC_ID, _with_decisions(_ONE), version, drafts.CLI)
