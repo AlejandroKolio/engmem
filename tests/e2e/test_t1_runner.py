@@ -244,3 +244,39 @@ def test_bad_annotation_can_be_fixed_before_reply_without_another_provider_call(
     assert json.loads((out / "label-002.json").read_bytes())["kind"] == "final"
     assert json.loads((out / "label-002-corrected.json").read_bytes())["kind"] == "message"
     assert all(c[0] == "No new decision." for c in corrections)
+
+
+@pytest.mark.parametrize("arm", t1.ARMS)
+def test_transport_does_not_inherit_the_harness_or_host_search_path(tmp_path, monkeypatch, arm):
+    import os
+
+    monkeypatch.setenv("PATH", str(tmp_path / "personal-bin") + os.pathsep + os.environ["PATH"])
+    box, _ = t1_runner._prepare(tmp_path / "sandbox", example(arm))
+    assert box.env["PATH"] == os.defpath
+    assert box.env["GIT_OPTIONAL_LOCKS"] == "0"
+    assert box.env["GIT_TERMINAL_PROMPT"] == "0"
+
+
+@pytest.mark.parametrize("filename,refuse", [("memory/decision.md", True), ("transcript.jsonl", False)])
+def test_shared_home_distinguishes_carried_memory_from_a_logged_transcript_read(tmp_path, filename, refuse):
+    starts = []
+
+    def fixture(box, checkout, request):
+        path = box.home / ".claude" / "projects" / "example" / filename
+        starts.append(request)
+        if len(starts) == 1:
+            path.parent.mkdir(parents=True)
+            path.write_text("synthetic")
+            return answer("a", "writer")
+        assert path.is_file()
+        read = dict(type="tool_use", id="read", name="Read", input={"file_path": str(path)})
+        return answer(str(len(starts)), "ANSWER: unknown", tools=[read])
+
+    row = t1_runner.collect_chain(example("GN"), tmp_path / "private", fixture, label)
+    assert row["refused"] is refuse
+    if refuse:
+        assert len(starts) == 1 and "carried memory" in row["violations"][0]
+    else:
+        assert len(starts) == 3
+        assert all(session["memory_read"] for session in row["sessions"][1:])
+        assert any(live.MEMORY_READ in issue for issue in row["violations"])

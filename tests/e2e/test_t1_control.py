@@ -140,3 +140,27 @@ def test_pilot_projection_and_opening_balance_use_unrounded_session_bills():
     assert meter.remaining == Decimal("47.679999999999999998")
     with pytest.raises(ValueError, match="projected cost"):
         t1_control.open_stage("confirmatory", settings(budget_usd=15.12), data)
+
+
+@pytest.mark.parametrize("code", [125, 127])
+@pytest.mark.parametrize("stage", ["pilot", "confirmatory"])
+def test_failed_transport_never_releases_the_ceiling_on_partial_output(tmp_path, code, stage):
+    import json
+
+    out = tmp_path / "private"
+    sent = []
+
+    def fixture(box, checkout, request):
+        sent.append(request)
+        return replace(answer("unconfirmed", "partial", .01), returncode=code)
+
+    pilot = batch("pilot") if stage == "confirmatory" else None
+    with pytest.raises(RuntimeError, match="transport"):
+        t1_control.collect(stage, out, fixture, lambda _: ("message", None), settings(), pilot=pilot)
+    accounting = json.loads((out / "accounting.json").read_text())
+    assert len(sent) == 1
+    assert accounting["unpriced_calls"] == 1
+    assert Decimal(accounting["remaining"]) == Decimal("47.5" if stage == "pilot" else "47.18")
+    assert str(code) in accounting["stop"]
+    assert len(list(out.glob("*/call-001.json"))) == 1
+    assert not list(out.glob("*/snapshot-001.json")) and not (out / "ready.json").exists()

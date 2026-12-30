@@ -175,6 +175,43 @@ There is no provider or live launch in the rehearsal.
   corrected labels are both archived. There is no second provider call for
   correction. With no operator or another malformed label, collection stops.
 
+### Boundary between the controller and the isolator
+
+After fixture setup, the transport receives the platform default executable
+search path (`/bin:/usr/bin` on macOS), with Git optional locks and terminal
+prompts disabled. The isolator executable is absolute. It must supply a
+private client runtime and, for E, a read-only product installation from
+the frozen revision. Validate its identity and dependencies before launch.
+Do not expose the controller's editable install, repo, parent PATH, answer
+generator or key to the client. A cleaned search path does not restrict
+file access by itself.
+
+The working directory is the checkout. The parent of the sandbox HOME is
+the fixture root. Never mount that whole root. Enforce scopes from the
+exact tool list, even when a directory exists on disk. Only
+`Bash(engmem:*)` authorizes the private store for EngMem. Only
+`Write(./notes/**)` authorizes creating notes, and only `Edit(./notes/**)`
+enables the editing tool. The absence of Edit cannot by itself prevent an
+overwrite using Write. Direct store reads still require transcript checks.
+
+The protocol shares one HOME per chain. A new session must not implicitly
+ingest earlier conversations or automatically create project memories.
+Preserve the current client session for a resume. Keep a real client test
+for unexpected automatic context before admission. Created or modified
+memory files refuse the next session. A transcript alone does not refuse
+it. A logged agent-memory read after the first session counts against C.
+Do not delete project evidence before the controller checks it. An
+unlogged read by the client itself cannot be detected from tool events.
+
+The external isolator must stop all descendants, including any that detach,
+and terminate remote work within the call limits. The controller checks
+only its process group. Codes 125 and 127 interrupt the stage before the
+next snapshot. The raw response stays archived. Any apparent bill in that
+response is unconfirmed, so the full ceiling stays reserved and the call
+remains unpriced. Inspect the provider's final billing separately.
+
+### Cost accounting
+
 The controller reserves the single-call ceiling before each request and
 subtracts increments of the cumulative session bill. A missing pilot bill
 stops spending. In confirmatory, charge the full ceiling to the internal

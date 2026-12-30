@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
@@ -9,6 +10,9 @@ from pathlib import Path
 
 from agentsim import live, t1, t1_capture, t1_chain, t1_dialogue, t1_files, t1_offline, t1_records
 from agentsim.sandbox import Completed, Sandbox, check_allowed
+
+
+TRANSPORT_FAILURES = (125, 127)
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,7 @@ def _prepare(root, run):
             raise ValueError("the E arm requires daily mode")
     elif run.arm != "N":
         (checkout / "notes").mkdir()
+    box.env.update(PATH=os.defpath, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
     return box, checkout
 
 
@@ -86,7 +91,7 @@ class _Collector:
             self.calls += 1
             _write(self.private / f"call-{self.calls:03}.json",
                    dict(step=step, request=asdict(request), response=asdict(done)))
-            if done.returncode in (125, 127):
+            if done.returncode in TRANSPORT_FAILURES:
                 raise RuntimeError(f"T1 transport unavailable or not quiescent ({done.returncode})")
             after = self.snapshot()
             _write(self.private / f"snapshot-{self.calls:03}.json", asdict(after))

@@ -54,6 +54,9 @@ class Meter:
             self.remaining -= ceiling
             self.unpriced_calls += 1
             done = transport(box, checkout, replace(request, max_usd=self.limits.per_call_usd))
+            if done.returncode in t1_runner.TRANSPORT_FAILURES:
+                self.stopped = f"unconfirmed transport exit {done.returncode}"
+                return done
             raw = live.claude_usage(done.stdout).get("total_cost_usd")
             session = live.claude_session(done.stdout)
             if session and ((request.resume and request.resume != session)
