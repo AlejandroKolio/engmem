@@ -13,6 +13,7 @@ pytestmark = pytest.mark.e2e
 
 @pytest.fixture
 def isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(t1_launch.t1_runtime, "required", lambda: False)
     binary = tmp_path / "dummy"
     binary.write_text("fixture only")
     binary.chmod(0o700)

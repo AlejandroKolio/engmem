@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import engmem
-from agentsim import live, t1, t1_control, t1_offline, t1_process, t1_records, t1_report, t1_runner
+from agentsim import live, t1, t1_control, t1_offline, t1_process, t1_records, t1_report, t1_runner, t1_runtime
 from agentsim.sandbox import ENGMEM_BIN, REPO_ROOT, check_allowed
 from agentsim.t1_operator import Operator
 
@@ -31,15 +31,19 @@ def revision():
     return git("rev-parse", "HEAD")
 
 
+def _isolator(path):
+    if path is None:
+        return None, None
+    if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError("supply an absolute path to the executable isolator")
+    binary = path.resolve(strict=True)
+    with binary.open("rb") as stream:
+        return str(binary), hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def template(isolator: Path | None):
-    binary = digest = None
-    if isolator is not None:
-        if not isolator.is_absolute() or not isolator.is_file() or not os.access(isolator, os.X_OK):
-            raise ValueError("supply an absolute path to the executable isolator")
-        binary = str(isolator.resolve(strict=True))
-        with open(binary, "rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return dict(harness=revision(), isolator=binary, isolator_sha256=digest, model=live.DEFAULT_MODEL,
+    binary, digest = _isolator(isolator)
+    return dict(harness=revision(), runtime=None, isolator=binary, isolator_sha256=digest, model=live.DEFAULT_MODEL,
                 judge=t1_report.JUDGE, limits=dict(cutoff=None, budget_usd=None, judging_usd=None,
                                                  per_call_usd=None, product=t1.PRODUCT_REVISION,
                                                  plan_sha256=t1.summary()["plan_sha256"]))
@@ -50,14 +54,14 @@ def _registration(data):
         raise ValueError("an approved isolator is required")
     expected = template(Path(data["isolator"]))
     limits = t1_control.Limits(**data["limits"])
-    if data != dict(expected, limits=data["limits"]):
+    if data != dict(expected, limits=data["limits"], runtime=data.get("runtime")):
         raise ValueError("registration differs from this build, isolator or pinned models")
     return limits
 
 
 def pilot_evidence(directory, registration):
     directory = check_allowed(directory)
-    if json.loads((directory / "registration.json").read_bytes()) != registration:
+    if _read(directory / "registration.json") != registration:
         raise ValueError("pilot registration differs")
     accounting = json.loads((directory / "accounting.json").read_bytes())
     if accounting["limits"] != registration["limits"] or accounting["stop"] or accounting["unpriced_calls"]:
@@ -88,7 +92,9 @@ def _claim(stage, registration, directory):
     limits = registration["limits"].copy()
     for name in ("budget_usd", "judging_usd", "per_call_usd"):
         limits[name] = str(Decimal(str(limits[name])).normalize())
-    canonical = json.dumps(dict(registration, limits=limits), sort_keys=True, allow_nan=False)
+    identity = dict(registration, limits=limits)
+    identity.pop("runtime", None)
+    canonical = json.dumps(identity, sort_keys=True, allow_nan=False)
     key = hashlib.sha256(canonical.encode()).hexdigest()
     ledger = _ledger()
     ledger.mkdir(mode=0o700, exist_ok=True)
@@ -119,23 +125,52 @@ def _shutdown_signals():
             signal.signal(number, handler)
 
 
+def _read(path):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate key in T1 registration or report")
+        return obj
+
+    return json.loads(path.read_bytes(), object_pairs_hook=unique)
+
+
+def _check(args):
+    data = template(args.isolator)
+    if args.runtime_report:
+        data["runtime"] = _read(args.runtime_report)
+        t1_runtime.admit(data["runtime"], data["harness"])
+    return data
+
+
 def _run(args):
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise ValueError("the operator needs a terminal on stdin and stderr")
-    data = json.loads(args.registration.read_bytes())
+    data = _read(args.registration)
     limits = _registration(data)
+    report = data["runtime"]
+    t1_runtime.admit(report, data["harness"])
     pilot = pilot_evidence(args.pilot, data) if args.stage == "confirmatory" else None
     transport = t1_process.make_transport(Path(data["isolator"]))
     operator = Operator(sys.stdin, sys.stderr)
 
+    def prepare_call(box, request):
+        prepared = t1_runtime.prepare(report, box, request) if report is not None else box
+        if _isolator(Path(data["isolator"])) != (data["isolator"], data["isolator_sha256"]):
+            raise ValueError("isolator changed before the next request")
+        return prepared
+
     def verify(index):
         _registration(data)
+        if report is not None:
+            t1_runtime.check_files(report)
         if index == 0:
             _claim(args.stage, data, args.out)
 
     with _shutdown_signals():
         path = t1_control.collect(args.stage, args.out, transport, operator.label, limits, pilot=pilot,
-                                  correct_label=operator.correct_label, registration=data, verify=verify)
+                                  correct_label=operator.correct_label, registration=data, verify=verify,
+                                  prepare_call=prepare_call)
     result = {"stage": args.stage, "archive": str(path)}
     if args.stage == "pilot":
         logs = t1_offline.decode(json.loads(path.read_bytes()), "pilot")
@@ -146,7 +181,9 @@ def _run(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="stage", required=True)
-    commands.add_parser("check").add_argument("--isolator", type=Path)
+    check = commands.add_parser("check")
+    check.add_argument("--isolator", type=Path)
+    check.add_argument("--runtime-report", type=Path)
     for stage in ("pilot", "confirmatory"):
         cmd = commands.add_parser(stage, allow_abbrev=False)
         cmd.add_argument("--registration", type=Path, required=True)
@@ -157,7 +194,7 @@ def main(argv=None):
             cmd.add_argument("--pilot", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        result = template(args.isolator) if args.stage == "check" else _run(args)
+        result = _check(args) if args.stage == "check" else _run(args)
         print(json.dumps(result, indent=2, allow_nan=False))
     except (OSError, OverflowError, ValueError, RuntimeError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         parser.error(ascii(str(error)))

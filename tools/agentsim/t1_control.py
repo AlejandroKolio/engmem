@@ -42,7 +42,7 @@ class Meter:
         if self.stopped:
             raise ValueError(self.stopped)
 
-    def guard(self, transport):
+    def guard(self, transport, *, prepare_call=None):
         def invoke(box, checkout, request):
             self.check_complete()
             ceiling = Decimal(str(self.limits.per_call_usd))
@@ -50,6 +50,8 @@ class Meter:
                 raise ValueError("not enough budget to reserve one more call")
             if request.resume and request.resume not in self.totals:
                 raise ValueError("unknown session counter")
+            if prepare_call is not None:
+                box = prepare_call(box, request)
             self.stopped = "no confirmed bill for previous call"
             self.remaining -= ceiling
             self.unpriced_calls += 1
@@ -99,7 +101,7 @@ def open_stage(stage: str, limits: Limits, pilot=None) -> Meter:
 
 
 def collect(stage: str, directory: Path, transport, label, limits: Limits, *, pilot=None, correct_label=None,
-            registration=None, verify=None):
+            registration=None, verify=None, prepare_call=None):
     meter = open_stage(stage, limits, pilot)
 
     def record(stop):
@@ -114,6 +116,6 @@ def collect(stage: str, directory: Path, transport, label, limits: Limits, *, pi
     def interrupted(error):
         record(meter.stopped or type(error).__name__)
 
-    return t1_runner.collect_stage(stage, directory, meter.guard(transport), label,
+    return t1_runner.collect_stage(stage, directory, meter.guard(transport, prepare_call=prepare_call), label,
                                    check_complete=finish, correct_label=correct_label, registration=registration,
                                    verify=verify, on_interrupt=interrupted)

@@ -227,7 +227,10 @@ def main():
     report = exercise(args.target, manifest, args.rg)
     if t1_launch.revision() != revision:
         raise RuntimeError("controller revision changed during check")
-    print(json.dumps(dict(report, revision=revision), indent=2))
+    target = args.target.resolve(strict=True)
+    paths = dict(target=target, wheel=args.wheel.resolve(strict=True), engmem=target / "bin/engmem",
+                 git=t1_macos._apple_git(), date=Path("/bin/date"), rg=args.rg.resolve(strict=True))
+    print(json.dumps(dict(report, revision=revision, paths={k: str(v) for k, v in paths.items()}), indent=2))
 
 
 if __name__ == "__main__":
