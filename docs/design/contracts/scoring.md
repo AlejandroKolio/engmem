@@ -559,8 +559,8 @@ typing:
 - Every field by type (`_PAYLOAD_FIELD_TYPES`), with `bool` excluded from the int fields:
   `isinstance(True, int)` holds, and an `index` of `true` renders the locator `§True-notes`.
   A frequency table that arrived as a list would have `Counter` count its elements and rank on
-  a plausible index of all-ones; a non-string `body` reaches `output._section_snippet` and
-  dies there.
+  a plausible index of all-ones. A cached `body` or metadata inconsistent with the
+  parsed Markdown invalidates the entry. Snippets use text from the current document.
 - Table values (`_token_counts`): a dict of the wrong values passes the type entry. A
   fractional count moves `avgdl` and every score by a margin no reader can see; a negative one
   can drive the BM25 denominator, positive for every real count, to zero. Counts are tested

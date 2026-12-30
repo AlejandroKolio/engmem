@@ -696,3 +696,36 @@ def test_whitespace_is_not_a_quote_in_a_retained_version(edited):
     message, rejected = _complete(store, prior, "    ")
     assert rejected and "no quoted span" in message
     assert "status: draft" in (store / "sessions/20260101-story-doc.md").read_text(encoding="utf-8")
+
+
+def test_warm_results_do_not_stage_an_existing_attributes_file(tmp_path, monkeypatch, capsys):
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    for i in range(12):
+        name = f"document-{i:04}"
+        links = ", ".join(f"document-{n:04}" for n in range(3+i*3, 6+i*3)) if i < 3 else ""
+        subject = "RelayWidget" if i < 3 else "PacketFrame"
+        (sessions / f"{name}.md").write_text(
+            f"---\nid: {name}\ntitle: {subject} lane {i}\ndate: 2026-01-01\nstatus: active\n"
+            f"entities: [{subject}]\nrelated: [{links}]\n---\n\n## Decision Log\n\nUse {subject} in lane {i}.\n",
+            encoding="utf-8",
+        )
+    args = ["search", "RelayWidget", "--store", str(tmp_path)]
+    assert main(args) == 0
+    cold = capsys.readouterr().out
+    copies = list((tmp_path / "versions").glob("*/*.md"))
+    assert len(copies) == 12
+    staged = []
+    real_stage = versions.stage
+
+    def track(target, data):
+        staged.append(target.name)
+        return real_stage(target, data)
+
+    monkeypatch.setattr(versions, "stage", track)
+    assert main(args) == 0
+    assert capsys.readouterr().out == cold
+    assert staged == []
+    for path in copies:
+        body, problem = versions.retained_body(tmp_path, path.parent.name, path.stem)
+        assert not problem and "lane" in body

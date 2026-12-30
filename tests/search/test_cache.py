@@ -343,9 +343,7 @@ def test_prune_orphans_deleting_an_in_flight_temp_file_is_a_warned_miss_not_a_cr
     assert not cache._entry_path(doc)[0].exists()
 
 
-def test_prune_orphans_collects_a_legacy_pid_named_temp_file(cache_home, doc):
-    """Pre-upgrade residue from the old `{digest}.json.tmp{pid}` name must not be uncollectable
-    forever just because it predates the uuid scheme."""
+def test_prune_orphans_collects_a_scoped_pid_named_temp_file(cache_home, doc):
     cache.store(doc, _key(doc), {"who": "keep"})
     leaked = cache_home / f"{cache._entry_path(doc)[0].name}.tmp99999"
     leaked.write_text("{}", encoding="utf-8")
@@ -359,7 +357,7 @@ def test_prune_orphans_collects_a_legacy_pid_named_temp_file(cache_home, doc):
 def test_prune_orphans_with_nothing_current_empties_the_cache(cache_home, doc):
     cache.store(doc, _key(doc), {"who": "keep"})
 
-    cache.prune_orphans([])
+    cache.prune_orphans([], directory=doc.parent)
 
     assert list(cache_home.glob("*.json")) == []
 
@@ -376,7 +374,7 @@ def test_prune_orphans_survives_an_entry_it_cannot_delete(cache_home, doc, capsy
     cache.store(doc, _key(doc), {"who": "keep"})
     os.chmod(cache_home, 0o500)
     try:
-        cache.prune_orphans([])  # must not raise
+        cache.prune_orphans([], directory=doc.parent)
     finally:
         os.chmod(cache_home, 0o700)
 
@@ -450,3 +448,23 @@ def test_a_payload_json_cannot_serialise_propagates(cache_home, doc):
     with pytest.raises(TypeError):
         cache.store(doc, _key(doc), {"bad": object()})
 
+
+def test_pruning_one_store_leaves_other_stores_and_their_pending_writes_alone(cache_home, tmp_path, doc):
+    other = tmp_path / "another" / doc.name
+    other.parent.mkdir()
+    other.write_text("other", encoding="utf-8")
+    cache.store(doc, _key(doc), {"value": "a"})
+    cache.store(other, _key(other), {"value": "b"})
+    pending = cache._entry_path(other)[0].with_suffix(".json.deadbeef.tmp")
+    pending.write_bytes(b"pending")
+    unscoped = cache_home / ("a" * 64 + ".json")
+    unscoped.write_bytes(b"older installation")
+    cache.prune_orphans([doc])
+    assert cache.load(other, _key(other)) == {"value": "b"}
+    assert pending.read_bytes() == b"pending"
+    assert unscoped.read_bytes() == b"older installation"
+    cache.prune_orphans([], directory=doc.parent)
+    assert cache.load(doc, _key(doc)) is None
+    assert cache.load(other, _key(other)) == {"value": "b"}
+    cache.prune_orphans([])
+    assert cache.load(other, _key(other)) == {"value": "b"}

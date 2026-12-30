@@ -66,7 +66,9 @@ def _publish(target: Path, data: bytes) -> bool:
 
 def _keep_line_endings(root: Path) -> None:
     """`versions/.gitattributes`, written once; a file the user already keeps there is theirs."""
-    _publish(root / ".gitattributes", GITATTRIBUTES)
+    target = root / ".gitattributes"
+    if not os.path.lexists(target):
+        _publish(target, GITATTRIBUTES)
 
 
 def _verify_or_repair(target: Path, data: bytes, version: str) -> None:

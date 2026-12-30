@@ -1009,7 +1009,6 @@ def _recomputed_literal_tf(entry):
         pytest.param(
             ("body",),
             42,
-            # a non-string `body` reaches `output._section_snippet` and dies there
             lambda entry: not isinstance(entry.section.body, str),
             id="a-body-that-is-not-a-string",
         ),
@@ -1132,8 +1131,6 @@ def test_a_role_the_payload_does_not_recognise_is_recomputed_not_believed(
 
 
 def test_a_section_survives_the_payload_round_trip_field_by_field():
-    """Three hand-maintained lists say the same thing: the payload, its type table, and the
-    `Section(...)` kwargs. A field added to two of them and forgotten in the third is silent."""
     section = Section(
         anchor="notes", heading="Notes", body="Body text.", size_bytes=10,
         level=3, canonical="lessons", index=7,
@@ -1141,15 +1138,13 @@ def test_a_section_survives_the_payload_round_trip_field_by_field():
     literal, derived = _tokenize_counts("Body text.")
 
     payload = _section_to_payload(section, literal, derived)
-    entry = _section_entry_from_payload("alpha-doc", payload)
+    entry = _section_entry_from_payload("alpha-doc", payload, section)
 
     assert entry.section == section
     assert entry.literal_tf == literal and entry.derived_tf == derived
     assert set(payload) == set(_PAYLOAD_FIELD_TYPES) | {"canonical"}
-    # the equality above cannot see a *defaulted* field forgotten in the `Section(...)`
-    # kwargs — both sides would take the default — so the field list is checked directly
     assert set(payload) - {"literal_tf", "derived_tf"} == {
-        f.name for f in dataclasses.fields(Section)
+        f.name for f in dataclasses.fields(Section) if f.name != "body"
     }
 
 
