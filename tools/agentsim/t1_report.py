@@ -131,4 +131,9 @@ def report(logs: list[ChainLog], directory: Path):
     controls = [g for g in grades if not g["needs_human"] and g["run_id"] in verdicts]
     audit = dict(flagged=len(verdicts) - len(controls), sampled=len(controls),
                  disagreements=sum(g["regex_correct"] != verdicts[g["run_id"]] for g in controls))
-    return dict(analyze(final), audit=audit, observations=_observations(logs, grades))
+    result = analyze(final)
+    incomplete = {
+        family: dict(priced_pairs=row["cost_ratio"]["priced_pairs"], instances=row["instances"])
+        for family, row in result["families"].items() if row["cost_ratio"]["priced_pairs"] < row["instances"]
+    }
+    return dict(result, incomplete_cost_coverage=incomplete, audit=audit, observations=_observations(logs, grades))
