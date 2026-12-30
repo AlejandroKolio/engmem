@@ -15,6 +15,8 @@ import yaml
 
 from engmem import confined, conflicts, cost, feedback, gate1, links, sensitive
 from engmem.cache import identity_for
+from engmem.decisions import parse_decisions
+from engmem.publication_graph import check_proposed_decisions
 from engmem.output import _escape_controls
 from engmem.settings import Mode, ModeSettingError, effective_mode, mode_setting_file
 from engmem.sections import split_sections
@@ -214,15 +216,24 @@ def _mode_note(doc: Doc) -> str:
 
 def _check_publication(content: str, doc: Doc) -> None:
     try:
-        fields = links.parse_links(content, doc.id)
+        fields, raw, node, body = links.parse_metadata(content, doc.id)
     except (ValueError, yaml.YAMLError) as exc:
         raise WriteRefused(f"invalid replacement fields: {exc}") from exc
     if fields.successor:
         raise WriteRefused("a draft or active document cannot have a superseded_by link")
     if fields.status != doc.status:
         raise WriteRefused(f"expected explicit status: {doc.status}")
-    if fields.predecessor and fields.status == "active" and not doc.body.strip():
-        raise WriteRefused("a published replacement needs a non-empty body")
+    if fields.status != "active":
+        return
+    if not body.strip():
+        raise WriteRefused("a published document needs a non-empty body")
+    if "decisions" in raw:
+        try:
+            proposed = tuple(parse_decisions(raw, node, f"{doc.id}.md", fields.status, body))
+            if proposed:
+                check_proposed_decisions(doc.path.parent.parent, proposed)
+        except ValueError as exc:
+            raise WriteRefused(f"invalid decisions: {exc}") from exc
 
 
 def create_draft(store: Path, doc_id: object, content: str, surface: Surface) -> str:

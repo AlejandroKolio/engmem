@@ -32,15 +32,11 @@ ROLE_TOOL_DESCRIPTION = (
 
 CREATE_DRAFT_TOOL_NAME = "engmem_create_draft"
 CREATE_DRAFT_TOOL_DESCRIPTION = (
-    "Create a session document as a draft without a shell: the first write of a research "
-    "`/engmem`, or of a daily save. Only "
-    "for engineering work on a codebase or system. Writes `content` as `sessions/<id>.md`. The "
-    "front matter needs `status: draft`, `id` equal to the "
-    "`id` argument, and `mode` equal to the configured mode (`daily` or `research`); the "
-    "`engmem` prompt and a refusal name it. A `research` draft also needs a `## Pre-reg` "
-    "section or `baseline_unavailable: <reason>`. It never overwrites: if `sessions/<id>.md` "
-    "exists, nothing is written. The result names the draft's version; pass it as "
-    "`expected_version` to `engmem_complete_draft`. "
+    "Start research `/engmem` or a daily save. Only for engineering work. "
+    "Write `content` to `sessions/<id>.md`. Front matter requires `status: draft`, "
+    "matching `id` and configured `mode` (`daily` or `research`, shown in prompt or refusal). "
+    "Research requires `## Pre-reg` or `baseline_unavailable: <reason>`. "
+    "It never overwrites. Pass the returned version as `expected_version` to `engmem_complete_draft`. "
     f"{drafts.REUSE_LOG_SHAPE}; a list or another column order is not counted."
 )
 
@@ -81,11 +77,10 @@ RECORD_FEEDBACK_TOOL_DESCRIPTION = (
 
 READ_TOOL_NAME = "engmem_read"
 READ_TOOL_DESCRIPTION = (
-    "Read a session document by id or cited `<id>@<version>`. Returns the full body or just "
-    "sections matching `role`. Use this tool for search results. Only reads through it count "
-    "toward the session's observed cost. Older versions "
-    "use a labeled retained copy. Drafts are marked not reviewed and have no citation. "
-    "Missing ids are refused. Pass this task's draft id as `session_id` once available."
+    "Read by id or cited `<id>@<version>` for the full body or just `role` sections. "
+    "Use for search hits. Only these reads count toward observed cost. Old versions use "
+    "labeled copies. Drafts are not reviewed or citable. Missing ids fail. "
+    "Pass this task's draft id as `session_id` once available."
 )
 
 RECORD_BASELINE_TOOL_NAME = "engmem_record_baseline"
@@ -151,6 +146,7 @@ def tools_list() -> dict:
                 "name": TOOL_NAME,
                 "description": TOOL_DESCRIPTION,
                 "inputSchema": {
+                    "additionalProperties": False,
                     "type": "object",
                     "properties": {
                         "query": {
@@ -168,6 +164,7 @@ def tools_list() -> dict:
                 "name": ROLE_TOOL_NAME,
                 "description": ROLE_TOOL_DESCRIPTION,
                 "inputSchema": {
+                    "additionalProperties": False,
                     "type": "object",
                     "properties": {
                         "query": {
@@ -193,6 +190,7 @@ def tools_list() -> dict:
                 "name": CREATE_DRAFT_TOOL_NAME,
                 "description": CREATE_DRAFT_TOOL_DESCRIPTION,
                 "inputSchema": {
+                    "additionalProperties": False,
                     "type": "object",
                     "properties": {
                         "id": {
@@ -214,6 +212,7 @@ def tools_list() -> dict:
                 "name": COMPLETE_DRAFT_TOOL_NAME,
                 "description": COMPLETE_DRAFT_TOOL_DESCRIPTION,
                 "inputSchema": {
+                    "additionalProperties": False,
                     "type": "object",
                     "properties": {
                         "id": {
@@ -238,6 +237,7 @@ def tools_list() -> dict:
                 "name": MARK_SUPERSEDED_TOOL_NAME,
                 "description": MARK_SUPERSEDED_TOOL_DESCRIPTION,
                 "inputSchema": {
+                    "additionalProperties": False,
                     "type": "object",
                     "properties": {
                         "id": {
@@ -260,6 +260,7 @@ def tools_list() -> dict:
                 "name": RECORD_FEEDBACK_TOOL_NAME,
                 "description": RECORD_FEEDBACK_TOOL_DESCRIPTION,
                 "inputSchema": {
+                    "additionalProperties": False,
                     "type": "object",
                     "properties": {
                         "session_id": {
@@ -297,6 +298,7 @@ def tools_list() -> dict:
                 "name": READ_TOOL_NAME,
                 "description": READ_TOOL_DESCRIPTION,
                 "inputSchema": {
+                    "additionalProperties": False,
                     "type": "object",
                     "properties": {
                         "id": {
@@ -322,6 +324,7 @@ def tools_list() -> dict:
                 "name": RECORD_BASELINE_TOOL_NAME,
                 "description": RECORD_BASELINE_TOOL_DESCRIPTION,
                 "inputSchema": {
+                    "additionalProperties": False,
                     "type": "object",
                     "properties": {
                         "session_id": {
@@ -354,6 +357,7 @@ def tools_list() -> dict:
                 "name": RUNTIME_INFO_TOOL_NAME,
                 "description": RUNTIME_INFO_TOOL_DESCRIPTION,
                 "inputSchema": {
+                    "additionalProperties": False,
                     "type": "object",
                     "properties": {
                         "nonce": {
@@ -363,7 +367,6 @@ def tools_list() -> dict:
                         },
                     },
                     "required": ["nonce"],
-                    "additionalProperties": False,
                 },
             },
         ]
