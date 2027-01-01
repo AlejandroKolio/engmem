@@ -80,8 +80,7 @@ def engineering_task(description: str) -> bool:
 
 
 def asked_roles(description: str, primer: str) -> list[str]:
-    """The daily template's third read: each role whose heading the primer names, or one of whose
-    words the task uses, in the template's order."""
+    """Follow-up reads in template order for roles named by the primer or requested by the task."""
     words = [word.lower() for word in _WORD.findall(description)]
     return [
         role for role, heading in POINTED_SECTIONS.items()
@@ -187,24 +186,26 @@ def worth_following(terms: list[str], text: str, minimum: int = RELEVANT_TERMS) 
 
 
 def documents_to_load(view: SearchView, terms: list[str], minimum: int = RELEVANT_TERMS) -> list[str]:
-    """Relevant found results in rank order (successors for superseded ones), then related ids; five in all."""
-    chosen: list[str] = []
-    for doc_id in view.order:
-        if len(chosen) == MAX_DOCS_LOADED:
-            break
-        if not worth_following(terms, view.blocks[doc_id], minimum):
-            continue
-        target = view.redirects.get(doc_id, doc_id)
-        if target not in chosen:
-            chosen.append(target)
-    for doc_id in list(chosen):
-        for related_id in view.related.get(doc_id, []):
-            if len(chosen) >= MAX_DOCS_LOADED:
-                return chosen
-            target = view.redirects.get(related_id, related_id)
-            if target not in chosen:
-                chosen.append(target)
-    return chosen[:MAX_DOCS_LOADED]
+    """What one search gives to load."""
+    return documents_across([(view, terms, minimum)])
+
+
+def documents_across(views: list[tuple[SearchView, list[str], int]]) -> list[str]:
+    """Relevant results of every search in rank order (successors for superseded ones), then the
+    related ids of those; each id once, `MAX_DOCS_LOADED` in all."""
+    found = [
+        view.redirects.get(doc_id, doc_id)
+        for view, terms, minimum in views
+        for doc_id in view.order
+        if worth_following(terms, view.blocks[doc_id], minimum)
+    ]
+    related = [
+        view.redirects.get(related_id, related_id)
+        for doc_id in dict.fromkeys(found)
+        for view, _, _ in views
+        for related_id in view.related.get(doc_id, [])
+    ]
+    return list(dict.fromkeys([*found, *related]))[:MAX_DOCS_LOADED]
 
 
 def any_relevant(view: SearchView, terms: list[str]) -> bool:

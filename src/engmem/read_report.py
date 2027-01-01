@@ -4,15 +4,16 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from engmem import confined, sensitive
 from engmem.cost import OP_READ, record_delivery
 from engmem.output import _escape_control_char, _escape_controls
-from engmem.record_state import current_record_note, decisions_note, unfinished_notes
+from engmem.record_state import current_record_note, decisions_note, replacement_state
 from engmem.search_report import Channel, cite_lines, unattributed_trailer
 from engmem.sections import CANONICAL_ROLES, sections_for_role, split_sections
-from engmem.spine import UNCONFIRMED, Doc, Problem, load_error_for
+from engmem.spine import UNCONFIRMED, Doc, LoadResult, Problem, load_error_for
 from engmem.staging import version_of
 from engmem.versions import VERSION_SEPARATOR, retained_body, split_reference
 
@@ -54,19 +55,21 @@ def not_found_message(doc_id: str, errors: list[Problem]) -> str:
     return message
 
 
-def _resolve(
-    docs: list[Doc], reference: str, errors: list[Problem]
-) -> tuple[Doc, str | None]:
-    """The document a bare id or an `<id>@<version>` names, and the version asked for, if any."""
-    # an id the spine loads with an `@` in it is still read whole, never split
-    exact = next((d for d in docs if d.id == reference), None)
-    if exact is not None:
-        return exact, None
-    doc_id, version = split_reference(reference)
-    doc = next((d for d in docs if d.id == doc_id), None)
-    if doc is None:
-        raise ReadError(not_found_message(doc_id, errors))
-    return doc, version
+def _reference(docs: list[Doc], reference: str) -> tuple[str, str | None]:
+    reference = reference.strip()
+    if VERSION_SEPARATOR in reference and any(d.id == reference for d in docs):
+        return reference, None
+    return split_reference(reference)
+
+
+def read_warnings(loaded: LoadResult, reference: str) -> list[Problem]:
+    """Keep the requested file's own warning out of the empty-entities summary."""
+    doc_id, _ = _reference(loaded.docs, reference)
+    target = next((d.path for d in loaded.docs if d.id == doc_id), None)
+    return [
+        replace(w, category=None) if w.path == target and w.category == "empty_entities" else w
+        for w in loaded.warnings
+    ]
 
 
 def _current_version(doc: Doc) -> str | None:
@@ -108,33 +111,58 @@ def _header(doc: Doc) -> str:
     return f"document: {_escape_controls(doc.id)} -- {_escape_controls(doc.title)} ({status})"
 
 
-def _role_text(doc: Doc, body: str, role: str) -> str:
-    if role not in CANONICAL_ROLES:
-        raise ReadError(
-            f"unknown role {role!r} -- valid roles: {', '.join(CANONICAL_ROLES)}"
-        )
-    sections = sections_for_role(split_sections(body), role)
-    if not sections:
-        raise ReadError(f"'{_escape_controls(doc.id)}' has no {role} section")
-    return "\n\n".join(f"{'#' * s.level} {s.heading}\n\n{s.body}" for s in sections)
+def validate_roles(roles: list[str]) -> None:
+    seen = set()
+    for role in roles:
+        if not isinstance(role, str):
+            raise ReadError("each role must be a string")
+        if role not in CANONICAL_ROLES:
+            raise ReadError(
+                f"unknown role {role!r} -- valid roles: {', '.join(CANONICAL_ROLES)}"
+            )
+        if role in seen:
+            raise ReadError(f"duplicate role {role!r} -- request each role once")
+        seen.add(role)
+
+
+def _role_text(doc: Doc, body: str, roles: list[str]) -> str:
+    sections = split_sections(body)
+    blocks = []
+    missing = []
+    for role in roles:
+        selected = sections_for_role(sections, role)
+        if not selected:
+            message = f"'{_escape_controls(doc.id)}' has no {role} section"
+            missing.append(message)
+            blocks.append(f"note: {message}")
+            continue
+        text = "\n\n".join(f"{'#' * s.level} {s.heading}\n\n{s.body}" for s in selected)
+        blocks.append(f"section role: {role}\n\n{text}")
+    if len(missing) == len(roles):
+        raise ReadError("\n".join(missing))
+    return "\n\n".join(blocks)
 
 
 def compose_read(
     store: Path,
-    docs: list[Doc],
+    loaded: LoadResult,
     doc_id: str,
-    role: str | None,
+    roles: list[str],
     session_id: str | None,
     channel: Channel,
-    errors: list[Problem] | None = None,
 ) -> str:
     """Deliver the requested text or raise ReadError. Record cost only for clean input."""
     finding = sensitive.check(reference=doc_id, session_id=session_id)
     try:
-        doc, version = _resolve(docs, doc_id.strip(), errors or [])
-        cited = version is not None and version != _current_version(doc)
+        requested, version = _reference(loaded.docs, doc_id)
+        doc = next((d for d in loaded.docs if d.id == requested), None)
+        if doc is None:
+            raise ReadError(not_found_message(requested, loaded.errors))
+        cited = version is not None and (
+            version != doc.source_version or version != _current_version(doc)
+        )
         body = _cited_body(store, doc, version) if cited else doc.body
-        text = body.strip("\n") if role is None else _role_text(doc, body, role)
+        text = _role_text(doc, body, roles) if roles else "\n" + body.strip("\n")
     except ReadError:
         if not finding:
             raise
@@ -149,13 +177,12 @@ def compose_read(
         lines.append(DRAFT_NOTE)
     if doc.status == UNCONFIRMED:
         lines.append(UNCONFIRMED_NOTE)
-    lines += current_record_note(doc, docs, errors or [])
-    lines += unfinished_notes(docs, [doc.id])
+    notes, blocked = replacement_state(loaded, [doc.id])
+    lines += current_record_note(doc, loaded.docs, loaded.errors, unfinished=blocked)
+    lines += notes
     if not cited:
         lines += decisions_note(doc)
-    if role is not None:
-        lines.append(f"section role: {role}")
-    lines += ["", _escape_body(text)]
+    lines.append(_escape_body(text))
     if doc.status not in ("draft", UNCONFIRMED):
         lines += _cite(store, doc, version if cited else None)
     if finding:
@@ -164,7 +191,8 @@ def compose_read(
     # the delivery is the whole text sent, so it is measured last, without only this note
     cost_error = record_delivery(
         store, op=OP_READ, session_id=session_id, channel=channel,
-        byte_count=len("\n".join(lines + trailer).encode("utf-8")), doc_id=doc.id, role=role,
+        byte_count=len("\n".join(lines + trailer).encode("utf-8")), doc_id=doc.id,
+        role=",".join(roles) or None,
     )
     if cost_error is not None:
         lines.append(f"note: cost not recorded ({cost_error})")

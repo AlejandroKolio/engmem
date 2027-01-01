@@ -95,6 +95,7 @@ _INSTRUCTIONS = {
     mcp_tools.READ_TOOL_NAME: [
         "`<id>@<version>`",
         "`role`",
+        "`roles`",
         "observed cost",
         "not reviewed",
         "`session_id`",

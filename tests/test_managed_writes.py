@@ -579,3 +579,29 @@ def test_cross_repo_replacement_requires_current_version_and_resumes_without_thi
         assert not error, result
     assert not integrity_errors(store)
     assert set(prior.parent.iterdir()) == {prior, target}
+
+
+@pytest.mark.parametrize("channel", ["cli", "mcp"])
+def test_completion_reports_all_coverage_warnings(store, capsys, monkeypatch, channel):
+    content = ACTIVE.replace("repos: [orders-api]", "repos: [orders, shop]").replace(
+        "covers_files: []", "covers_files: {ordrs: [orders.py], shop: [../x]}"
+    )
+    code, created = _cli(capsys, monkeypatch, store, DRAFT, "draft", "create", DOC_ID)
+    assert code == 0, created
+    version = _version_in(created)
+    if channel == "cli":
+        code, message = _cli(capsys, monkeypatch, store, content, "draft", "complete", DOC_ID,
+                             "--expected-version", version)
+        assert code == 0, message
+    else:
+        response, error = rpc.call(store, name="engmem_complete_draft", arguments={
+            "id": DOC_ID, "content": content, "expected_version": version,
+        })
+        message = rpc.text(response)
+        assert not error, message
+    assert (store / "sessions" / f"{DOC_ID}.md").read_bytes() == content.encode()
+    warnings = [line for line in message.splitlines()
+                if line.startswith(f"warning: sessions/{DOC_ID}.md: covers_files")]
+    assert len(warnings) == 2
+    assert any("ordrs" in line and "repos" in line for line in warnings)
+    assert any("shop" in line and "relative" in line for line in warnings)

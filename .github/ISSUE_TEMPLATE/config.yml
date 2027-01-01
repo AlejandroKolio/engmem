@@ -2,4 +2,4 @@ blank_issues_enabled: true
 contact_links:
   - name: Security issue
     url: https://github.com/AlejandroKolio/engmem/blob/main/SECURITY.md
-    about: Do not open a public issue for a vulnerability; follow SECURITY.md instead
+    about: Never describe a vulnerability in a public issue. SECURITY.md explains how to reach a private channel

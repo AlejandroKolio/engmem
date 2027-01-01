@@ -45,15 +45,17 @@ to generate the ID **once per order**, outside the retry loop.
 
 ## Quick start
 
-Try the order retry example before connecting an agent. This runs the
-released CLI in an isolated tool environment, creates a temporary store
-and leaves your agent profiles alone. It needs no API key.
+Try the order retry example before connecting an agent. With
+[uv](https://docs.astral.sh/uv/) installed, this command ignores any engmem you
+already have and runs a published release that includes the demo. It creates a
+temporary store and leaves your agent profiles alone. It needs no API key.
 
 ```bash
-uvx engmem walkthrough retry
+uvx --isolated --from 'engmem>=0.6.0' engmem walkthrough retry
 ```
 
-Look for the original decision and its source when the second task starts.
+Look for `order-attempts: superseded by order-retries`, then the current decision
+and its source, `OrderBook.place_order`. The demo removes its notes on exit.
 For a local checkout, run `engmem walkthrough retry` with that environment active.
 
 In a terminal with Git, Python 3.11+ and [uv](https://docs.astral.sh/uv/), run
@@ -138,7 +140,7 @@ or [hand a task from Codex to Claude Code and back](https://github.com/Alejandro
 ## Try the demo
 
 [Install engmem](https://github.com/AlejandroKolio/engmem#quick-start) if needed. No agent or API key is required.
-Engmem 0.6.0 includes the retry demo. Check which demos your installation offers.
+Engmem 0.6.0 and later include the retry demo. Check which demos your installation offers.
 
 ```bash
 engmem walkthrough --help
@@ -183,8 +185,11 @@ still yours to edit, search with grep or keep under version control.
 ## How it works
 
 **Search before planning.** Default search ranks up to three matches for display.
-The ranked section gets 3968 UTF-8 bytes of a 4096-byte budget. Source references,
-the store summary and warnings can take the [full response](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#lexical-search) over that budget.
+The ranked section uses up to 3968 UTF-8 bytes of its 4096-byte budget. References,
+warnings and the store summary get up to 4224 additional bytes. The
+[full response](https://github.com/AlejandroKolio/engmem/blob/main/docs/design/contracts/output.md#the-line-explaining-a-trim-must-survive-the-trim)
+fits in 8,192 bytes before the CLI line ending or MCP framing. If a result is trimmed,
+narrow the query, search by full ID or open a note with `engmem read <id>`.
 The agent can read just the sections it needs. In the demo, `--role decisions` limits
 the second command to the decision log.
 
@@ -220,6 +225,12 @@ citation even after the original note changes.
 | Claude Desktop | `engmem install --agent claude-desktop` | MCP tools and prompts |
 | ChatGPT | `engmem install --agent chatgpt` | Instructions for a [tunnel you configure](https://github.com/AlejandroKolio/engmem/blob/main/docs/remote-access.md) |
 
+MCP search works without a shell. For a write, run `engmem capture show` in the
+task directory if the agent has no shell and paste only the `store-key` value.
+On a first save with no prior key, confirm the destination separately from the
+document. [Check the MCP store](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#pin-a-client-to-one-workspace)
+if the keys differ or you moved the store.
+
 The [shared skills setup](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#shared-skills) needs a shell and works without Codex. If you used Codex with 0.2.0 or earlier, [refresh each profile first](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#shared-skills).
 
 **Upgrading?** Refresh each client with your original install options and restart it. The [upgrade guide](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#install-and-connect-an-agent) explains how to preserve customized instructions.
@@ -236,7 +247,7 @@ public repositories and protect it like the source code it describes.
 Saving is manual by default. Optional [capture modes](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#capture-at-milestones)
 can suggest a save or checkpoint unfinished work. Neither publishes a decision.
 
-With the templates from engmem 0.6.0, the agent asks whether to publish the final document
+With the templates from engmem 0.6.0 or later, the agent asks whether to publish the final document
 at the end of a full save. The published 0.5.0 templates omit this final question.
 After upgrading, refresh each client's instructions and restart it. The 0.6.0 quick save
 treats edits as approval. Templates from 0.7.0 ask again after edits. [Direct CLI and writable MCP calls](https://github.com/AlejandroKolio/engmem/blob/main/docs/guide.md#who-can-write)

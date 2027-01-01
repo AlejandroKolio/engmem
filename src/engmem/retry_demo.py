@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from engmem.cache import using_cache_root
+from engmem.shell import shell_argument
 
 
 ORIGINAL = """\
@@ -51,12 +52,14 @@ def run() -> int:
             (sessions / f"{name}.md").write_text(note, encoding="utf-8")
 
         with using_cache_root(root / "cache"):
-            print('> engmem search "order request_id"')
+            path = shell_argument(str(store))
+            print(f'> engmem search "order request_id" --store {path}')
+            print("The temporary store and cache are removed on exit. To repeat, run `engmem walkthrough retry`.")
             parser = cli.build_parser()
             search = parser.parse_args(["search", "order request_id", "--store", str(store)])
             result = cli.cmd_search(search, required_ids=frozenset(notes))
             if result:
                 return result
-            print("\n> engmem read order-retries --role decisions")
+            print(f"\n> engmem read order-retries --role decisions --store {path}")
             read = parser.parse_args(["read", "order-retries", "--role", "decisions", "--store", str(store)])
             return cli.cmd_read(read)

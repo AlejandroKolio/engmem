@@ -12,7 +12,8 @@ from support.templates import MARKER
 from support.docs import ACTIVE_CONTENT
 from support.paths import REPO_ROOT
 
-from engmem import gate1, gate1_audit, mcp_tools
+from agentsim import policy
+from engmem import gate1, gate1_audit, install, mcp_tools
 from engmem.cli import main
 from engmem.settings import Mode
 from engmem.template_render import render
@@ -65,8 +66,9 @@ def test_the_daily_start_keeps_the_search_budget_the_reads_by_role_and_the_answe
     text = _flat(_daily(START, channel))
 
     assert text.index("## Scope") < text.index("## 0. Mode") < text.index("## Daily mode")
-    assert "Two searches at most" in text and "at most 5 documents in all" in text
-    assert "--role primer" in text and "`engmem_read` with `id` and `role`" in text
+    assert "Two searches at most" in text
+    assert "`engmem read <id> --role primer --role decisions`" in text
+    assert '`engmem_read` with `id` and `roles: ["primer","decisions"]`' in text
     assert "paste the output back" in text
     assert "Keep the `cite as` line of each search and read" in text
     assert "`prior context: none found`" in text and "in the same message" in text
@@ -77,10 +79,50 @@ def test_the_daily_start_reads_the_section_the_primer_points_to_or_the_task_asks
     text = _flat(_daily(START, channel))
     read = text[text.index("2. **Read.**"):text.index("3. **Report")]
 
-    assert read.index("`--role decisions`") < read.index("the section the primer points to or the task asks about")
+    assert read.index("--role decisions`") < read.index("the section the primer points to or the task asks about")
     assert "Lessons Learned (`lessons`) for pitfalls, failures, causes and lessons" in read
     assert "Production Considerations (`production`) for production settings, limits and config keys" in read
-    assert "at most 5 documents in all" in read
+    assert read.startswith(
+        "2. **Read.** Load at most 5 documents in all: the found ones first, then their `related` "
+        "documents at depth 1. Deduplicate by document ID across both searches. Read sections only, "
+    )
+    assert read.count("Load") == 1
+
+
+DAILY_LOAD_RULE = (
+    r"\*\* Load at most (\d+) documents in all: the found ones first, then their `related` documents at "
+    r"depth 1\. Deduplicate by document ID across both searches\."
+)
+RESEARCH_LOAD_RULE = (
+    r"measure what it cost From the search results, load at most (\d+) documents in all, `related` "
+    r"documents included\. Take the found documents first\. Then take their `related` documents at depth 1,"
+)
+LOAD_RULES = {
+    **{f"daily start, {channel}": (_daily(START, channel), DAILY_LOAD_RULE) for channel in CHANNELS},
+    **{
+        f"research start, {channel}": (
+            render(templates.source(START), mcp=mcp, mode=Mode.RESEARCH), RESEARCH_LOAD_RULE,
+        )
+        for channel, mcp in CHANNELS.items()
+    },
+    "trigger": (
+        install.TRIGGER_RULE,
+        r"\. Read at most (\d+) unique documents in all across both searches: the found ones first, then "
+        r"their `related` ones at depth 1\.$",
+    ),
+    "engmem_read": (
+        mcp_tools.READ_TOOL_DESCRIPTION,
+        r"\. Load at most (\d+) unique ids across both searches: hits, then `related` at depth 1 "
+        r"\(your limit, not the server's\)\.",
+    ),
+}
+
+
+@pytest.mark.parametrize("surface", sorted(LOAD_RULES))
+def test_every_surface_states_the_load_rule_the_simulated_agent_follows(surface):
+    text, rule = LOAD_RULES[surface]
+
+    assert re.findall(rule, _flat(text)) == ["5"] == [str(policy.MAX_DOCS_LOADED)]
 
 
 @pytest.mark.parametrize("name", [SAVE, QUICK])
@@ -280,3 +322,60 @@ def test_the_daily_full_save_leaves_out_capture_minutes_and_the_reuse_log_row_ve
 
 def test_the_daily_pointer_names_the_pre_reg_section_a_daily_copy_lacks():
     assert "a copy with no `## 1. Pre-reg` section" in _flat(_daily(START))
+
+
+@pytest.mark.parametrize("channel", sorted(CHANNELS))
+@pytest.mark.parametrize("mode", [None, *Mode])
+@pytest.mark.parametrize("name", SOURCES)
+def test_route_check_precedes_task_text_and_pins_every_document_write(name, mode, channel):
+    text = _flat(render(templates.source(name), mcp=CHANNELS[channel], mode=mode))
+    check = text.index("engmem capture show")
+    first = {
+        START: "engmem_search" if mode == Mode.DAILY else "engmem_create_draft",
+        SAVE: "## 1. Front-matter",
+        QUICK: "engmem conflicts",
+    }[name]
+    guard = text[check:text.index(first)]
+    for term in ("store-key", "engmem_runtime_info", "fresh nonce", "store_key",
+                 "original", "unavailable", "mismatch", "stop", "no fallback", "each write", "resume"):
+        assert term in guard, term
+    if name == START:
+        if mode != Mode.DAILY:
+            assert check < text.index("engmem_create_draft")
+            assert "expected_store_key" in text.split("engmem_create_draft", 1)[1].split("- Otherwise")[0]
+        return
+    if mode != Mode.RESEARCH:
+        publish = text.split("**Publish**" if name == QUICK else "Daily mode prefers MCP")[1]
+        create, complete = publish.split("engmem_create_draft", 1)[1].split("engmem_complete_draft", 1)
+        assert "expected_store_key" in create
+        assert "expected_store_key" in complete.split("engmem draft complete")[0]
+    if mode != Mode.DAILY:
+        research = text.split("call the `engmem_complete_draft` MCP tool")[1]
+        assert "expected_store_key" in research.split("Otherwise")[0]
+    if name == SAVE:
+        mark = text.split("engmem_mark_superseded")[1].split("engmem supersede")[0]
+        assert "expected_store_key" in mark
+
+
+@pytest.mark.parametrize("channel", sorted(CHANNELS))
+@pytest.mark.parametrize("mode", [None, *Mode])
+@pytest.mark.parametrize("name", SOURCES)
+def test_shell_free_route_and_first_destination_confirmation(name, mode, channel):
+    text = _flat(render(templates.source(name), mcp=CHANNELS[channel], mode=mode))
+    guard = text[text.index("engmem capture show"):].split("## ", 1)[0]
+    assert "Without a shell, ask the user" in guard
+    assert "paste only `store-key`" in guard
+    assert "fresh nonce" in guard and "echo" in guard
+    assert "stop engmem with no fallback" not in text
+    if name == START:
+        assert "search without a key" in guard
+        assert "stop writes" in guard
+        assert "Keep the original" in guard
+        assert "Never query a known mismatched store" in guard
+        if mode != Mode.DAILY:
+            assert text.index("skip creation and search without a session ID") < text.index("engmem_create_draft")
+        return
+    assert "Never replace the original key on retry or resume" in guard
+    assert "If none was set" in guard
+    assert guard.index("show the key") < guard.index("explicit destination confirmation") < guard.index("pin it")
+    assert "before sending text" in guard and "before each write" in guard

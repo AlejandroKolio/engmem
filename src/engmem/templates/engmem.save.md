@@ -20,9 +20,32 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
-Daily mode starts without a draft. For less detail use `/engmem.save.quick`. Skip
-Pre-reg, Reuse Log (16), Search Trace, navigation misses and cost fields, and ask no
-usefulness question.
+Daily has no draft: skip Pre-reg, Reuse Log (16), Search Trace, navigation misses
+and cost fields, and ask no usefulness question. For brevity use `/engmem.save.quick`.
+
+<!-- engmem-branch: end -->
+Run `engmem capture show` before sending text and before each write.
+Without a shell, ask the user to run it in the task directory and paste only `store-key`.
+Never replace the original key on retry or resume. If lost, stop. If none was set,
+show the key, require explicit destination confirmation, then pin it.
+Match CLI to the pinned key. For MCP, call live `engmem_runtime_info` with a
+fresh nonce. Verify its echo and match `store_key` too. Pass that key as
+`expected_store_key`.
+On mismatch, store refusal or unavailable checks, stop with no fallback.
+
+<!-- engmem-branch: daily -->
+## Daily short path: one replacement
+
+Only if one new decision replaces one active document that holds only that decision.
+For several decisions or any doubt follow steps 1–4 in full.
+
+1. Show the old `<id>@<version>` (step 3) and its decision, then the new decision, its reason
+   and source. Ask “Does this replace <id>@<version>?” Without an explicit yes, write nothing.
+2. Fill step 1's front matter without review and add `supersedes`. Body: `## Decision Log`
+   (`- Decision:`, `- Reason:`, `- Source:`) and `## Future LLM Context (cold-start primer)`,
+   2–4 lines. Add no other section.
+3. That yes and `<id>@<version>` are step 3's confirmation and version.
+   Go to step 4 for a separate yes. Every edit needs a new preview.
 
 <!-- engmem-branch: end -->
 ## 1. Front-matter draft (one interactive round, not field-by-field)
@@ -51,28 +74,22 @@ Research only: with a shell, `git -C <its checkout> rev-parse HEAD` gives each r
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
 Daily mode: leave out `capture_minutes`; `mode: daily`; `id` is `<YYYYMMDD>-<slug>` in lowercase
-letters, digits and hyphens; `date` and `task_date` are today; `related` lists the ids (the part
-before `@`) of the prior documents this work used.
+letters, digits, hyphens; `date`, `task_date` are today; `related` lists the ids (before
+`@`) of the prior documents this work used.
 With a shell, run `git rev-parse --show-toplevel --git-dir HEAD --abbrev-ref HEAD; git config user.name`
 once for the checkout (directory name in `repos`), candidate SHA, branch and author.
 
 <!-- engmem-branch: end -->
-Derive these fields; never guess them:
+Never guess:
 
-- `related` — document ids, never filenames: a `.md` suffix does not resolve.
-- `covers_files` — the files the decision rests on, as `git ls-files` prints them from the
-  repository's top-level directory (`src/export/ExportJob.java`, not `ExportJob.java` or
-  `./src/...`). Search compares them between `verified_at` and `HEAD`, only when `repos` has
-  one entry.
-- `author` — `git config user.name` (and `user.email` if you want both); blank if neither is
-  available. Never invent a name.
-- `repos` — the repositories this work touched, as a list: `[platform-core]`, or
-  `[platform-core, widget-cache-client]` only where `covers_files` spans more than one checkout.
-  Spell each as its directory name, every time: `engmem search --repo` filters on it. If
-  `--git-dir` is `…/orders/.git/worktrees/…`, use `orders`.
-- `branch` — `git rev-parse --abbrev-ref HEAD`; blank on a detached HEAD or without a shell.
-  Never fabricate a name.
-- `pr` — the pull request number (`#482`) or URL; blank if no PR exists yet. Never invent one.
+- `related` — ids without `.md`.
+- `covers_files` — decision paths from the top-level directory (`git ls-files`).
+  Use a list for one repo. For several use `covers_files: {orders: [a.go], shop: [b.go]}`.
+- `author` — `git config user.name`, optionally `user.email`. Blank if unknown.
+- `repos` — e.g. `[platform-core]`. Spell each as its directory name, every time (`engmem search --repo`).
+  List several only if `covers_files` spans them. For `…/orders/.git/worktrees/…` use `orders`.
+- `branch` — `git rev-parse --abbrev-ref HEAD`. Blank if detached or without a shell.
+- `pr` — number (`#482`) or URL. Blank if no PR exists yet.
 
 Show the full YAML once. Ask for `y` or edits. Apply edits.
 
@@ -86,16 +103,16 @@ Write every section below in this order, with the numbered heading exactly as sh
 <!-- engmem-branch: daily -->
 ## 2. Daily body sections
 
-Write every section below but 16, which is research mode's, in this order, with the numbered
-heading exactly as shown (`## 8. Decision Log`, not `## Decision Log`).
-
 <!-- engmem-branch: end -->
 For an empty section, keep its heading and say why in one line. Never invent content.
+<!-- engmem-branch: research -->
 A **hub or census document** (a survey such as a glossary or status board) often has
 no decisions or lessons.
 
+<!-- engmem-branch: end -->
 Read the diff, history and ticket. Name unavailable sources. Ask about gaps.
 
+<!-- engmem-branch: research -->
 **Tag every factual claim.** `[Verified]` — read in the code, history or ticket, or confirmed
 by the user. `[Assumed]` — an inference; say what it rests on. `[Open]` — a real gap. Never
 upgrade `[Assumed]` to `[Verified]` to read better. Verify assumptions.
@@ -109,13 +126,22 @@ technical English, following ASD-STE100 principles: one idea per sentence; sente
 words or fewer; active voice; one term for one concept, used the same way throughout. No
 filler and no marketing tone.**
 
-1. **`## 1. Executive Summary`** — 2–4 sentences. Write it after the Decision Log, so it
-   summarises what happened, not what was planned.
-2. **`## 2. Business Context`** — the glossary: each domain term this document uses, with what
-   it is, why it exists, who owns it and where it lives. A newcomer can follow the rest after it.
-3. **`## 3. End-to-End Business Flow`** — one concrete request or job traced start to finish,
-   with an ASCII diagram and real values at each hop (`widgetId: WGT-4471` hits
-   `WidgetCacheController`, which calls...).
+<!-- engmem-branch: end -->
+<!-- engmem-branch: daily -->
+**Tag factual claims** `[Verified]` (from code, history, ticket or user), `[Assumed]` (state
+basis) or `[Open]`. Verify assumptions. Never upgrade a tag.
+
+**Explain why**: the problem each choice solves and what the alternative would have cost.
+Define domain terms first. Use ASCII diagrams and real values. Write ASD-STE100 English:
+one idea per sentence, 20 words at most, active voice, one term per concept. No filler.
+
+Daily: Write every section below but 16, which is research mode's, in this order, numbered as shown.
+
+<!-- engmem-branch: end -->
+1. **`## 1. Executive Summary`** — 2–4 sentences on what happened. Write after the Decision Log.
+2. **`## 2. Business Context`** — define each domain term, its purpose, owner and location.
+3. **`## 3. End-to-End Business Flow`** — trace one request or job end to end with an ASCII
+   diagram and real values at each hop (`widgetId: WGT-4471` reaches `WidgetCacheController`).
 4. **`## 4. Functional Requirements`** — the acceptance-relevant behaviour contract, each item
    tagged `[Verified]` / `[Assumed]` / `[Open]`.
 5. **`## 5. Acceptance Criteria Analysis`** — each criterion this work was judged against,
@@ -162,7 +188,7 @@ filler and no marketing tone.**
     blocked on whom. It records the work's *state*, which is what most likely changed since.
 
 <!-- engmem-branch: daily -->
-In daily mode, step 2 ends here; go on at step 3.
+Daily step 2 ends here.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: research -->
@@ -241,8 +267,8 @@ One row per prior document that **actually influenced** this work:
 Review scoped entity hits or a manual ID@version. Ask which relation applies
 (replaces, complements, unrelated). Only for replacement, confirm the exact
 `supersedes: "<old-id>@<version>"` in YAML. Do not edit the earlier document.
-Use the version of the earlier document this document was built on.
 <!-- engmem-branch: research -->
+Use the version of the earlier document this document was built on.
 In research mode use its `<id>@<version>` row in your Reuse Log.
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
@@ -271,30 +297,31 @@ show it again and ask again.
 <!-- engmem-branch: daily -->
 Daily mode prefers MCP. Never write `sessions/<id>.md` yourself.
 
-1. For front matter alone with `status: draft`, call `engmem_create_draft` (`id`, `content`)
-   or pipe to `engmem draft create <id>`. If the id is taken, change it and
-   repeat the preview and question.
-2. For the whole document, call `engmem_complete_draft` (`id`, `content`, returned version as
-   `expected_version`) or pipe to `engmem draft complete <id> --expected-version <version>`.
+1. For front matter alone with `status: draft` and any `supersedes`, call `engmem_create_draft`
+   (`id`, `content`, `expected_store_key`) or pipe to `engmem draft create <id>`.
+   If the id is taken or the draft's `supersedes` is stale, use a new id and repeat
+   both questions.
+2. For the whole document, call `engmem_complete_draft`
+   (`id`, `content`, `expected_store_key`, returned version as `expected_version`)
+   or pipe to `engmem draft complete <id> --expected-version <version>`.
 
-Pipe with a quoted delimiter absent from the text. In POSIX use `<<'EOF'` … `EOF`.
-In PowerShell set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`, then
+Pipe with a quoted delimiter absent from the text. POSIX: `<<'EOF'` … `EOF`.
+PowerShell: `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`, then
 `@'` … `'@ |` the command. If complete fails after create, the draft stays.
-`engmem draft complete <id> --expected-version <version>` (MCP `engmem_complete_draft`)
-finishes it later.
+Step 2 with the same store key finishes it later.
 
-**Other failures only.** Fix correctable errors. If blocked, publish nothing, explain why
+**Other failures only.** Fix correctable errors. If blocked, publish nothing, say why
 and keep the text in your reply. Write by hand only on explicit request in the store on
 line one of `engmem store show`. Disclose skipped checks.
 Without a shell or if resolution fails, never write by hand.
-Daily mode skips to **Finish the replacement**.
+Daily goes to **Finish the replacement**.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: research -->
 Research mode completes the existing draft through engmem.
 
-  - If available, call the `engmem_complete_draft` MCP tool with `id`, the document as
-    `content` and the version create gave as `expected_version`.
+  - If available, call the `engmem_complete_draft` MCP tool with `id`, `expected_store_key`,
+    the document as `content` and the version create gave as `expected_version`.
     Prefer it to the shell when you have both.
   - Otherwise, pipe it with a quoted delimiter absent from the document.
     In POSIX use `engmem draft complete <id> --expected-version <the version create gave> <<'EOF'` … `EOF`.
@@ -318,14 +345,15 @@ Research mode completes the existing draft through engmem.
 ### Finish the replacement
 
 Only after successful publication and the user's confirmation in step 3, call
-`engmem_mark_superseded` with `id=<old-id>`, `superseded_by=<id>`, `expected_version=<version>`
-from step 3, or run `engmem supersede <old-id> --by <id> --expected-version <version>`.
+`engmem_mark_superseded` with `expected_store_key`, `id=<old-id>`, `superseded_by=<id>`
+and `expected_version=<version>` from step 3, or run
+`engmem supersede <old-id> --by <id> --expected-version <version>`.
 On refusal tell the user the new document is published and this call left the old one unchanged.
 After interruption check `engmem doctor --integrity`. Confirm and retry only the missing step,
 never create a third record. For an empty draft re-enter the body and reconfirm.
 
 <!-- engmem-branch: daily -->
-Daily mode ends here.
+Daily ends here.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: research -->

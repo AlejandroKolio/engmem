@@ -1101,3 +1101,16 @@ def test_a_lock_left_by_a_killed_save_is_named_with_what_to_do(at, project, monk
     at((12, 6), "checkpoint", "other")
     lock.rmdir()
     at((12, 6), "checkpoint", "timer")
+
+
+def test_handoff_carries_a_verifiable_store_key_without_changing_the_title(project):
+    key = cli(project, "capture", "show").split("store-key: ")[1].splitlines()[0]
+    marker = f"store-key: {key}"
+    note = NOTE.replace("## Progress", f"{marker}\n\n## Progress")
+    cli(project, "checkpoint", "timer", note=note)
+    listing = cli(project, "checkpoints")
+    assert "Repair the lantern timer" in listing and key not in listing
+    resumed = cli(project, "resume", "timer")
+    assert resumed.splitlines().count(marker) == 1
+    assert marker in cli(project, "capture", "show")
+    assert marker not in cli(project, "capture", "show", store=project.parent / "other")

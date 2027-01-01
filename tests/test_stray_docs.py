@@ -4,6 +4,7 @@ found` while the answer sat on disk."""
 
 import pytest
 
+from engmem.mcp_server import _run_search_for_tool
 from support import fs
 from support.platform import requires_permission_enforcement
 from support.search import run_search
@@ -140,3 +141,48 @@ def test_unreadable_nested_subdirectory_is_reported_not_treated_as_clean(fixture
     assert code == 0
     assert "cannot list directory for stray documents" in out
     assert "cannot list directory for stray documents" in err
+
+
+@requires_permission_enforcement
+@pytest.mark.parametrize(
+    "locked_name",
+    [
+        pytest.param("locked-archive", id="ascii"),
+        pytest.param("архив" * 10, id="multibyte"),
+        pytest.param("cannot examine directory for stray documents", id="names-another-cause"),
+    ],
+)
+def test_a_path_too_long_for_the_result_keeps_the_scan_failure_cause(
+    fixture_store, capsys, locked_name
+):
+    locked = fixture_store / "sessions" / ("a" * 80) / ("b" * 80) / ("c" * 80) / locked_name
+    locked.mkdir(parents=True)
+    with fs.without_access(locked, restore_mode=0o755):
+        code, out, err = run_search(fixture_store, "platform", capsys=capsys)
+        text, is_error = _run_search_for_tool(fixture_store, "platform")
+        mcp_err = capsys.readouterr().err
+
+    assert code == 0 and not is_error
+    warning = (
+        "warning: cannot list directory for stray documents, details omitted. "
+        "Check store access and retry."
+    )
+    assert out.splitlines()[0] == text.splitlines()[0] == warning
+    assert f"warning: cannot list directory for stray documents: {locked} (" in err
+    assert f"engmem-mcp: cannot list directory for stray documents: {locked} (" in mcp_err
+
+
+@requires_permission_enforcement
+def test_a_strict_search_hides_a_long_unreadable_path(fixture_store, capsys):
+    locked = fixture_store / "sessions" / ("a" * 80) / ("b" * 80) / ("c" * 80) / "locked-archive"
+    locked.mkdir(parents=True)
+    with fs.without_access(locked, restore_mode=0o755):
+        code, out, err = run_search(
+            fixture_store, "platform", "--strict-repo", "--repo", "github.com/example/alpha",
+            capsys=capsys,
+        )
+
+    assert code == 0
+    assert out.splitlines()[0] == "warning: incomplete stray file scan"
+    assert "warning: incomplete stray file scan" in err
+    assert "aaaa" not in out + err and "locked-archive" not in out + err

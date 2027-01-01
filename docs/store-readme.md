@@ -38,7 +38,7 @@ written by engmem 0.6.0 and earlier keep the queries that were typed. `cost.json
 ## Provenance of the content — important
 
 **These documents were written by an AI agent and have not been reviewed by a
-human** (the human approved the draft with a single "y", without proofreading).
+human**. Approving publication of the shown text does not prove that anyone proofread it.
 Content may be inaccurate, incomplete, or out of date relative to the code. Use it
 as a hint, not a source of truth — the code and its git history are the source of
 truth.

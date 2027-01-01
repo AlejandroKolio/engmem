@@ -118,6 +118,9 @@
           },
           "content": {
             "type": "string"
+          },
+          "expected_store_key": {
+            "type": "string"
           }
         },
         "required": [
@@ -139,6 +142,9 @@
             "type": "string"
           },
           "expected_version": {
+            "type": "string"
+          },
+          "expected_store_key": {
             "type": "string"
           }
         },
@@ -162,6 +168,9 @@
             "type": "string"
           },
           "expected_version": {
+            "type": "string"
+          },
+          "expected_store_key": {
             "type": "string"
           }
         },
@@ -238,6 +247,14 @@
               "testing",
               "trace"
             ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/properties/role"
+            },
+            "minItems": 1,
+            "uniqueItems": true
           },
           "session_id": {
             "type": "string"

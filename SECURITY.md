@@ -7,14 +7,31 @@ and are not backported.
 
 ## Reporting a vulnerability
 
-Report privately through GitHub: **Security → Advisories → Report a vulnerability**
-on this repository. Please do not open a public issue for anything exploitable.
+Never put details of a vulnerability in a public issue, discussion or pull request.
 
-Include what you did, what happened, and what you expected. A failing test or a
-minimal store that reproduces the problem is worth more than a description.
+1. Open the repository's [Advisories page](https://github.com/AlejandroKolio/engmem/security/advisories)
+   while signed in to GitHub. If it shows **Report a vulnerability**, use that button.
+   The report is private.
+2. If the button is missing, private reporting is off. It was off when checked on
+   1 January 2027. [Open a blank issue](https://github.com/AlejandroKolio/engmem/issues/new)
+   titled `Private security contact request`. Write only that you need a private channel.
+   Include no details, such as the affected command, version, impact, logs or store content.
+3. Wait until **Report a vulnerability** appears or the repository owner, `AlejandroKolio`,
+   names a private channel in that issue. Check that the reply comes from that account.
+   Ignore contacts offered by anyone else. Keep the details to yourself until then.
 
-Expect an acknowledgement within a week. If a report is valid, the advisory stays
-private until a fix is on `main`.
+You can check the setting yourself. `true` means the button is available.
+
+```bash
+gh api repos/AlejandroKolio/engmem/private-vulnerability-reporting --jq .enabled
+```
+
+Once you have a private channel, include what you did, what happened, and what you
+expected. A failing test or a minimal synthetic store that reproduces the problem is
+worth more than a description.
+
+Expect an acknowledgement within a week. Please keep a valid report private until a fix
+is on `main`.
 
 ## Threat model
 

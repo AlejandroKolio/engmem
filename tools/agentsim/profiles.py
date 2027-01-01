@@ -344,24 +344,15 @@ class Agent:
         return views
 
     def _load(self, views: list[tuple[policy.SearchView, list[str], int]], description: str) -> None:
-        if self.profile.paste:
+        if self.profile.paste or self.profile.read_only:
             return
-        chosen: list[str] = []
-        for view, terms, minimum in views:
-            for doc_id in policy.documents_to_load(view, terms, minimum):
-                if doc_id not in chosen and len(chosen) < policy.MAX_DOCS_LOADED:
-                    chosen.append(doc_id)
+        chosen = policy.documents_across(views)
         if not chosen:
             return
-        roles = policy.READ_ROLES
-        if self.profile.read_only:
-            for role in roles[1:]:
-                arguments = {"query": " ".join(views[-1][1]), "role": role}
-                self._tool(LOAD, "engmem_search_by_role", arguments)
-            return
         for doc_id in chosen:
-            primer = self._read(doc_id, roles[0])
-            for role in [*roles[1:], *policy.asked_roles(description, primer.text)]:
+            initial = self._read(doc_id, *policy.READ_ROLES)
+            primer = initial.text.partition("\nsection role: decisions\n")[0]
+            for role in policy.asked_roles(description, primer):
                 self._read(doc_id, role)
         self._recheck(views, chosen)
 
@@ -382,15 +373,17 @@ class Agent:
                 self.t.add(Step(LOAD, TOOL, f"Read {relative}", time.perf_counter() - started, text,
                                 source=f"code:{relative}"))
 
-    def _read(self, doc_id: str, role: str) -> Step:
+    def _read(self, doc_id: str, *roles: str) -> Step:
         session = self.state.draft_id
         if self.mcp is not None:
-            arguments = {"id": doc_id, "role": role}
+            arguments = {"id": doc_id, "roles": list(roles)}
             if session:
                 arguments["session_id"] = session
             step = self._tool(LOAD, "engmem_read", arguments)
         else:
-            args = ["read", doc_id, "--role", role]
+            args = ["read", doc_id]
+            for role in roles:
+                args += ["--role", role]
             if session:
                 args += ["--session", session]
             step = self._cli(LOAD, "engmem read", *args)

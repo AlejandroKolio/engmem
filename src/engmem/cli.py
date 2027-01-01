@@ -354,17 +354,18 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     )
     mode_set_parser.set_defaults(func=cmd_mode_set)
 
-    doctor_parser = subparsers.add_parser(
-        "doctor",
-        help=(
-            "check why an agent may not see its memory: the store and its source, the "
-            "executables, access to sessions/, and the agent's wiring — changes nothing"
-        ),
+    doctor_help = (
+        "Check the store, executables and agent setup. The agent check creates and removes "
+        "a probe file in sessions/ and leaves notes and settings unchanged."
     )
+    doctor_parser = subparsers.add_parser("doctor", help=doctor_help, description=doctor_help)
     doctor_parser.add_argument(
         "--agent",
         # not argparse `choices=` — see `_validate_agent`
-        help=f"one of {', '.join(VALID_AGENTS)} (default: claude)",
+        help=(
+            f"one of {', '.join(VALID_AGENTS)}. Defaults to claude. If other installations "
+            "are detected, doctor suggests explicit commands before running any checks."
+        ),
     )
     doctor_parser.add_argument(
         "--local", action="store_true", help="check the project-local install, as install --local"
@@ -387,9 +388,10 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
         "walkthrough",
         help="try a search with retry or set up an agent demo with codex or handoff",
         description=(
-            "Use retry to search two sample decisions and read the current one in a temporary "
-            "store without an agent. Use codex to save and find a decision in Codex, or handoff "
-            "to pass a task between Codex and Claude Code."
+            "Use retry without an agent to search two sample decisions and read the current one. "
+            "Its temporary store and cache are removed on exit. Repeat with 'engmem walkthrough retry'. "
+            "Use codex to save and find a decision in Codex, or handoff to pass a task between "
+            "Codex and Claude Code. Both use your saved mode in an isolated configuration."
         ),
     )
     walkthrough_parser.add_argument(
@@ -408,7 +410,10 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     walkthrough_parser.add_argument(
         "--verify",
         action="store_true",
-        help="check the codex or handoff demo store. PASS means every check succeeded",
+        help=(
+            "Check the codex or handoff demo store. In daily mode verify recall manually "
+            "in chat. Without attributed recall, verification remains incomplete (exit 1)."
+        ),
     )
     walkthrough_parser.set_defaults(func=cmd_walkthrough)
 
@@ -432,8 +437,16 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     _add_store_option(review)
     review.set_defaults(func=cmd_conflicts)
 
-    history = subparsers.add_parser("history", help="show the replacement history of a decision")
-    history.add_argument("decision_id", metavar="ID")
+    history = subparsers.add_parser(
+        "history", help="show the replacement history of a decision or, with --document, a document"
+    )
+    history.add_argument(
+        "history_id", metavar="ID",
+        help="id from a `decisions` list, or a document id with --document",
+    )
+    history.add_argument(
+        "--document", action="store_true", help="treat ID as the id of a whole session document"
+    )
     _add_store_option(history)
     history.set_defaults(func=cmd_history)
 
@@ -544,7 +557,7 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     read_parser = subparsers.add_parser(
         "read",
         help=(
-            "print one document, or only its sections of one role, and count the bytes "
+            "print one document, or only the requested sections, and count the bytes "
             "delivered for `engmem cost summary`"
         ),
     )
@@ -555,9 +568,14 @@ def build_parser(argv: list[str] | None = None) -> _Parser:
     )
     read_parser.add_argument(
         "--role",
-        default=None,
-        # not argparse `choices=`: `compose_read` names the whole vocabulary on both streams
-        help="print only the sections of this ROLE (see `engmem roles`)",
+        action="append",
+        default=[],
+        help="repeat for distinct roles in order (see `engmem roles`); missing sections are "
+             "reported, and the read fails if all are missing",
+    )
+    read_parser.add_argument(
+        "--all-warnings", action="store_true",
+        help="list every file with empty entities on stderr, including unrelated files",
     )
     read_parser.add_argument(
         "--session",

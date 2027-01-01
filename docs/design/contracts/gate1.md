@@ -374,17 +374,22 @@ even when the id contains `@`; only a cell that resolves to nothing is split at 
 
 **Where the version comes from.** The agent cannot be trusted to hash a file, and engmem never
 commits to the store's git repository, so the bytes of an edited version exist nowhere unless
-engmem keeps them. A search does: every document whose text its result shows (`surfaced_ids`, or
-the role hits — but not a superseded document a redirect line only names, nor an older
-near-duplicate a newer shown note stands for, since none of their text was shown) and every
-document a hit's `related:` line gives a path for (`/engmem` loads those at depth 1;
-a superseded one is shown as its successor, so the successor is the one kept) is
-copied to `versions/<id>/<version>.md` — bytes untouched, 0600, published with
-`staging.commit_new` so a copy is never half-written — and the result's
-`cite as (Reuse Log prior-doc): <id>@<version>, ...` line offers the reference only once an
-intact copy exists. *(US-16, 2026-10-09)* A read through `engmem read` / `engmem_read` is the
-second route: it retains the document it delivers the same way, through the same
-`search_report.cite_lines`, and ends with its own `cite as` line naming the whole document's
+engmem keeps them. A writable search first considers active records whose complete hit,
+role or successor headers survived trimming. It then considers active targets of paths
+on complete `related:` lines. If a related record is superseded, its displayed
+successor path identifies the target. A redirect or older-note label alone supplies
+no citation. The renderer lists each eligible record once in `Ranked.citable`.
+
+Search reserves up to 1024 bytes for the `cite as (Reuse Log prior-doc): <id>@<version>, ...`
+line and any omission notice. It budgets whole references before writing copies.
+If the list overflows, it skips retention for the remaining records and points the
+reader to a narrower search or direct read. Each accepted copy goes to
+`versions/<id>/<version>.md` with the original bytes and mode 0600. Publication uses
+`staging.commit_new`. A reference appears only once an intact copy exists.
+
+*(US-16, 2026-10-09)* A read through `engmem read` / `engmem_read` is the
+second route. It uses `search_report.cite_lines` and the same retention logic
+to produce its own `cite as` line naming the whole document's
 version, even for a `--role` read. *(2026-10-11)* A read given an older `<id>@<version>` delivers
 that retained copy and cites the version as asked, retaining nothing new; a read of a draft
 cites nothing. A quote is cited by the reference of the response it came
@@ -403,10 +408,9 @@ says so: a copy of other bytes than the ones shown would mislabel the evidence. 
 refused through a symlinked `versions/` or `versions/<id>/`, and for an id `validate_doc_id`
 rejects. A retained copy is also never read through a link, because its target could hash to
 the version it is named by (`contracts/runtime.md`, "Reads stay inside the store"). The `cite as` line is outside `render_result`'s text, like the stray note, so
-`context_bytes` is unchanged by it. A failure with one cause is one `note:` naming every document it
-hit; when the store also refused the telemetry or cost row, that note is folded with theirs into
-one line that still names the documents (`contracts/output.md`, "One note for an unwritable
-store"). Under
+`context_bytes` is unchanged by it. Search groups failures by cause and folds write
+refusals into one note. When details exceed 512 bytes, a summary names the affected
+records (`contracts/output.md`, "One note for an unwritable store"). Under
 `engmem mcp --read-only` (D2) none of this runs: no copy is written and no `cite as` line printed,
 because a client behind a bridge cannot save a Reuse Log, and the read-only server does not
 write the store for it beyond the telemetry row.
@@ -456,10 +460,12 @@ What this does not cover: a document opened as a file — found by grep, or reac
 `related` link of a related document or a `related` entry past the `+N more` cut — has no
 reference offered for it unless a search or an `engmem read` delivered the same bytes, and
 neither does a draft (`engmem read` shows one with nothing to cite); such a row stays legacy. Reading those
-documents through `engmem read` closes the gap. A result trimmed to its byte budget can offer a reference for a
-document whose block the trim cut. The copies live in the store and are as private as it is; deleting a document
-does not delete its copies, so removing a fact from the store means removing `versions/<id>/` too.
-`versions/` grows by one copy per distinct version a search or a read shows, not per call.
+documents through `engmem read` closes the gap. If a block loses its header to trimming,
+its active document can still qualify for a search citation through a separate visible
+`related:` path. A direct read can provide a missing reference for the bytes it delivers.
+Copies remain in the private store after deletion of the original. Removing a fact
+from the store requires removing `versions/<id>/` too. Each distinct retained
+version occupies one copy across searches and reads.
 
 ## The audit coverage block
 
@@ -662,7 +668,7 @@ whether the task went better. This lets the engineer say so: `helped`, `not-appl
 `harmful`, optionally with the decision it changed and where that can be seen.
 
 Owner decisions, 2026-10-09: (US-15 D1) assessments live in the separate append-only `feedback.jsonl`,
-with no new Reuse Log classification; (US-15 D2) `/engmem.save` asks one optional usefulness question
+with no new Reuse Log classification; (US-15 D2) a research `/engmem.save` asks one optional usefulness question
 after the write, and `/engmem.save.quick` asks none. Coordinator defaults the owner may
 override: (US-15 D3) the summary names the channel that wrote each line; (US-15 D4) an assessment and a
 Reuse Log row are not cross-checked; (US-15 D5) there is no MCP tool that reads finds; (US-15 D6) pruning

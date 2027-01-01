@@ -11,17 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from engmem import __version__, confined
-from engmem.output import SCOPE_NAME_DISPLAY_MAX, Selection, _selected, only_weak_shown, surfaced_ids
+from engmem.output import SCOPE_NAME_DISPLAY_MAX, Ranked, RoleHit, render_ranked, render_ranked_role
 from engmem.scoring import Scope, SearchOutcome
-
-
-def _result_label(outcome: SearchOutcome) -> str:
-    if outcome.ambiguous:
-        return "ambiguous"
-    # a superseded redirect surfaced prior context too, so it counts as a hit
-    if outcome.hits or outcome.superseded_notes:
-        return "hit"
-    return "miss"
 
 
 DEFAULT_CHANNEL = "cli"
@@ -96,7 +87,7 @@ def log_search(
     query: str,
     n_docs: int,
     outcome: SearchOutcome,
-    selection: Selection | None = None,
+    selection: Ranked | None = None,
     session_id: str | None = None,
     channel: str = DEFAULT_CHANNEL,
     context_bytes: int = 0,
@@ -105,16 +96,10 @@ def log_search(
 ) -> OSError | None:
     """Appends one JSON line, returning the failure rather than raising."""
     if selection is None:
-        selection = _selected(outcome)
+        selection = render_ranked(outcome, [])
     record = _search_record(exact, session_id, channel, n_docs)
-    surfaced = surfaced_ids(outcome, selection=selection)
-    record.update({
-        "hits": [{"id": h.doc.id, "score": h.score} for h in outcome.hits],
-        "surfaced": surfaced,
-        "named": _named_ids(query, surfaced),
-        "result": _result_label(outcome),
-        **_weak_only_field(only_weak_shown(selection)),
-    })
+    record["hits"] = [{"id": h.doc.id, "score": h.score} for h in outcome.hits]
+    record.update(_visible_fields(query, selection, outcome.ambiguous))
     return _append_search(jsonl_path, record, context_bytes, scope)
 
 
@@ -124,7 +109,8 @@ def log_role_search(
     query: str,
     role: str,
     n_docs: int,
-    role_hits: list,
+    role_hits: list[RoleHit],
+    selection: Ranked | None = None,
     session_id: str | None = None,
     channel: str = DEFAULT_CHANNEL,
     context_bytes: int = 0,
@@ -133,15 +119,21 @@ def log_role_search(
 ) -> OSError | None:
     """`log_search` for a role search, reporting role-filtered hits rather than the word ranking."""
     record = _search_record(exact, session_id, channel, n_docs, role)
-    surfaced = [rh.doc.id for rh in role_hits]
-    record.update({
-        "hits": [{"id": rh.doc.id, "score": rh.score} for rh in role_hits],
-        "surfaced": surfaced,
-        "named": _named_ids(query, surfaced),
-        "result": "hit" if role_hits else "miss",
-        **_weak_only_field(bool(role_hits) and all(rh.weak for rh in role_hits)),
-    })
+    if selection is None:
+        selection = render_ranked_role((role_hits, len(role_hits)), role)
+    record["hits"] = [{"id": rh.doc.id, "score": rh.score} for rh in role_hits]
+    record.update(_visible_fields(query, selection))
     return _append_search(jsonl_path, record, context_bytes, scope)
+
+
+def _visible_fields(query: str, selection: Ranked, ambiguous: bool = False) -> dict:
+    label = "ambiguous" if ambiguous else "hit"
+    return {
+        "surfaced": selection.surfaced,
+        "named": _named_ids(query, selection.surfaced),
+        "result": label if selection.surfaced else "miss",
+        **_weak_only_field(selection.weak_only),
+    }
 
 
 def _search_record(

@@ -887,3 +887,55 @@ def test_no_mcp_tool_can_export(store):
     _code, responses, _raw = rpc.run(store, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 
     assert not [t["name"] for t in responses[0]["result"]["tools"] if "export" in t["name"]]
+
+
+def test_export_preserves_mapped_coverage_and_redacts_nested_references(store, out_dir, capsys):
+    front = (
+        "repos: [orders, shop]\nverified_at: {orders: abc1234, shop: def5678}\n"
+        f"covers_files: {{orders: [orders.py], shop: [src/orders.py, {NEIGHBOUR}.py]}}\n"
+    )
+    _rewrite(store, SELECTED, front=front, body="Orders.")
+    written = _export(capsys, store, out_dir / "shared.md").decode()
+    assert NEIGHBOUR not in written
+    doc, = load_store(out_dir).docs
+    assert doc.covers_files == {"orders": ["orders.py"], "shop": ["src/orders.py", f"{export.MARKER}.py"]}
+    assert doc.verified_at == {"orders": "abc1234", "shop": "def5678"}
+
+
+def test_export_leaves_unknown_and_invalid_coverage_out_of_the_file(store, out_dir, capsys):
+    front = (
+        "repos: [orders, shop]\n"
+        "covers_files: {orders: [orders.py], shop: [../private], extra: [secret.txt]}\n"
+    )
+    _rewrite(store, SELECTED, front=front, body="Orders.")
+    preview = _preview(capsys, store)
+    written = _export(capsys, store, out_dir / "shared.md").decode()
+    assert "orders.py" in written
+    for text in ("../private", "secret.txt"):
+        assert text not in written
+        assert any("covers_files" in line and text in line for line in _excluded(preview))
+
+
+@pytest.mark.parametrize("second", ["shop-svc", "unrelated"])
+def test_export_never_combines_masked_owners_across_maps(store, out_dir, capsys, second):
+    for name in ("orders-svc", "shop-svc"):
+        _doc(store / "sessions", name, body="Private.")
+    front = (
+        "repos: [orders-svc, shop-svc, catalog, unrelated]\n"
+        "verified_at: {shop-svc: abc1234, catalog: def5678}\n"
+        f"covers_files: {{orders-svc: [first.py], {second}: [second.py], catalog: [safe.py]}}\n"
+    )
+    _rewrite(store, SELECTED, front=front, body="Orders.")
+    preview = _preview(capsys, store)
+    written = _export(capsys, store, out_dir / "shared.md")
+    assert written == _shown_file(preview)
+    doc, = load_store(out_dir).docs
+    assert doc.verified_at == {"catalog": "def5678"}
+    assert doc.covers_files.get("catalog") == ["safe.py"]
+    cuts = _excluded(preview)
+    for owner, item in (("orders-svc", "first.py"), ("shop-svc", "abc1234"), (second, "second.py")):
+        if owner == "unrelated":
+            assert doc.covers_files[owner] == [item]
+            continue
+        assert item.encode() not in written and owner.encode() not in written
+        assert any(owner in line and item in line for line in cuts)

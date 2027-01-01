@@ -23,7 +23,7 @@ YAML front matter + a fixed set of markdown body sections.
 | `tags` | list[string] | no (empty — warning) | agent draft, human confirms | domain tags, lowercase |
 | `entities` | list[string] | no (empty — warning) | agent draft, human confirms | real classes/endpoints/terms/synonyms this doc concerns; no separate `aliases` field |
 | `related` | list[string] (ids) | no | agent draft, human confirms | ids of other documents this one relates to |
-| `covers_files` | list[string] | no | agent draft, human confirms | files the decision rests on, each a path from the repository's top-level directory as `git ls-files` prints it. A search compares exactly these between the `verified_at` commit and `HEAD` when the two differ (US-12): unchanged, changed / deleted, or not checked with a reason. They are read as files of the record's one repository; a record linked to several is not compared (contracts/provenance.md) |
+| `covers_files` | list[string] or map[string, list[string]] | no | agent draft, human confirms | Paths relative to each repository root. For several repositories, key each list by its name in `repos`. Search compares only the checkout's paths between its `verified_at` commit and `HEAD`. A flat list with several repositories stays ambiguous ([provenance](contracts/provenance.md#the-covered-files-us-12)). |
 | `verified_at` | mapping repository → commit | no | agent at save, only with evidence for all decisions in that repository | the commit each repository was checked at (US-11). Names spelled like `repos`; a value is 7–64 hex characters. A search shows each entry next to the session's checkout `HEAD` as same / differs / unknown with a reason, never as proof the text is true. A malformed value or field is a warning, never a load failure (contracts/provenance.md) |
 | `verified_at_commit` | string (git sha) | no | legacy | the single commit older templates recorded. Read as the anchor of the record's one linked repository; with no link or several it stays an unattributed legacy anchor shown as unknown, never guessed onto one. Ignored when `verified_at` has entries; no longer written |
 | `author` | string | no | automatic (`git config user.name`) | who did the work; constant in a single-author store, kept for parity with hand-written knowledge-base documents |
@@ -165,12 +165,15 @@ section is exactly the sentence `Prior docs used: none.` — never blank, never 
 | error | invalid YAML front matter | fails loud for that document |
 | error | the file cannot be read (`OSError`: permission denied, a dangling symlink, a directory shadowing the `.md` name) | fails loud for that document; never an uncaught exception that aborts the whole load |
 | error | `sessions/` itself cannot be listed (`OSError`: permission denied) | distinct from a single unreadable file above — the scan uses `Path.iterdir`, which propagates the `os.scandir` failure rather than swallowing it as a glob would and rendering an unlistable directory byte-identical, on stdout, to a genuinely empty store; reported as an error (the true document count is unknown, not zero) with a dedicated stdout line, not merely folded into the generic failed-to-load count |
-| error | a front-matter value of the wrong type for its field (e.g. `capture_minutes: [1, 2]`, `tags: 5`) | fails loud for that document, named by field |
+| error | a front-matter type error outside the warning cases below (e.g. `capture_minutes: [1, 2]`, `tags: 5`) | fails loud for that document, named by field |
 | error | `id` contains an embedded newline | fails loud for that document; a multi-line `id` can never equal the filename stem, and rendered into a `### <id> (score: ...)` header it forges a second, fabricated result block |
 | warning | `entities` is empty | surfaced on stderr; document still processed |
 | warning | the body is empty | surfaced on stderr; document still processed — except a `status: draft` with `mode: daily`, which is front matter alone by design (US-08) and would otherwise print the warning on every search until it is saved |
 | warning | `id` ≠ filename stem | surfaced on stderr; document still processed |
 | warning | a scalar value in a list-typed field (`tags`, `entities`, `related`, `covers_files`), e.g. `entities: WidgetCache` | coerced to a one-element list and named on stderr — never silently exploded into single characters by `list(str)` |
+| warning | `covers_files` has a blank, non-text or unlinked repository key | ignore that entry and keep valid siblings |
+| warning | `covers_files` repeats a repository key, including spelling variants, or gives it a non-list value or invalid path | mark only that repository's paths unknown ([file ownership](contracts/provenance.md#the-covered-files-us-12)) |
+| warning | a flat `covers_files` list contains a non-text item | ignore that item, report its index and check the remaining paths. A change still counts, but an incomplete check cannot yield `unchanged` |
 | warning | `status` is not `draft`/`active`/`superseded` after case-insensitive normalization, e.g. `status: wip` | loaded as unconfirmed: named by a matching search, never ranked or cited, and shown by `read` with the value as written. `superseded_by` alone never turns it into a replacement |
 | warning | `backfilled` is not a YAML boolean, e.g. `backfilled: "false"` | treated as `false` and named on stderr — `bool("false")` is `True`, so a quoted value would read as the opposite of what it says |
 | warning | `capture_minutes` coerces but was not written as an integer, e.g. `"12"` or `3.9` | read and named on stderr, so the same quoting slip is reported for this field as for `backfilled` |
@@ -192,7 +195,7 @@ The engineer's full collection of Engineering Session Documents.
 | Attribute | Description |
 |---|---|
 | location | resolved via `--store PATH` flag → `ENGMEM_HOME` env var → the choice saved by `engmem store set` → default `~/Developer/engmem` |
-| contents | `sessions/*.md` (the documents) + `telemetry.jsonl` (append-only search log) + `feedback.jsonl` (append-only user assessments of finds — US-15, see **Usefulness Assessment** below) + `cost.jsonl` (append-only delivery and baseline records — US-16, see **Cost Record** below) + `versions/<id>/<version>.md` (the exact bytes of each document version a search showed, kept so a Reuse Log quote can be checked against the version it cites — US-13) |
+| contents | `sessions/*.md` (the documents) + `telemetry.jsonl` (append-only search log) + `feedback.jsonl` (append-only user assessments of finds — US-15, see **Usefulness Assessment** below) + `cost.jsonl` (append-only delivery and baseline records — US-16, see **Cost Record** below) + `versions/<id>/<version>.md` (the exact bytes of versions retained for search or read citations, kept so a Reuse Log quote can be checked against the version it cites — US-13) |
 | persistence | a git repository (created by `install` if it doesn't exist); no other database or cache |
 | scope | machine-wide default, or single-project if `--local` was used at install time (`ENGMEM-SPEC.md` §5, `engmem install`) |
 
@@ -238,7 +241,7 @@ reported (US-16; `contracts/output.md`, "Observed cost").
 | `session_id` | the session the operation was attributed to, `null` when unattributed; a `baseline` always names a session document |
 | `channel` | `cli` or `mcp` |
 | `bytes` | `search` and `read`: UTF-8 bytes of the whole response text delivered, transport excluded |
-| `doc_id`, `role` | `read` only: the document read, and the role asked for (`null` for the whole document) |
+| `doc_id`, `role` | `read` only: the document read and the requested roles in order, e.g. `primer,decisions` (`null` for the whole document) |
 | `tokens`, `seconds` | `baseline` only: what the client reported for the call, each above zero, at least one present |
 | `call_id` | `baseline` only: the client's id for the call, ≤ 200 characters, `null` when not given; a later line with the same id replaces the earlier one |
 | `reported_by` | `baseline` only: always `client` — engmem measures no baseline itself |
@@ -258,13 +261,17 @@ telemetry.
 | per-result fields | id, path, score, why-matched (which query tokens matched which fields), first 2 lines of Cold-start primer, its `related` (id + path only, depth 1), and a `snapshot:` line per record with an anchor or a repository link (US-11; contracts/provenance.md) |
 | ambiguous flag | set when a short/numeric query token matches entities across distinct clusters; one representative per cluster is returned instead of a single top result |
 | scoreboard footer | always present: `docs: N | drafts: N | last doc: Nd ago`; `N` in `last doc` is clamped to `0` for a future-dated newest document (typo, timezone skew, a `task_date` copied forward), since `Nd ago` cannot express a negative count |
-| size constraint | 3968 UTF-8 bytes for the ranked section (4096 less 128 reserved). References, summary and inline notes can take the response over 4096 bytes (`ENGMEM-SPEC.md` §5) |
+| size constraint | 3968 UTF-8 bytes for the ranked section (4096 less 128 reserved) plus up to 4224 bytes for references, summary and inline notes. The 8,192-byte ceiling excludes the CLI line ending, stderr and MCP framing. Overflow notices replace omitted details (`contracts/output.md`). |
 | no-match output | exactly `prior context: none found`, exit code 0 |
 
 A lexical search attempts one `telemetry.jsonl` write unless logging is skipped
 (`ENGMEM-SPEC.md` §5, `engmem search` step 6). The line carries two fields beyond the result itself:
 `session_id` (the draft document this search was run for, `null` when unattributed) and
-`surfaced` (the ids selected before trimming, including redirect targets that never scored).
+`surfaced` (unique IDs in final display order). A complete hit, role or successor header
+counts even if later lines were cut. A visible redirect contributes its source and
+each resolved successor. A ranking candidate, older-note label or related path alone
+contributes no find. Only the visible active blocks and active targets of visible
+related paths are eligible for version references, subject to the citation budget.
 `"weak_only": true`, present only then, says everything shown was a weak candidate; it never changes `result`
 (contracts/output.md, "Weak candidates are marked, never dropped").
 Together they let the Gate 1 review connect what was retrieved to what a session's Reuse

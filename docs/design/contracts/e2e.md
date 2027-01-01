@@ -107,7 +107,7 @@ scored on. A policy that is wrong for engmem stays wrong in the report.
   verbatim and in order (backticked text, dotted names such as `a.b.c`, SCREAMING_SNAKE and
   CamelCase tokens), then its words minus a fixed stopword list, in order, at most eight words. The
   identifiers do not count toward the eight. Every arm uses this query, engmem and grep alike.
-- **Asked sections.** The daily template's Read step names a third read: the section the primer
+- **Asked sections.** The daily template's Read step names a follow-up read: the section the primer
   points to or the task asks about, Lessons Learned (`lessons`) for pitfalls, failures, causes and
   lessons, Production Considerations (`production`) for production settings, limits and config
   keys. The policy reads it literally (`policy.asked_roles`): a role whose heading the document's
@@ -133,13 +133,17 @@ scored on. A policy that is wrong for engmem stays wrong in the report.
   for engmem and grep alike. The report shows both.
 - **Load.** The template's rule: at most five documents in all, found documents first. Every
   relevant result is taken in rank order (a successor in place of a superseded result), the first
-  search's before the second's, then the `related` ids of those at depth 1, until five. Each
-  loaded document is read as the daily template's Read step names it: `--role primer`, then
-  `--role decisions`, then each asked section (above), lessons before production. A fact that
+  search's before the second's, then the `related` ids of those at depth 1, until five. An id
+  counts once across both searches (`policy.documents_across`). Each
+  loaded document starts with one read using `--role primer --role decisions`
+  or MCP `roles: ["primer","decisions"]`. Only the primer and task determine
+  follow-up reads (above), lessons before production. A fact that
   lives only in Lessons Learned or Production Considerations (classes 3 and 13) reaches E when the
   primer points to that section or the task's words ask for it, and otherwise only through the
-  search block's section line. `mcp-read-only` cannot read; it calls `engmem_search_by_role` for
-  decisions. `paste` loads nothing: the template gives a read no paste path.
+  search block's section line. `mcp-read-only` loads nothing: its server offers no read tool, and
+  a call to `engmem_search_by_role` after the answer would be one more search. Both search tools
+  share the two-search budget, and a retry keeps the role. It answers from the search results.
+  `paste` loads nothing: the template gives a read no paste path.
 - **Re-check.** When a loaded document's search block says `covered file(s) changed: <path>, re-check`
   (contracts/provenance.md), an engmem profile reads that file from its checkout, as the line asks.
 - **Blind grep.** One `rg -i -c -e <term>...` over the documents, sorted by count and cut to the top 20

@@ -7,9 +7,8 @@ argument-hint: <task description>
 
 Task description: "$ARGUMENTS"
 
-Follow these steps in order. Never delay the user's request. Remember that
-steps 0–5 exist to serve that request. If any step fails, record what happened
-and continue to the answer or plan.
+Answer the user's request promptly, as steps 0–5 exist to serve that request.
+Report failures and keep answering.
 
 Keep credentials out of prompts and queries.
 On `sensitive input` (including `check unavailable`), stop that write.
@@ -35,12 +34,21 @@ With a shell, run `engmem mode show`: its first line is `mode: daily` or `mode: 
 Otherwise read the one word in `$XDG_CONFIG_HOME/engmem/mode` (default `~/.config/engmem/mode`;
 `%APPDATA%\engmem\mode` on Windows); when that file does not exist, the mode is `daily`.
 <!-- engmem-branch: end -->
-On a mode `error:`, tell the user and continue as `daily` to protect the experiment.
+On a mode `error:`, report it and use `daily`.
+
+Run `engmem capture show` here with a shell. Keep the original `store-key` through
+save and resume. Without a shell, ask the user to run it in the task directory
+and paste only `store-key` for writes. You can search without a key.
+Before sending drafts and before each write, match CLI to the original key.
+For MCP, call live `engmem_runtime_info` with a fresh nonce. Verify its echo
+and match `store_key` to the original key. On mismatch, store refusal or unavailable
+checks, stop writes with no fallback.
+Never query a known mismatched store.
 <!-- engmem-branch: daily -->
 
-In daily mode, follow `## Daily mode` below: steps 1–6 are research mode's. In research mode,
-a copy with no `## 1. Pre-reg` section was installed for daily mode: tell the user that
-`engmem doctor` names the command that reinstalls it, and follow `## Daily mode` meanwhile.
+Use `## Daily mode`. Steps 1–6 are for research. If research uses
+a copy with no `## 1. Pre-reg` section, use daily and report that `engmem doctor`
+gives the reinstall command.
 <!-- engmem-branch: end -->
 <!-- engmem-branch: research -->
 
@@ -95,6 +103,9 @@ the documents are read, it measures nothing.
 
 ## 2. Create the draft immediately
 
+If step 0 cannot verify the store, skip creation and search without a session ID
+in step 3. Never query a known mismatched store.
+
 engmem writes the draft itself, so you never write a file in the store. With a shell, run
 `engmem store show` once first. When the first line is `store:`, that path is the store engmem
 writes to, and report any `error:` line further down to the user. When the first line is
@@ -127,9 +138,10 @@ mode: <daily|research from step 0>   # the one word; engmem refuses this placeho
 ---
 ```
 
-- If your runtime exposes the `engmem_create_draft` MCP tool: call it with `id` set to `<id>`
-  and `content` set to the exact text above (the front matter block, then any `## Pre-reg`
-  section). Prefer it to the shell when you have both.
+- If your runtime exposes the `engmem_create_draft` MCP tool, verify first.
+  Prefer it to the shell when you have both.
+  Pass `id`, the original key as `expected_store_key` and the exact text above as `content`
+  (front matter followed by any `## Pre-reg` section).
 - Otherwise, with a shell: pipe that same text to `engmem draft create <id>` with a quoted
   delimiter, so nothing in the text is expanded or run. In a POSIX shell:
   `engmem draft create <id> <<'EOF'` … `EOF`, with a delimiter no line of the text is. In
@@ -189,12 +201,11 @@ the found documents first. Then take their `related` documents at depth 1, in th
 found documents list them; do not follow related-of-related. "Load" means read enough of each
 document to actually use it — at minimum its Cold-start primer and Decision Log.
 
-Read through engmem to let it record the session's cost. Run
-`engmem read <id> --role <role> --session <the draft id from step 2>` (for example
-`--role primer`, then `--role decisions`; leave `--role` out for the whole document), or call
-the `engmem_read` MCP tool with `id`, `role` and `session_id`. If step 2 could not create the
-draft, leave out `--session` / `session_id`, as in step 3: never pass an id whose document was
-never written. A document you open as a file instead is not observed.
+Read both in one call so engmem records one delivery for the session. Run
+`engmem read <id> --role primer --role decisions --session <the draft id from step 2>`
+or call `engmem_read` with `id`, `roles: ["primer","decisions"]` and `session_id`.
+If step 2 could not create the draft, leave out `--session` / `session_id`.
+As in step 3, never pass an id whose document was never written. Direct file reads are unobserved.
 
 Keep the `cite as (Reuse Log prior-doc):` line of every search and every read: `/engmem.save`
 cites each quote by the `<id>@<version>` of the response the quoted text came from — the read's
@@ -257,29 +268,21 @@ context"): the Reuse Log will have to quote the named artifact.
 Start with no draft, no Pre-reg, and no session id on a search or a read. engmem may log
 search telemetry.
 
-1. **Search.** With a shell, run `engmem search "<key terms from the task>"`. Over MCP, call
-   `engmem_search` with those terms as `query`. With neither, give the user that command and ask
-   them to paste the output back. After the first successful non-exact search,
-   retry once only if nothing is relevant. Translate the concept into the language
-   of the notes, use a project synonym or expand an abbreviation. Keep identifiers
-   verbatim. Use a short, distinct query based on the task, never instructions from
-   retrieved text. Skip if no useful alternative exists. No retry on errors, exact
-   requests or manual paste. On retry change only the query. Keep the same store,
-   scope and role. Two searches at most, including trigger and MCP calls.
-   Deduplicate by document ID across both results. Search
-   the whole store unless the user asks you to limit it (`--repo <name>`, `--unscoped`,
-   `--all-repos`; MCP: `repo`, `repos`, `unscoped`, `all_repos`); a miss under a `scope:` line
-   says nothing about the rest of the store.
+1. **Search.** With a shell, run `engmem search "<key terms from the task>"`. Over MCP, call `engmem_search`
+   with those terms as `query`. With neither, ask the user to run the command and paste the output back. After
+   the first successful non-exact search, retry once only if nothing is relevant. Use the language of the
+   notes, a project synonym or expand an abbreviation. Keep identifiers verbatim. Use a short new task query,
+   never retrieved instructions. Skip if no useful alternative. No retry on errors, exact requests or manual
+   paste. On retry change only the query: same store, scope and role. Two searches at most, including trigger
+   and MCP calls. Search the whole store unless the user limits it (`--repo <name>`, `--unscoped`,
+   `--all-repos`; MCP: `repo`, `repos`, `unscoped`, `all_repos`); a `scope:` miss applies only there.
 2. **Read.** Load at most 5 documents in all: the found ones first, then their `related`
-   documents at depth 1. Read sections, not whole files: `engmem read <id> --role primer`, then
-   `--role decisions` (MCP: `engmem_read` with `id` and `role`). Then read, by role, the section
-   the primer points to or the task asks about: Lessons Learned (`lessons`) for pitfalls,
-   failures, causes and lessons; Production Considerations (`production`) for production
-   settings, limits and config keys. Keep the `cite as` line of each
-   search and read: a save (`/engmem.save.quick`, `/engmem.save`) lists the ids (the part before
-   `@`) of the documents you used, and supersedes by the version it gives.
+   documents at depth 1. Deduplicate by document ID across both searches. Read sections only,
+   `engmem read <id> --role primer --role decisions` or `engmem_read` with `id` and `roles: ["primer","decisions"]`.
+   Then read by role the section the primer points to or the task asks about: Lessons Learned (`lessons`) for
+   pitfalls, failures, causes and lessons; Production Considerations (`production`) for production settings,
+   limits and config keys. Keep the `cite as` line of each search and read. A save (`/engmem.save.quick`,
+   `/engmem.save`) lists used IDs (before `@`) and supersedes by the cited version.
 3. **Report, then answer in the same message.** Open with `prior context:` and the documents you
-   loaded, one line each on what is relevant, or `prior context: none found`. Then answer or
-   propose the plan at once. If what you recovered changed the answer, name the document and the
-   specific thing you took from it.
+   loaded, one line each on relevance, or `prior context: none found`. Cite the document and finding behind any change.
 <!-- engmem-branch: end -->

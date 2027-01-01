@@ -656,6 +656,7 @@ def test_q07_daily_recall_has_a_manual_check(real_store, tmp_path, capsys):
     assert code == 1 and "missing: recall" in out
     assert "ok: record" in out and "ok: acceptance check" in out
     assert "Daily searches are unattributed" in setup and "check the transcript" in out
+    assert "manual" in setup and "manual" in out and "PASS" not in out
     assert "creates its draft" not in out
 
 
@@ -685,3 +686,59 @@ def test_recall_matches_the_demo_repo_like_search(tmp_path, repo, expected):
            f"---\nid: {RECALL_SESSION}\nstatus: draft\nrepos: [{repo}]\n---\n")
     _telemetry(tmp_path, {"session_id": RECALL_SESSION, "surfaced": [FIXTURE_ID]})
     assert _recall_check(layout, records)[1].passed is expected
+
+
+@pytest.mark.parametrize("client", ["codex", "handoff"])
+def test_demo_copies_only_the_selected_mode(real_store, home, tmp_path, monkeypatch, capsys, client):
+    if client == "handoff":
+        assert main(["install", "--agent", "claude"]) == 0
+    assert main(["mode", "set", "research"]) == 0
+    config = Path(os.environ["XDG_CONFIG_HOME"])
+    _write(config / "engmem" / "workspaces.json", "{}\n")
+    before = _tree(config), _tree(home), _tree(real_store)
+    capsys.readouterr()
+    demo = tmp_path / "demo"
+    assert main(["walkthrough", client, "--dir", str(demo)]) == 0
+    setup = capsys.readouterr().out
+    assert (_tree(config), _tree(home), _tree(real_store)) == before
+    assert "demo mode: research" in setup
+    assert "installed for daily mode" in setup
+    assert "original profile" in setup
+    assert "Daily searches" not in setup
+    assert "research draft" in setup
+    isolated = demo / "demo-config"
+    assert _tree(isolated) == {str(Path("engmem/mode")): b"research\n"}
+    with monkeypatch.context() as context:
+        context.setenv("XDG_CONFIG_HOME", str(isolated))
+        assert main(["mode", "show"]) == 0
+        assert capsys.readouterr().out.startswith("mode: research\n")
+        assert main(["mode", "set", "daily"]) == 0
+    assert _tree(config) == before[0]
+    code = main(["walkthrough", client, "--dir", str(demo)])
+    assert code == 2 and "new" in capsys.readouterr().out
+    assert (isolated / "engmem/mode").read_bytes() == b"daily\n"
+
+
+def test_invalid_mode_stops_before_building_demo(home, tmp_path, capsys):
+    _write(Path(os.environ["XDG_CONFIG_HOME"]) / "engmem/mode", "invalid\n")
+    demo = tmp_path / "demo"
+    code, out = _setup(demo, capsys)
+    assert code == 2 and "invalid" in out
+    assert not demo.exists()
+
+
+def test_demo_refuses_a_mode_link_to_the_external_setting(real_store, tmp_path, capsys):
+    assert main(["mode", "set", "daily"]) == 0
+    demo = tmp_path / "demo"
+    assert _setup(demo, capsys)[0] == 0
+    mode = demo / "demo-config/engmem/mode"
+    assert mode.read_bytes() == b"daily\n"
+    mode.unlink()
+    external = Path(os.environ["XDG_CONFIG_HOME"]) / "engmem/mode"
+    try:
+        mode.symlink_to(external)
+    except (OSError, NotImplementedError):
+        pytest.skip("creating symlinks is not permitted on this platform")
+    code, out = _setup(demo, capsys)
+    assert code == 2 and "symbolic link" in out
+    assert external.read_bytes() == b"daily\n"

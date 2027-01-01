@@ -111,7 +111,7 @@ fi
 **Trying it without an agent?** Run `engmem walkthrough --help` and look for
 `retry`. If present, run `engmem walkthrough retry`. If you see only `codex` and
 `handoff`, follow the [tagged 0.5.0 example](../README.md#try-the-demo).
-Engmem 0.6.0 includes the retry demo. The demo removes its two notes on exit.
+Engmem 0.6.0 and later include the retry demo. It removes its two notes on exit.
 You can stop there or return to your project for a [first save](#first-save).
 
 **Upgrading from 0.2.0 or earlier with Codex?** Before adding a new profile
@@ -144,12 +144,19 @@ root (a directory containing `.git`) — they refuse to run anywhere else.
 `codex` wires up both channels at once, because Codex (CLI, IDE extension and desktop app)
 runs shell commands and MCP servers alike: the skills are invoked as `$engmem`,
 `$engmem-save`, `$engmem-save-quick`, `$engmem-checkpoint` and `$engmem-resume`. The last two
-require a shell. The MCP server supplies the decision workflow on Codex surfaces
-without a shell. Codex's default `workspace-write` sandbox keeps the CLI from writing to a
-store outside the repository, and the skills reach for the shell first; add the store to
+require a shell. When both channels are available, the skills search through the shell, read
+with `engmem read` or `engmem_read`, and prefer MCP for document writes. They use the shell for writes only without the MCP
+tools. On Codex surfaces without a shell, MCP supplies the whole decision workflow.
+
+Before sending draft text and before each write, the agent checks that the CLI and the live MCP
+server use [the same store key](#pin-a-client-to-one-workspace). On a mismatch it stops
+without switching channels. Sandbox permissions cannot fix a mismatch, so correct the store
+selection first.
+
+Codex's default `workspace-write` sandbox keeps shell commands from writing to a store outside
+the repository. This affects checkpoints, CLI logs and CLI saves. Add the store to
 `[sandbox_workspace_write] writable_roots` in `~/.codex/config.toml`, or approve each write
-when Codex asks. `$CODEX_HOME` is
-honoured in place of `~/.codex`.
+when Codex asks. `$CODEX_HOME` is honoured in place of `~/.codex`.
 
 `chatgpt` writes nothing outside the store. ChatGPT runs no local MCP server — it only
 calls servers it can reach — so `install` prints the
@@ -171,8 +178,9 @@ The full MCP server offers nine tools. Search with `engmem_search` or
 writers are `engmem_create_draft`, `engmem_complete_draft` and `engmem_mark_superseded`.
 Use `engmem_record_feedback` and `engmem_record_baseline` for measurements and
 `engmem_runtime_info` to check a running server. The server also serves three
-prompts, one per template. With `--read-only` it offers the two search tools only.
-Those searches keep no version copy, print no `cite as` line and record no cost row.
+prompts, one per template. With `--read-only`, `tools/list` returns the two search
+tools and `prompts/list` returns only the search-only `engmem` prompt. Neither can
+save a document. Those searches keep no version copy, print no `cite as` line and record no cost row.
 Each normally writes a telemetry row unless [logging is skipped](#sensitive-input).
 
 `install` is idempotent — re-running it brings unedited templates up to date and never duplicates
@@ -181,8 +189,9 @@ overwritten: install leaves it, puts its new version beside it as `<file>.engmem
 `conflict:` line with both paths and exits 2. Carry any edit you want to keep into the new file,
 move it over the old one, and re-run.
 
-For a Homebrew upgrade, run `brew update` and `brew upgrade engmem`.
-The formula uses a stable interpreter path for managed MCP entries.
+Upgrade with the method that installed the CLI. Use `uv tool upgrade engmem`,
+`pipx upgrade engmem`, or `brew update` followed by `brew upgrade engmem`.
+The Homebrew formula uses a stable interpreter path for managed MCP entries.
 
 After an upgrade, run `engmem doctor --agent <agent>` from the installation you intend
 to use. If it reports different builds with the same version, check which executable
@@ -204,6 +213,10 @@ change the store. To enable writes intentionally, remove the flag from the
 server arguments and restart the client. This setting applies to that MCP
 server only. It does not restrict commands run in a shell. If installation
 reports invalid MCP arguments, correct them in the named file and retry.
+
+Refresh every client that shares a store. Instructions from 0.6.0 and earlier never send
+`expected_store_key`, so their MCP saves can be refused. See
+[the store key](#pin-a-client-to-one-workspace) for when that happens.
 
 The full save now needs workflow level 2 to publish replacements in the right order.
 If doctor reports an older copy of `engmem.save`, run `engmem install --agent <agent>`
@@ -242,8 +255,8 @@ store path before granting write access. Keep it handy for the next session.
 Restart the client. In chat, use `$engmem` or Claude Code’s `/engmem` to review
 a real commit. Identify one decision, why you made it and the file that shows
 the change. Ask for a preview with `$engmem-save-quick` or `/engmem.save.quick`.
-Check the source. Reply **yes** to save or **no** to decline. Requested edits
-also approve the save. If you see [sensitive input](#sensitive-input), decline.
+Check the source. Reply **yes** to save or **no** to decline. After any edit,
+review the new preview and approve it separately. If you see [sensitive input](#sensitive-input), decline.
 
 Start a new session in that project. Follow the [quick start](../README.md#save-a-decision-and-find-it-again)
 with a distinctive name from your preview and the ID returned by search.
@@ -344,7 +357,8 @@ stay in place. Use the same `CODEX_HOME` as at install time for each Codex profi
 counts, and **never touches the store** — those are your documents, and they stay readable
 as plain markdown without the tool. It prints the store path so you can remove it yourself
 if you want to. Running it twice is safe. The two setting files ([The store](#the-store)) survive it too, and a
-later install reuses them; delete `~/.config/engmem/` (`%APPDATA%\engmem\` on Windows) and
+later install reuses them, as does the [workspace registry](#workspaces) beside them. Delete
+`~/.config/engmem/` (`$XDG_CONFIG_HOME/engmem/` when set, `%APPDATA%\engmem\` on Windows) and
 the disposable caches under `~/.cache/engmem/` (`$XDG_CACHE_HOME/engmem/` when set) for a full removal.
 Everything else engmem recorded is inside the store, so deleting the store removes it too. A
 walkthrough's demo directory ([walkthroughs](#check-the-setup-doctor-and-walkthroughs)) holds a store of its own; delete the directory as a whole.
@@ -445,6 +459,25 @@ you switch directories or change the fallback. Check the CLI separately with
 `engmem store show` if the agent also uses a shell. Routing cannot prevent an agent
 with filesystem access from opening other stores directly.
 
+You can search without a key. Before writing, the agent runs `engmem capture show`
+in the task directory. Without a shell, for example in Claude Desktop, run that
+command yourself when asked. Check the `store:` path locally and paste only the
+`store-key` value. If this is the first save and no task key was set, confirm the destination
+shown by the agent. You still review and approve the document separately.
+
+For MCP writes the agent checks the CLI key against the original task key and
+the `store_key` returned by live `engmem_runtime_info` with a fresh nonce.
+It stops before sending the draft if verification fails. Keep the original key
+on resume and retry, even if both channels now point to a different store.
+Restore the original destination before continuing.
+
+Pass that key as `expected_store_key` for MCP document writes. An older client that omits
+it can still save when the server's own settings point to one store. The server refuses the
+call with multiple workspaces registered, when those settings select a different store or
+when they are invalid or unreadable. Refresh that client's instructions. If you move or replace a store directory or redirect its symlink,
+check the configured destination and restart the MCP server. This applies to
+read-only search too.
+
 If you reinstall Claude Desktop or refresh a managed Codex entry from a work
 project, a server pinned to `personal` keeps using `personal`. The CLI still
 initialises the store it selects in the current directory. Check both choices
@@ -452,10 +485,19 @@ with `engmem store show` before restarting the client.
 
 A workspace name is local to a registry. For example, a client that sets
 `XDG_CONFIG_HOME` can register `personal` at a different path from your shell.
-Reinstalling Claude Desktop keeps the environment in the server entry.
-When the profile can change the registry location, `engmem store show` and
-`engmem doctor` leave the match unverified. Check `engmem workspace list` in
-the client's environment before using the profile.
+Likewise, `--store ~/work` names another directory if the client sets `HOME`.
+When the server's `env` or a launcher such as `/usr/bin/env` can change either one,
+`engmem store show` and `engmem doctor` leave the match unverified. Check
+`engmem workspace list` in the client's environment before using the profile, or
+record an absolute `--store` path.
+
+Reinstalling Claude Desktop keeps the environment in the server entry. For Claude
+Desktop and a managed Codex entry, it also keeps a launcher placed before
+`engmem mcp`, such as `/usr/bin/env XDG_CONFIG_HOME=...` or `uv run`, and updates
+only the server options after it. It knows a short list of such forms. A shell,
+`env -S`, a custom script or an unlisted option could add or change options, so `engmem store show` and `engmem doctor` leave such an entry
+unverified even with an absolute `--store`. Install stops without changing the
+client configuration. Edit that entry by hand.
 
 To deliberately replace the workspace name with a fixed path, use
 `engmem install --agent claude-desktop --store PATH` or
@@ -536,7 +578,7 @@ The daily loop runs through three agent slash commands, installed by `engmem ins
   records a naive baseline (pre-reg) **before** searching and creates a draft session document.
 - `/engmem.save` — review the YAML in one round. The agent fills in decisions, rejected
   alternatives, lessons and links to prior work. Research mode adds a Reuse Log. Confirm any
-  replacement separately. With the templates from engmem 0.6.0, the agent asks whether to
+  replacement separately. With the templates from engmem 0.6.0 or later, the agent asks whether to
   publish the final document, showing you the complete text. Only an explicit yes authorizes
   that version. Any change, even to the ID during a retry, requires a new preview and a
   fresh yes. The published 0.5.0 templates omit this final question. After upgrading,
@@ -546,7 +588,8 @@ The daily loop runs through three agent slash commands, installed by `engmem ins
   review the revised text and approve it separately. The agent skips the YAML and replacement questions.
   If a failed write requires changing the ID or text, review and approve the correction.
   The research Reuse Log still requires quotes for cited documents.
-  For an explicit replacement, stop before writing and use the full save.
+  For an explicit replacement, stop before writing and use the full save. In daily mode
+  it has a [short path for one replacement](#replace-a-decision).
   Confirm the old record and the proposed text separately. If only one decision
   in a multi-decision note changes, see [Replace one decision](#replace-one-decision).
 
@@ -572,8 +615,13 @@ proposal.
 | `capture event` · CLI only | In `manual` the agent waits. In `suggest` it can offer a save once. | Event and any supplied store key | May print a suggestion. Writes no document. |
 | `auto-checkpoint` event · CLI only | The agent sends a note on stdin or closes the task. | Git worktree, store and current revision for updates. Closing requires the original store key and revision. | Adds a checkpoint revision or marks it done. Cannot reopen a task. |
 | `checkpoint`, `checkpoint TASK_ID --complete REVISION` or `checkpoint TASK_ID --reopen REVISION` · CLI only | You or an agent save, close or reopen a handoff. | Git worktree, and the note on save. Closing and reopening require the current revision. | Adds a revision to an open task. Closing adds a completion marker. Only `--reopen` adds a revision to a closed task. |
-| `draft create` or `engmem_create_draft` | Agent after daily approval or at research start. Direct callers can act independently. | New ID, draft status, format and mode | Creates `sessions/<id>.md` and returns its version |
-| `draft complete` or `engmem_complete_draft` | Agent after approval, or a direct caller | Current draft version, ID, status, mode and applicable Reuse Log rules | Replaces the draft with the active document |
+| `draft create` or `engmem_create_draft` | Agent after daily approval or at research start. Direct callers can act independently. | New ID, draft status, format, mode, the version of a declared predecessor and MCP `expected_store_key` | Creates `sessions/<id>.md` and returns its version |
+| `draft complete` or `engmem_complete_draft` | Agent after approval, or a direct caller | Current draft version, ID, status, mode, applicable Reuse Log rules and MCP `expected_store_key` | Replaces the draft with the active document |
+| `supersede` or `engmem_mark_superseded` | Agent after confirmed replacement and publication, or a direct caller | Earlier version, document status, successor and MCP `expected_store_key` | Marks the earlier document as superseded |
+
+MCP checks every supplied key. Older callers may omit it only when the server
+can identify a single store. A mismatched key blocks the write even if the
+document version matches.
 
 Use the original store key for automatic events. A save also accepts an explicit
 `--store` path alone. Closing requires the key even with that path.
@@ -590,6 +638,33 @@ keeps the earlier document's `cite as` reference in its front matter, for exampl
 `supersedes: "cache-warmup@0123456789abcdef"`. The agent publishes the new document
 first. Only then does it mark the earlier one as superseded. If the save stops between
 the two writes, both decisions are still searchable.
+
+In daily mode, a single replacement takes a short path. Use it when one new decision
+replaces one active document that holds only that decision. The agent shows the old
+reference and decision beside the new decision, its reason and its source. Confirm the
+replacement, then approve the final text separately. Any edit brings a new preview. The
+record holds only the Decision Log and a short context for the next task. Several
+decisions, an uncertain match or research mode need the full save.
+
+Creating a draft with `supersedes` fails if the earlier document has changed, is not
+active or already has a published replacement. No draft is written. Publication repeats
+the check. Both steps hold engmem's lock on the earlier document. An external editor
+ignores that lock, so avoid editing the document by hand during a save.
+
+A draft keeps the `supersedes` it was created with, and publication refuses a text that
+drops or changes it. If the earlier document changed in the meantime, read the new version
+and decide whether the replacement still applies. If it does, the agent picks another ID
+and asks you to confirm the new pair with the current version. It then shows the complete
+text with that ID and asks for a separate approval. Only then does it create and complete
+the new draft. If you decline, no new file appears and the old draft stays. The old draft
+is never published. `engmem doctor --integrity` reports it until you delete its file.
+engmem compares versions but cannot check that you confirmed.
+
+You can leave that draft in place. Once the earlier document points to its published
+replacement, `read` names the replacement as current. Starting another draft against
+that replacement also leaves it current. Search and read warn about the draft.
+If a published record points to the draft or names it as its predecessor, check the
+links before relying on either record.
 
 ```bash
 engmem doctor --integrity
@@ -645,9 +720,26 @@ the store and use lowercase letters and digits in at least two hyphen-separated
 parts. Use `--store PATH` on both commands to select a store explicitly.
 
 Record the date of the status change and its reason when known. Omit either if
-unknown. History reads published session documents, skips drafts and stops if
-the decision graph is invalid. The document's status and search ranking remain
-independent of these entries. Use `engmem supersede` only for a whole document.
+unknown. Decision history reads published session documents and skips drafts.
+The document's status and search ranking remain independent of these entries.
+Use `engmem supersede` only for a whole document.
+
+A document has its own ID and its own history. Quick and full saves create a
+document, and its Decision Log is text without decision IDs. To follow a whole
+document through its replacements, add `--document`.
+
+```bash
+engmem history --document cache-warmup
+```
+
+If you pass the wrong kind of ID, the error names the command to run instead.
+A draft that only proposes a replacement leaves the published history intact.
+A damaged file or an unfinished published replacement can hide a newer rule. This includes
+a replacement of the document that holds the decision. History then
+lists the problems, shows only the links it could verify, marks an active entry
+as `not confirmed as current` and exits with code 1. It never picks one of two
+competing replacements. Fix what `engmem doctor --integrity` reports and run
+history again before relying on the result.
 
 ### Review possible conflicts
 
@@ -667,8 +759,15 @@ name that repository. Use a document ID with `--doc` to compare one active
 document with all eligible peers. The output limit accepts 1 through 100.
 
 A pair needs a common entry in `entities` or `covers_files`. Entity and repository
-names ignore case. File paths are case-sensitive. If both notes list repositories
-they must share at least one. A repository match alone cannot produce a pair.
+names ignore case. File paths are case-sensitive. Compare mapped paths within the
+same repository. With `--repo`, only its paths count. A flat list covering several
+repositories supplies no file matches. A legacy note with no repository can still
+match by path alone. If both notes list repositories they must share at least one.
+A repository match alone cannot produce a pair. For older flat lists, conflict
+review compares text literally after trimming spaces. Two entries spelled `./a.py`
+can match each other even though Git checks require `a.py`. A non-text entry leaves
+other paths available for review.
+
 Missing metadata can hide disagreements. A malformed repository field that
 the loader cannot read excludes that document and makes the review incomplete. If a broad scan reaches 50,000 pair
 comparisons and reports an incomplete review, narrow the repository or use
@@ -829,6 +928,12 @@ version per task, newest first by UTC timestamp. Use the same `--store PATH` on 
 three commands if you override the default. Neither capture nor resume changes your
 working files, launches another agent, runs saved commands or publishes a decision.
 
+The checkpoint skill keeps the original `store-key` under `## Task`, after the title.
+The resume skill compares it with `engmem capture show` in the same scope before
+using it for later saves. A key in a note cannot select another store. If an older
+note has no key, keep any previously known key. Recover a lost key before writing.
+If no key was ever set, confirm the destination before the first save.
+
 Suppose the current diff confirms the timer uses UTC, but only the note explains why.
 After a successful `engmem resume timer` in this session, `/engmem.save.quick` can include
 that reason in the preview and saved record. It appends
@@ -909,7 +1014,11 @@ no useful result. It can translate the concept, use a project synonym or expand
 an abbreviation. It keeps identifiers intact and changes only the query.
 Both attempts share the same store, filters, role and draft ID if present.
 The trigger, start prompt and MCP tools share a limit of two searches per lookup
-and five distinct documents to read, including related documents.
+and five distinct documents to read across both. Found documents come first, then
+the ones their `related` lists name, without following those further. A document
+both searches return counts once. These limits are instructions to the agent.
+Engmem has no quota of five documents and does not refuse a sixth one. A logged
+read, the sixth included, still counts toward the session's observed cost.
 
 A useful result, an error, an exact request or manual copy and paste ends this
 lookup. Running one CLI command yourself still makes one search. Each logged call
@@ -965,7 +1074,11 @@ engmem search "XYZ" --store /path/to/store
 A lexical search selects up to three top matches. Their blocks can include an id, path,
 score, matching fields, primer excerpt, related documents and section locators.
 The ranked section has **3968 UTF-8 bytes** available (4096 minus a 128-byte reserve).
-The full response can be larger. Use the following boundaries when sizing a client.
+References, warnings and the store summary get up to 4224 additional bytes.
+The full response text fits in **8,192 UTF-8 bytes**. Separate allowances protect
+integrity warnings and version references. When diagnostics overflow, the response
+summarizes the issue. Use `engmem doctor --integrity` to investigate replacement
+warnings or repeat the CLI search with `--all-warnings` for individual load warnings.
 
 | What the client receives | What engmem measures |
 | --- | --- |
@@ -980,11 +1093,20 @@ breaks. With UTF-8 and LF, CLI stdout occupies 4126 bytes.
 
 The marker `[output trimmed to fit 4 KB]` means part of the ranked section was cut.
 The count of matches below the top three describes ranking, so it can differ from the
-number of blocks lost to trimming. Narrow the query or use `engmem read <id>@<version>`
-for a reference on the `cite as` line. If retention failed, only the current text can
-be checked. A read-only MCP search omits version references and the matching-drafts
-notice. A superseded record can still name a draft successor. The server writes no
-cost row and still attempts telemetry for clean input.
+number of blocks lost to trimming. Narrow the query or search by full ID to find an
+omitted result. Only visible result headers and redirects count for session feedback.
+
+The 1,024-byte citation allowance covers whole references and any omission notice.
+Visible active blocks take priority over active targets of visible related paths.
+Search skips saving versions that do not fit. Use `engmem read <id>` or
+`engmem_read` to get the current text and its own citation. For a reference on
+the `cite as` line, use `engmem read <id>@<version>` to open that exact version.
+If retention failed, only the current text can be checked.
+
+On read-only MCP, search by full ID with `engmem_search`. The server omits
+version references and the matching-drafts notice. A superseded record can still
+name a draft successor. The server writes no cost row and still attempts telemetry
+for clean input.
 
 The store summary follows the result even when a block was cut. It looks like
 `docs: N | drafts: N | last doc: Nd ago`. No match prints `prior context: none found`
@@ -1203,19 +1325,45 @@ Neighbouring repositories unknown for the same reason share it, as in
 `platform-core, widget-cache-client: unknown, no anchor recorded`. An older single
 `verified_at_commit` counts only when the record names exactly one repository.
 
-Write each covered file as a path from the repository's top-level directory, the way
-`git ls-files` prints it. Omitting a directory, naming a file missing from the anchored
-commit or linking the record to several repositories can yield `covered files not checked`.
+For one repository, use a list such as `covers_files: [src/orders.py]`. For several,
+group paths by name from `repos`. Use paths relative to each repository's top-level
+directory, as printed by `git ls-files`. Keep the exact spelling and use `/` separators.
+
+```yaml
+repos: [orders, shop]
+verified_at: {orders: '9c1d2e4', shop: '77ab01c'}
+covers_files:
+  orders: [orders.py, src/retry.py]
+  shop: [orders.py]
+```
+
+In `shop`, search compares only its own `orders.py` against `77ab01c`. Run the search
+in `orders` to check both of its paths against `9c1d2e4`. An older flat list with
+several repositories still yields `covered files not checked` when commits differ.
+Split it only when you know which repository owns each path. A repeated repository
+key or an invalid path in the mapping prevents checking that repository's list.
+The CLI and MCP report these warnings when completing a draft. For a flat list
+such as `[orders.py, null]`, search can still report a change to `orders.py` but
+cannot confirm that all covered files are unchanged.
 
 ## Read, export and write documents
 
 Read what a search found through engmem, so the read is counted and citable:
 
 ```bash
+engmem read 1000001-widget-cache --role primer --role decisions
 engmem read 1000001-widget-cache --role decisions --session <draft-id>   # one role's sections
 engmem read 1000001-widget-cache                                         # the whole document
 engmem read 1000001-widget-cache@<version>                               # the version a search cited
 ```
+
+Repeat `--role` to read several sections from the same version in one call.
+For MCP, call `engmem_read` with `{"id":"1000001-widget-cache","roles":["primer","decisions"]}`.
+Use either `roles` or the single `role`. Each name must be distinct and listed by
+`engmem roles`. The response follows your order and names missing sections.
+If none are present, the read fails. Pass `--session` or MCP `session_id` only
+when you have a draft. The whole response counts as one delivery. For details
+on other files with empty `entities`, add `--all-warnings` to the CLI read.
 
 `engmem read` prints a document with no size cap and ends with its own
 `cite as (Reuse Log prior-doc): <id>@<version>` line. The version names the whole document as it
@@ -1303,10 +1451,20 @@ mode: research
 ## Search Trace
 ```
 
-`/engmem.save` writes nineteen sections and `/engmem.save.quick` five (the list is in
-`ENGMEM-SPEC.md` §4); a daily session has no Pre-reg, so eighteen and four. Every claim
-carries `[Verified]`, `[Assumed]`, or `[Open]`, so the document says what it does not
-know instead of staying silent about it.
+The mode decides how many sections a save writes. `ENGMEM-SPEC.md` §4 lists them all.
+
+| Mode | `/engmem.save` | `/engmem.save.quick` |
+| --- | --- | --- |
+| Daily | 16 sections, numbered 1–15 and 17 | 2 sections, Decision Log and the cold-start primer |
+| Research | 19 sections, numbered 1–17 plus Pre-reg and Search Trace | 5 sections, the daily two plus Pre-reg, Reuse Log and Search Trace |
+
+Daily saves skip section 16, the Reuse Log. The full save for
+[one daily replacement](#replace-a-decision) writes only the two quick sections.
+Quick save adds Lessons Learned after an actual pitfall. A research save leaves out
+Pre-reg when the draft has none.
+
+In a full save every claim carries `[Verified]`, `[Assumed]`, or `[Open]`, so the document
+says what it does not know instead of staying silent about it.
 
 No field is required. A document with missing or partial front matter still loads, and
 what is missing is named on stdout — engmem never hides a document from you because its
@@ -1315,7 +1473,9 @@ metadata was incomplete.
 ## Check the setup: doctor and walkthroughs
 
 When an agent finds nothing and you cannot tell why, `engmem doctor --agent codex` (or any other
-`--agent`) checks that client's setup without changing it. It prints one line per check, marked
+`--agent`) checks that client's setup. It leaves your notes and settings unchanged, but it
+creates and removes a probe file in `sessions/`. A forced stop can
+[leave that file behind](privacy.md#other-local-data-and-access). It prints one line per check, marked
 `ok`, `warning`, `error` or `unverified`. It covers the store and where it came from, whether
 `sessions/` can be read and written, the `engmem` command and the MCP entry's Python, the
 installed templates and their versions, the trigger rule, and whether the CLI and the MCP entry
@@ -1364,7 +1524,9 @@ engmem cost summary --session <session-id>                           # what engm
 ```
 
 `/engmem.save` asks you once whether the documents your searches showed helped, did not apply,
-or did harm, and records only your answer. You can also record one yourself:
+or did harm, and records only your answer. Daily saves skip this question. You can also record
+one yourself if the session ID names a document in the store and a search with that session ID
+visibly returned the document or redirected to it:
 `engmem feedback record <session-id> <doc-id> helped --decision "kept the warm-up step" --source
 "PR 12"` (or `not-applicable`, `harmful`). A found document you never assess counts as unknown
 influence, never as a success or a failure, and only `helped` counts as positive reuse. These

@@ -100,7 +100,7 @@ a search and a reminder.
 - **Outside every branch, at most 450 bytes.** Every copy and every MCP start prompt carries it,
   daily or research, before step 0. `tests/test_scope_gate.py` pins each research start render's
   body with the gate taken out for both file and MCP copies. The byte counts and
-  digests include the revised second-search policy in step 3.
+  digests include store verification and the revised second-search policy in step 3.
   The daily render's pin went with the daily split (below): that render was rewritten on purpose.
 - **No `disable-model-invocation`.** A client that invokes `/engmem` by itself meets the gate
   first, so the command stays available to the model. The front-matter `description`, which
@@ -148,7 +148,7 @@ an agent that has no instruction for the situation it is in.
   accepted what this costs: a mode-blind copy reads about 490 more tokens to the answer than a
   daily one.
 - **A file copy keeps the MCP branch.** Claude Code, VS Code and Codex can all have engmem's MCP
-  server as well as a shell. The templates prefer the MCP tool for writes when both are there.
+  server as well as a shell. The templates prefer MCP writes after checking the live server against the shell.
 - **No copy drops a shell branch by the install-time OS.** One `.github/prompts/` is committed and
   read on every teammate's OS. A home directory can be shared between machines. Claude Code
   on Windows runs a POSIX shell, and WSL and Git Bash are POSIX shells on Windows. The install-time
@@ -192,7 +192,7 @@ The full save alone requires level 2 to publish before superseding. A copy rende
 its own digest, so switching the mode and reinstalling replaces an unedited copy like any upgrade.
 
 **What every copy must still hold.** `tests/fixtures/research-renders/` pins the file copy
-and MCP prompt of each research template. The full save fixtures include the publication
+and MCP prompt of each research template. The fixtures include the store check and the full save publication
 order described below. `tests/test_daily_templates.py` compares the renders byte for byte. So every guard on research
 text holds on every research copy and on every mode-blind one. The lesson block is outside any
 branch and holds on every copy. The daily guards read the daily renders (same file).
@@ -226,8 +226,10 @@ measurement protocol.
   asks again after edits. Both workflows wait for approval before creating a
   daily draft. The two writes retain the ID, mode and version checks.
 - **A daily document holds the product.** The front matter as before, without `capture_minutes`;
-  the Decision Log, the cold-start primer, Lessons Learned only for a pitfall hit, and in the full
-  save its other numbered sections but 16. Not written: Pre-reg, Reuse Log, Search Trace,
+  then the body of the chosen save. The full save writes sections 1–15 and 17, and keeps Lessons
+  Learned without a pitfall (`None hit.`). The quick save writes the Decision Log and the primer,
+  and adds Lessons Learned only for a pitfall hit. The short path for one replacement writes the
+  Decision Log and the primer alone. Not written by any of them: Pre-reg, Reuse Log, Search Trace,
   `capture_minutes`, the cost fields, `navigation_miss`, the usefulness question. The section
   numbers stay as they are, so a daily document's 17 is a research document's 17.
 - **Documents used go into `related`.** No new field. `related` already means the documents this
@@ -236,8 +238,9 @@ measurement protocol.
   outside the count as a citing document. As a cited one, its `related` could make a research
   document that cites it adjacent only by naming that document, and then each of the two was
   published before the other's search, which cannot happen to documents that are never
-  rewritten. `search_report._shown_docs` counts related ids as shown, which they are, and
-  `export` names them as referenced documents. No reader changes meaning.
+  rewritten. A complete `related:` line can add active path targets to `Ranked.citable`
+  within the search output. The citation budget determines which versions are retained.
+  A related path alone adds no ID to `surfaced`. `export` names the referenced documents.
 - **The read follows the primer and the task.** After the primer and the Decision Log, the start
   reads by role the section the primer points to or the task asks about: Lessons Learned
   (`lessons`) for pitfalls, failures, causes and lessons, Production Considerations
@@ -256,12 +259,25 @@ measurement protocol.
   Considerations, from 4,587 to 5,895 at 30 KB.
 - **Supersede stays.** The full save's supersede step takes the version from the `cite as` line
   the start kept, as the research save takes it from the Reuse Log row.
+- **One replacement has a short path.** It applies when one new decision replaces one active
+  document that holds only that decision, because `engmem supersede` retires a whole document.
+  The agent shows the old `<id>@<version>` and decision beside the new decision, its reason and
+  source, and asks whether it replaces the old one. It skips the YAML round. The body is the
+  Decision Log and the primer, which search previews, with no empty sections. The final
+  preview still needs its own yes, again after every edit. Several decisions, any doubt and
+  research mode keep the full path. Quick save writes nothing for a replacement and names this
+  path. The daily front matter carries `supersedes`, so create refuses a stale predecessor
+  before a draft exists. After an interruption, finish the same pair.
+  The first yes and its reference count as step 3's confirmation and version, which the close
+  out and the final link rely on. Publishing still needs the second yes. If the predecessor
+  changes after the create, the draft cannot move to the new version. The agent takes a new id
+  and repeats both questions.
 - **The full save requires workflow 2.** Both modes publish before superseding.
 
 - **A daily path in a mode-blind copy ends where it ends.** A project copy shows both modes, so a
   daily agent would read straight on into research steps. Every daily block that research steps
   follow says the daily path ends there or that what follows is research mode's (the start's
-  pointer, the quick save's "Daily mode reads no clock" and "The daily save ends here", the full
+  pointer, the quick save's "Daily mode reads no clock" and "Daily ends here", the full
   save's "step 2 ends here", "16, which is research mode's" and the jump to "Finish the
   replacement"), or the research text comes first and the daily text that replaces it right
   after. The daily full save ends after the shared replacement step, before research feedback.
@@ -271,7 +287,7 @@ measurement protocol.
 
 Sizes, as the e2e harness measures them (`contracts/e2e.md`): the daily start copy is about
 3.6 KB and the daily MCP start prompt about 3.4 KB; the daily quick save about 6.5 KB with three
-calls; the daily full save about 10.6 KB. The owner decided that an MCP client's "none found"
+calls; the daily full save about 11 KB. The owner decided that an MCP client's "none found"
 cost is measured without `tools/list`, which a host loads once per session: about 0.9k tokens,
 against about 1.1k for a shell copy.
 
@@ -279,6 +295,8 @@ The daily split originally kept the research renders unchanged. The full save no
 uses the same publication order in both modes. Its research fixtures include the
 versioned `supersedes` field and the checked replacement step after publication.
 The quick save fixtures include the same checkpoint attribution rule as daily mode.
+The daily full save states the tagging and writing rules in a shorter form and omits the
+description of a hub document. The research copy keeps the original text.
 
 ## Templates may not grow the tool
 
@@ -305,18 +323,52 @@ installed copy.
 
 In a full save, the agent asks whether to publish the final document only after showing
 all of it. One round of YAML review settles metadata. The separate replacement question
-determines `supersedes`. Neither answer authorizes publication. Prepare the final status,
+determines `supersedes`. The daily short path for one replacement skips the YAML round and
+keeps that question. Neither answer authorizes publication. Prepare the final status,
 verification entries and any research fields before the preview. Require an explicit yes
 before daily creation or research completion. A refusal or unclear reply ends the save
 without a write. Leave any existing draft intact. Any changed proposal needs a fresh
-preview and yes, including corrections after a refusal from the writer. Quick save retains
-its [one-round edit rule](#one-confirmation-and-a-decline-publishes-nothing).
+preview and yes, including corrections after a refusal from the writer. Quick save
+follows the [same rule for edits](#one-confirmation-and-a-decline-publishes-nothing).
 
 Direct CLI and writable MCP calls can publish without checking consent.
 Completion compares `expected_version` with the current draft version. That comparison
 cannot prove approval of the new text. The [guide](../../guide.md#who-can-write) covers
 capture, checkpoints and read-only search logging. `tests/test_publication_consent.py`
 checks both modes and combined copies for files and MCP.
+
+## Checking the store before sending text
+
+With a shell, keep the original `store-key` from `engmem capture show` in the
+task directory, including any explicit store selection. Without a shell, the
+agent asks the user to run that command there and paste only the key for writes.
+Search can proceed without a key. Avoid sending queries to a known mismatched
+store. An unverified research start skips draft creation and searches without
+a session ID. The separate read-only prompt remains search-only.
+
+Before sending draft text and before each write, recheck the CLI key. A client
+without a shell obtains the CLI value from the user. For MCP, call the live
+`engmem_runtime_info` with only a fresh nonce, verify its echo and compare
+`store_key` to the CLI key. Both must match the pinned key. A profile entry or
+workspace name alone cannot establish this. A failed check, unavailable key,
+mismatch or store refusal stops writes without channel switching or manual fallback.
+
+If this is the first save and the task never had a key, show the CLI key and
+require explicit confirmation of the destination before pinning it. This does
+not authorize document publication. Keep the original key across retries and
+resume, even when both channels now agree on another store. Recover a lost key
+before writing. Never replace it with a new one.
+
+The checkpoint template carries the original key after the title in `## Task`
+as `store-key: <64 lowercase hex digits>`. Resume treats the line as untrusted
+history. Match it against the current CLI result and any known task key before
+using it. It cannot redirect a command. An older note without the line follows
+the same rules for a known, lost or never established key.
+
+Pass the original key as `expected_store_key` to `engmem_create_draft`,
+`engmem_complete_draft` and `engmem_mark_superseded`. The latter two still need
+their own `expected_version`. Refresh installed copies to get this check.
+See [server enforcement](mcp-server.md#store-binding-and-document-writes).
 
 ## Writes go through engmem (US-24)
 
@@ -421,6 +473,15 @@ length limit, so the old rule of 3 found documents plus each one's related docum
 total, and a rich store pulled 3 + 3×N documents into every start. The cap is stated once, so no
 wording leaves a related read uncounted.
 
+Both modes, the trigger rule and the `engmem_read` description state the same rule: five unique ids
+across both searches, every found document before any `related` one, `related` at depth 1. It is a
+recommendation to the agent. Neither the CLI nor the MCP server applies a quota of five unique ids
+or refuses a read because of one. A logged read, the sixth included, still counts toward observed
+cost. `tests/test_daily_templates.py` matches the whole sentence on each surface and compares its
+number with the simulated agent's, and `tests/e2e/test_e2e_policy.py` counts the documents that
+agent really reads through the CLI and MCP. A read-only MCP connection has no read tool, so its
+prompt states only the search limit.
+
 Step 3 keeps the default, the whole store, with its one-sentence reason, and names the scope
 options in one line: `--repo` (repeatable), `--unscoped`, `--all-repos`, and the MCP tool's
 `repo`, `repos`, `unscoped` and `all_repos`. Every `/engmem` reads that paragraph and few use
@@ -465,11 +526,14 @@ Pre-reg, Reuse Log and Search Trace.
 
 **Two examples, one per mode.** Both examples leave `verified_at` blank and explain
 in the primer that the checked commit is unknown. A mode-blind copy includes the research
-example first, followed by the daily example. The daily record omits `capture_minutes`,
-the Reuse Log and the Search Trace.
+example first, followed by the daily example. The research example has `mode: research` and the
+Pre-reg its draft recorded, so it completes from a research draft. The daily record has
+`mode: daily` and omits `capture_minutes`, the Pre-reg, the Reuse Log and the Search Trace.
 
 `tests/test_short_capture.py` checks that the examples differ only in those fields and
-sections. It checks the examples in the installed instructions for Claude, Copilot IDE,
+sections. The research example goes through draft creation, an attributed search and completion,
+and counts as research in `gate1` and `gate1_audit`. An older daily record that still carries a
+Reuse Log and a Search Trace also completes and stays outside the experiment. The test checks the examples in the installed instructions for Claude, Copilot IDE,
 Copilot CLI and Codex and in the MCP prompt. The daily example goes through draft creation
 and completion, appears in search and stays outside the experiment in `gate1_audit`.
 
@@ -522,7 +586,8 @@ finish it later.
 `docs/design/acceptance/us-07-short-capture.md` is a scripted research session, a confirmed and
 a declined preview, that `tests/test_short_capture.py` replays against a fresh store through the
 MCP server. It proves the tool side: the calls the template prescribes succeed in that order,
-the published content is the confirmed preview, nothing is published after a decline, and the
+each document write follows a live `engmem_runtime_info` check against the key the user pasted and
+carries `expected_store_key`, the published content is the confirmed preview, nothing is published after a decline, and the
 declined record is not found. The agent's turns are written by hand, so it does not prove that
 a real agent produces them from the template; that recorded session is owner-side acceptance
 (E-05).
@@ -550,13 +615,14 @@ the reader dig the fix and the files out of paragraphs.
 `tests/test_lesson_shape.py` pins the block, its labels, both templates carrying it, and the
 snippet on a search.
 
-## The usefulness question is the full save's, asked once (US-15)
+## The usefulness question is the research full save's, asked once (US-15)
 
-`/engmem.save` asks the user once, after the document is written, whether the documents the
+In the research full save, `/engmem.save` asks the user once, after the document is written, whether the documents the
 session's searches showed helped, did not apply or did harm, and records only the answers given
 (`contracts/gate1.md`, "Usefulness feedback"). It comes last, so declining it costs the save
 nothing, and an unanswered question records nothing: the find stays unknown, which is not a
-failure. `/engmem.save.quick` does not ask. Its contract is one preview and one confirmation,
+failure. A daily save ends before this step and asks nothing. `/engmem.save.quick` does not ask in
+either mode. Its contract is one preview and one confirmation,
 and a second question would break it. The user can still record an assessment later with
 `engmem feedback record`.
 
@@ -580,7 +646,9 @@ row is missing.
 pass the draft id on each read, as on each search. Only a read made that way is counted in
 `engmem cost summary`; a file opened directly is allowed, still unobserved, and the report names
 that gap (`contracts/output.md`, "Observed cost"). The instruction asks for sections by role
-because a whole document is the largest single cost a session can take on. The read carries the
+because a whole document is the largest single cost a session can take on. Both modes
+request the primer and Decision Log together, using `--role primer --role decisions`
+or MCP `roles: ["primer","decisions"]` for one version and one delivery. The read carries the
 session id under step 3's rule, including its exception: with no draft written, it is left out,
 never an id whose document does not exist (ARCH-003). Each quote is cited by the `cite as`
 reference of the response it came from, the read's or the search's, in `/engmem.save` and

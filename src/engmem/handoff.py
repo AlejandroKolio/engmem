@@ -45,6 +45,7 @@ from engmem.provenance import SessionCheckout
 from engmem.runtime import fail, store_path_of
 from engmem.scoring import repo_key
 from engmem.sections import sections_for_role, split_sections
+from engmem.settings import Mode
 from engmem.spine import Doc, linked_repos, load_store
 from engmem.telemetry import SessionRow, read_session_rows
 
@@ -169,7 +170,7 @@ def _claude_project_files(store: Path) -> dict[str, str]:
 
 def set_up(root: Path) -> int:
     layout = Layout.under(root)
-    claim(layout.root, layout.written_through, MARKER_TEXT)
+    mode = claim(layout.root, layout.written_through, MARKER_TEXT)
     _ensure_store(layout.store)
     claude_files = _claude_project_files(layout.store)
     kept = [name for name in claude_files if (layout.storefront / name).exists()]
@@ -204,13 +205,17 @@ def set_up(root: Path) -> int:
     if reasons:
         not_ready(reasons, _rerun(layout), "Neither client has been started on the demo")
         return 1
-    _print_steps(layout)
+    _print_steps(layout, mode)
     return 0
 
 
-def _print_steps(layout: Layout) -> None:
-    print("Daily searches are unattributed. Verify the cited ID and Source in chat. "
-          "Automatic recall checks require searches attributed to another session.")
+def _print_steps(layout: Layout, mode: Mode) -> None:
+    if mode == Mode.DAILY:
+        print("Daily searches are unattributed. Check the ID and Source manually in both chats. "
+              "Without attributed searches, --verify reports NOT COMPLETE (exit 1).")
+    else:
+        print("For automatic recall, each receiving session must search with its own research draft "
+              "ID and save the session linked to its workspace. In step 3, search by record ID.")
     print("ready: the demo wiring has no blocking finding. In a new terminal:")
     print("step 1 — Codex saves the decision, in the orders workspace:")
     print(f"  cd {shell_argument(str(layout.orders))}")

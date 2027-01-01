@@ -21,7 +21,14 @@ an unavailable selected store cannot silently activate the legacy store.
 
 `engmem mcp --workspace NAME` and `--store` are mutually exclusive. A named server
 selects the registered store at startup and keeps it for the process lifetime.
-Existing absolute pins do not follow the fallback. Use a separate client profile
+Existing absolute pins do not follow the fallback. The server checks the resolved
+root and its device and inode before tool access, including on read-only servers.
+A path key alone cannot detect a new directory at the old address. If the root
+does not yet exist at startup, the first observation pins its directory identity.
+See [MCP store binding](mcp-server.md#store-binding-and-document-writes) for
+`expected_store_key` and compatibility with single-store clients.
+
+Use a separate client profile
 per workspace and restart it after changing configuration. Direct filesystem access
 and explicit paths remain outside the protection of automatic routing.
 
@@ -136,7 +143,9 @@ divergence US-05 removed for the store. One file is the one answer both read.
 protocol channel. `runtime` holds `fail`, which writes to stdout, and
 `tests/test_stdout_is_protocol_only.py` keeps every module the server imports free of stdout
 prints. The setting-file mechanics (location, read, atomic write) moved to `settings.py`, which
-both `runtime` and `mcp_server` import; the store-specific rules stayed in `runtime`.
+both `runtime` and `mcp_server` import. Parsing the saved store and `StoreSettingError` live
+there too, because the server applies them and the `workspaces.py` registry validation when a
+write omits `expected_store_key`. Choosing between store sources stays in `runtime`.
 
 ## A blank setting is not a setting
 
@@ -182,7 +191,7 @@ nothing wrong.
 
 `Path.expanduser()` raises `RuntimeError` rather than falling back when `~` or `~user` cannot
 be resolved (no `HOME` and no passwd entry for the uid; `--store "~teammate/engmem"` for a
-user this machine lacks). `_expand_home()`, which both `resolve_store` and `default_store`
+user this machine lacks). `expand_home()`, which both `resolve_store` and `default_store`
 use, catches it and returns the path unexpanded, so the literal `~nosuchuser/notes` (or
 `default_store`'s bare `~`) becomes an ordinary relative component, is made absolute like any
 other, and — not existing — is named by the `store not found` diagnostic

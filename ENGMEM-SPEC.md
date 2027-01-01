@@ -245,7 +245,10 @@ Sheet, 16. Reuse Log, 17. Status at a Glance — and `## Search Trace` last.
 labelled line each for the decision, its reason, the rejected alternative and the source),
 Future LLM Context (cold-start primer), Reuse Log and Search Trace; it adds Lessons Learned
 only when a pitfall was actually hit. In daily mode neither save writes the Pre-reg, the Reuse
-Log (section 16 of the full save) or the Search Trace; the other numbers stay as they are. The
+Log (section 16 of the full save) or the Search Trace; the other numbers stay as they are. So
+the daily full save writes sixteen, 1–15 and 17, and the daily quick save writes two, the
+Decision Log and the primer. The daily short path for one replacement writes only the Decision
+Log and the primer. The
 thin core, with each section's role
 (`/engmem.save.quick` writes 3 only for a pitfall hit):
 1. `## Pre-reg` — 2–3 lines of intent, written BEFORE opening the store; research mode only —
@@ -492,7 +495,8 @@ the other mode, and `engmem doctor` warns about such a copy until it is reinstal
 ### `engmem doctor [--agent claude|copilot-ide|copilot-cli|claude-desktop|codex|skills|chatgpt] [--local] [--store PATH]`
 
 Owner-approved addition beyond §9 (US-06), which parked a `doctor` command until the owner
-asked for it. Checks why one client may not see its memory and changes nothing. The first line
+asked for it. Checks why one client may not see its memory and leaves notes and settings
+unchanged. It creates and removes one probe file in `sessions/`. The first line
 counts the results: `engmem doctor --agent A: E error(s), W warning(s), U unverified`. Then one
 `<status>: <subject>: <detail>` line per check, with status `ok`, `warning`, `error` or
 `unverified`. The checks: the effective store and its source (and the store a client without
@@ -632,7 +636,8 @@ instead of a human pasting `engmem search` output across the paste-bridge.
    whatever the loop returns. `--read-only` lists only the two search tools and refuses
    every other tool as unknown, for a server reachable from outside this machine. It
    refuses writes only: it does not keep a reader who reaches the server from searching
-   (US-19). The server does not default to it under the tunnel.
+   (US-19). The server does not default to it, but the printed tunnel command includes
+   `--read-only`. Enabling writes there means removing the flag.
 2. On this path, **stdout carries the MCP JSON-RPC protocol and nothing else** — no
    banner, no confirmation, no error line. A single stray line corrupts a frame and
    kills the client session. This is the opposite convention from every other command
@@ -648,12 +653,13 @@ instead of a human pasting `engmem search` output across the paste-bridge.
    `engmem_search_by_role` (role-addressed retrieval — English addition, see the
    `--role` subsection under `engmem search` below), three that write documents —
    `engmem_create_draft`, `engmem_complete_draft` and `engmem_mark_superseded` —,
-   `engmem_record_feedback` (US-15, `feedback.jsonl`), `engmem_read` (US-16, one published
-   document or its sections of one role, counted in `cost.jsonl`),
+   `engmem_record_feedback` (US-15, `feedback.jsonl`), `engmem_read` (US-16, one
+   document or its requested sections, counted in `cost.jsonl`),
    `engmem_record_baseline` (US-16, the client's baseline figures) and
    `engmem_runtime_info` (live nonce, version, startup build and store key).
-   There are three prompts, one per template. `--read-only` lists the two search
-   tools only and refuses the other seven.
+   There are three prompts, one per template. Under `--read-only`, `tools/list` returns
+   the two search tools only and the other seven are refused. `prompts/list` returns only
+   the search-only `engmem` prompt.
 4. A search tool call follows the same [sensitive input](#sensitive-input) exception
    as `search`. Otherwise it writes the same `telemetry.jsonl` line with the same
    `session_id` semantics (the tool takes an optional `session_id` argument alongside
@@ -734,7 +740,8 @@ rules below apply when the option is absent.
    read only stdout. If an existing `sessions/` cannot be listed, count the
    failed load in the scoreboard and state on a separate stdout line that the
    document count is unknown. Report incomplete stray scans on both streams,
-   naming the affected directories in ordinary searches.
+   naming the affected directories in ordinary searches. When a path does not fit
+   the stdout budget, omit it there but keep the cause. Stderr keeps both.
    Strict searches keep the failure signals and omit
    filenames, IDs and exception details from load errors and stray diagnostics.
 2. `status: draft` documents don't appear in results and take no part in ranking them —
@@ -790,9 +797,12 @@ rules below apply when the option is absent.
    excerpt already opens with). The ranked section gets 3968 UTF-8 bytes
    (`output.MAX_OUTPUT_BYTES` = 4096 less `SCOREBOARD_RESERVE` = 128), including the
    withheld count when present. Mark truncation with `[output trimmed to fit 4 KB]`.
-   Keep the pasteable Markdown format. Preserve the scoreboard, version references
-   or retention warnings, draft notices and diagnostic notes outside the trim.
-   The complete CLI response and MCP tool text may exceed 4096 bytes.
+   Keep complete Markdown lines. The remaining output gets up to 4224 additional
+   bytes, including separators. The full text fits in 8,192 UTF-8 bytes before the
+   CLI line ending or MCP framing. Count stderr separately. Reserve independent
+   allowances for citations, integrity warnings and other diagnostics. When details
+   overflow, report the omission and how to investigate it. Keep the scoreboard
+   and any attribution or sensitive-input warning (`docs/design/contracts/output.md`).
 3a. If more documents matched than the three shown, a final line states how many were
    withheld.
 3c. *(US-14, owner decision 2026-10-09)* A hit that matched fewer than two distinct query
@@ -823,20 +833,25 @@ rules below apply when the option is absent.
    files between the anchor and `HEAD`: `covered files unchanged (local changes not checked)`,
    `covered file changed: <path>[ (deleted)], re-check`, or `covered files not checked:
    <reason>, re-check`. One `git cat-file --batch` per such block reads only commits and
-   trees; it never decides whether the decision is still right. A record linked to several
-   repositories is not compared, since `covers_files` does not say which file is where.
+   trees. For several repositories use `covers_files: {orders: [orders.py], shop: [cart.py]}`.
+   Keys must name repositories in `repos`. Compare only the current repository's paths with
+   its own anchor. A flat list remains ambiguous across repositories. No comparison
+   establishes whether the decision is still right.
 4. No matches → prints `prior context: none found` (exit code 0).
-4b. *(US-13)* After the result, one line names the reference a Reuse Log row cites each shown
-   published document by: `cite as (Reuse Log prior-doc): <id>@<version>, ...`, the version
-   being the first 16 hex digits of the SHA-256 of the document's exact bytes. Each is offered
+4b. *(US-13)* A writable search reserves up to 1,024 bytes for complete Reuse Log
+   references and any notice of omitted versions. First consider active records with
+   visible hit, role or successor headers, then active targets of paths on complete
+   `related:` lines. Deduplicate by ID. Skip retention for references that do not
+   fit and suggest a narrower search or `engmem read <id>`. Each reference on the
+   `cite as (Reuse Log prior-doc): <id>@<version>, ...` line uses the first 16 hex
+   digits of the SHA-256 of the document's exact bytes. Offer the reference
    only after an intact copy of those bytes is kept at `versions/<id>/<version>.md` (written
    atomically; an existing copy whose bytes are wrong is replaced by the verified ones;
    `versions/.gitattributes` with `* -text` keeps git from rewriting line endings); a copy that
-   cannot be kept is named on a `note: version of ... not retained` line instead and its
-   reference is not offered. The line sits outside the measured result, like the stray note, so
-   `context_bytes` does not change. Drafts, and superseded documents a redirect line only names,
-   are never retained. Strict searches cite and retain only eligible active records,
-   including those selected by related paths. Leave prior copies intact.
+   cannot be kept gets no reference. Group retention failures by cause and
+   summarize them when details overflow. These lines sit outside `context_bytes`.
+   A redirect or an older-note label alone never qualifies a record for retention.
+   Strict searches retain only eligible active records. Leave prior copies intact.
    `engmem mcp --read-only` keeps no copies and prints no such line (owner
    decision, 2026-10-09). See `docs/design/contracts/gate1.md`, "Versioned citations".
 5. Scoreboard footer, always printed: `docs: N | drafts: N | last doc: Nd ago`. The count
@@ -846,20 +861,20 @@ rules below apply when the option is absent.
    timezone skew, or a `task_date` copied forward) — the `Nd ago` shape cannot express a
    negative count.
 6. Unless [logging is skipped](#sensitive-input), writes a line to `telemetry.jsonl`:
-   `{"ts": ISO, "query": raw, "session_id": ID|null, "n_docs": N, "hits": [{"id","score"}...],
-   "surfaced": [id...], "result": "hit|miss|ambiguous"}`.
+   `{"ts": ISO, "session_id": ID|null, "n_docs": N, "hits": [{"id","score"}...],
+   "surfaced": [id...], "named": [id...], "result": "hit|miss|ambiguous"}`.
    `session_id` is the draft document id passed as `--session`, written as an explicit
    `null` when the flag was absent — at Gate 1 an unattributed row is a different thing
    from a row written before the field existed, and both differ from "no search happened".
    Blank or whitespace-only is treated as absent; nothing else is validated (the CLI does
    not know which ids exist, and a search refused because a draft was named a moment too
    early would be the ritual gating the answer, §6).
-   `surfaced` lists document ids selected before trimming, in render order. A block
-   removed by the byte limit can still have an entry. Selection includes up to three hits
-   (a group of near-duplicates is shown as its newest note,
-   `contracts/output.md`) plus each superseded redirect and every successor its line names. It is
-   deliberately wider than `hits` — a redirect target reaches the agent without ever scoring,
-   so omitting it would make an honest Reuse Log row look fabricated at review time.
+   `surfaced` lists unique IDs in display order after trimming. Include each complete
+   hit, role or successor header and the source and resolved successors of each
+   visible redirect. A redirect target can appear without scoring. A candidate in
+   `hits` whose block was cut needs another visible header or redirect to qualify.
+   Only `surfaced` supplies IDs for `named` and session feedback. An empty
+   `surfaced` list records a miss. An older-note label alone contributes no ID.
    A `related` path alone adds no entry to `surfaced`. In strict mode only eligible
    IDs enter `hits` and `surfaced`. The usual query and session attribution rules apply.
    A write failure here (store made read-only, `telemetry.jsonl` shadowed by a
@@ -1029,6 +1044,10 @@ writer as `engmem_create_draft` and `engmem_complete_draft` (`src/engmem/drafts.
 - path containment;
 - the configured `mode`;
 - create never overwrites, and of two creators of one id exactly one wins;
+- a declared `supersedes` must name the exact version of a unique active document, checked
+  under that document's lock before create and again before publication. Conflicting copies
+  of another published successor also refuse it. Completion cannot drop or change a
+  `supersedes` its draft already has, but can add the first one;
 - complete runs under the document lock, refuses a draft changed since `--expected-version`,
   or a call without one (US-25), and returns its current text and version;
 - the Reuse Log row checks, for a draft that is not daily (§1);
@@ -1058,7 +1077,9 @@ record. A conflicting link is refused. Exit 0 on success or 2 on refusal.
 
 ### `engmem conflicts [--repo NAME] [--doc ID] [--limit N] [--store PATH]`
 
-Read active sessions using the spine's status rules. Exclude ambiguous IDs.
+Read active sessions using the spine's status rules. Exclude ambiguous IDs, those whose
+files differ. Byte-identical copies are one record: compare it once, and name its files in
+a note when it is shown. That note does not make the scan incomplete.
 Compare whole trimmed entity names and repository names case-insensitively,
 and whole trimmed file paths case-sensitively. Require at least one shared
 entity or file. Exclude pairs with two disjoint nonempty repository sets.
@@ -1079,8 +1100,9 @@ An agent can compare sources and propose replacement, complementary advice,
 a different context, contradiction or no relation. Require user confirmation
 before edits. Neither the review nor the command stores classifications.
 
-### `engmem history ID [--store PATH]`
+### `engmem history [--document] ID [--store PATH]`
 
+Without `--document`, ID names an entry in a `decisions` list.
 Read the entire connected history of a decision in the selected store, including
 predecessors that converge on a common successor. Show each decision once, its
 successor if any, source document and both statuses. Report missing dates and
@@ -1093,8 +1115,24 @@ Each entry requires an `id` with document ID syntax unique among decisions in
 the store, and `status` of `active` or `superseded`. Only superseded entries must
 name a successor via `superseded_by`. Active entries cannot have that field.
 Optional `changed_at` (YYYY-MM-DD) and nonblank `reason` describe the status change.
-Reject unknown entry fields. An invalid decision graph anywhere in the store
-prevents partial history output.
+Reject unknown entry fields.
+
+With `--document`, ID names a whole session document. Show the records joined to it by
+finished `superseded_by` links, one per line with status, successor and file. Name each
+replacement that touches them and is not finished, without following it. A draft is
+shown as a draft. An ID of the other kind is not resolved. The error names the command
+that accepts it.
+
+If a document cannot be read or a decision graph is invalid anywhere in the store, either
+form reports the errors and prints only the links it can verify. It also does this when the
+document's chain, or that of any document holding a shown decision, has an unfinished or
+broken replacement. Document links never become decision links. An active entry then reads
+`[active, not confirmed as current]` and the command exits 1. Stop before a duplicated ID,
+a cycle, a missing successor or an ID named in an invalid record, whatever the order of
+entries, and never choose between competing replacements. An invalid record counts as a
+draft only if `draft` is its sole status. Publication still rejects an invalid decision graph.
+Exit 0 for a complete history, 1 for an incomplete one or an unknown or invalid ID, 2 for
+invalid arguments.
 
 ### `engmem doctor --integrity [--store PATH]`
 
@@ -1114,14 +1152,18 @@ ones — or nothing, and exits 0 on every failure once its arguments parse; it
 never reads stdin and writes nothing. Rules: `docs/design/contracts/install.md`, "The
 SessionStart hook".
 
-### `engmem read DOC_ID [--role ROLE] [--session ID] [--store PATH]`
+### `engmem read DOC_ID [--role ROLE]... [--session ID] [--all-warnings] [--store PATH]`
 
 *(US-16, owner decision 2026-10-09)* Prints one document's body, or only its sections
 of `ROLE`, under a `document: <id> -- <title> (status: …)` header that names a successor for a
 superseded document. Unless [logging is skipped](#sensitive-input), it appends one
 line to `cost.jsonl` with the bytes of the whole response.
-It refuses (exit 2, the cause on both streams, nothing delivered or recorded) an id with no
-document, an unknown role and a document with no section of that role. *(Owner decision
+Repeat `--role` for distinct roles in request order (MCP `roles` instead of `role`).
+All sections come from one version. A partial response names the missing roles.
+Repeated empty-entities warnings for other files are grouped on stderr unless
+`--all-warnings` is set. It refuses (exit 2, the cause on both streams, nothing
+delivered or recorded) an unknown id, an unknown or repeated role, or a request
+with no matching section. *(Owner decision
 2026-10-11)* `DOC_ID` may be the `<id>@<version>` a search or read cites: the current version
 reads as the bare id, an older one is read from its retained copy with a `note: this is version
 …, as cited; the document has changed since` line, and a version with no retained copy is
@@ -1222,11 +1264,17 @@ figure can see it (`docs/design/contracts/gate1.md`, "Modes"). Rules: `docs/desi
    uncontaminated baseline can be had before the search, none is written and the draft records
    `baseline_unavailable: <reason>`; search and save go on, and the session is an incomplete
    observation (§11).
-2. **Draft** (research mode): immediately create `sessions/<id>.md` with front matter `status: draft`, `mode`
-   from step 0, and, in research mode, the Pre-reg section. No creation time is recorded (`date:` has day resolution), so nothing
+2. **Draft** (research mode): first verify the destination, as
+   [the store check](docs/design/contracts/prompt-templates.md#checking-the-store-before-sending-text)
+   describes. Only then create `sessions/<id>.md` through engmem, passing the original key as
+   `expected_store_key` over MCP. Use front matter `status: draft`, `mode` from step 0 and the
+   Pre-reg section. If the key is unavailable, the check fails or the store refuses, create no draft,
+   do not switch channels and report it. No creation time is recorded (`date:` has day resolution), so nothing
    here anchors `capture_minutes`.
 3. **Search:** if you can run commands, call `engmem search "<key terms>" --session <id>`,
    the draft just created. Over MCP use `engmem_search` with the same draft ID.
+   Without a draft, search with no session ID and report the missing attribution. Never pass an
+   ID whose document was not created. Never query a known mismatched store.
    If neither channel is available, offer one command for manual paste.
    In both modes the agent can rephrase once after a successful non-exact search
    with no relevant result. Use project vocabulary or the language of the notes,
@@ -1234,7 +1282,8 @@ figure can see it (`docs/design/contracts/gate1.md`, "Modes"). Rules: `docs/desi
    paste. At most two searches per lookup across all entry points before step 4.
    Count each document ID once and cite the version actually used.
 4. Load ≤5 docs in all, related docs included: the found ones first, then their related docs
-   (depth 1, no further) in the order the found docs list them.
+   (depth 1, no further) in the order the found docs list them. An ID counts once across both
+   searches. This is an instruction to the agent, not a limit the CLI or MCP server enforces.
 5. Record the Search Trace (shell | paste | miss) — it goes into the doc at save time, alone
    on its own line: the audit reads only a line that is exactly the value. With a shell, the
    save reads it back from engmem: a `search responses` count above 0 in `engmem cost summary`
@@ -1243,11 +1292,13 @@ figure can see it (`docs/design/contracts/gate1.md`, "Modes"). Rules: `docs/desi
    actual question IN THE SAME message. The ritual doesn't delay or replace the answer;
    there must be no message that consists only of a ritual report.
 
-**Daily mode** (the default) creates no draft at the start. After the scope gate and step 0,
-run up to two searches and up to five reads by role with no session id. Give `prior context: …`
-and the answer in the same message. Skip `store show`, Search Trace and cost notes. Searches
-and reads can still leave logs, caches and retained versions. Rules and reasons:
-`docs/design/contracts/prompt-templates.md`, "Daily mode pays only for the product".
+**Daily mode** (the default) creates no draft at the start. After the scope gate and step 0, run
+up to two searches and load up to five unique document IDs in all across both, the found ones
+first, then their direct `related` ones, with no session id. Read by role. Several sections of
+one document still count once. Give `prior context: …` and the answer in the same message. Skip
+`store show`, Search Trace and cost notes. Searches and reads can still leave logs, caches and
+retained versions. Rules and reasons: `docs/design/contracts/prompt-templates.md`, "Daily mode
+pays only for the product".
 
 ### `/engmem.save` (finish)
 
@@ -1284,7 +1335,7 @@ and reads can still leave logs, caches and retained versions. Rules and reasons:
 7. Only after publication, finish a confirmed replacement with `engmem_mark_superseded`
    or `engmem supersede`, passing the version from step 4. Review any intervening changes
    before retrying with a newer version. Never patch the old document by hand.
-8. *(US-15, optional)* Ask the user once whether the documents this session's searches showed
+8. *(US-15, optional, research mode)* Ask the user once whether the documents this session's searches showed
    helped, did not apply, or did harm. Record only what the user answers (`engmem feedback
    record`, or `engmem_record_feedback`); no answer is recorded as nothing, and the find stays
    unknown. Never record an assessment the user did not give.
@@ -1295,7 +1346,11 @@ from one git call, and only after approval runs `engmem draft create` with the f
 `engmem_complete_draft`). It writes `mode: daily`, lists the prior documents it used in `related`,
 and writes no Pre-reg, Reuse Log (section 16), Search Trace, `capture_minutes`, cost fields or
 `navigation_miss`, and asks no usefulness question. The supersede step stays, with the version
-from the `cite as` line the start kept.
+from the `cite as` line the start kept. When one new decision replaces one active document
+that holds only that decision, a short path applies. The agent shows the old `<id>@<version>`
+beside the new decision, its reason and source and asks whether it replaces the old one.
+The body has only the Decision Log and the primer. Publication still needs its own yes.
+Several decisions, any doubt and research mode take the full path.
 
 ### `/engmem.save.quick` (short capture)
 
@@ -1306,7 +1361,8 @@ for any save; front matter filled automatically, `mode` copied from the draft, s
 is written as `not stated in the available material.`, never invented. Edits require a new preview
 and explicit approval before publication. After a failed write, changes
 to the ID or content require a new preview and approval. A decline or unclear reply
-stops publication and preserves any existing draft. Skip the supersede question.
+stops publication and preserves any existing draft. Skip the supersede question. An explicit
+replacement stops before any write and goes to `/engmem.save`.
 In daily mode the record has no Reuse Log and no Search Trace, the front
 matter comes from one git call, and the document is created and completed only after the
 confirmation, so a decline creates no draft. Constraints: `docs/design/contracts/prompt-templates.md`.

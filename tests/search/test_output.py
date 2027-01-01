@@ -518,7 +518,8 @@ def test_related_line_for_missing_doc_has_single_parentheses():
 
     doc = _bare_doc(related=["missing-id"])
 
-    line = _related_line(doc, {})
+    line, paths = _related_line(doc, {})
+    assert not paths
 
     assert "missing-id (not in store)" in line
     assert "((not in store))" not in line
@@ -547,14 +548,14 @@ def _section_hit(anchor, heading, body_text, index=1, level=2, score=1.0, matche
 
 @pytest.mark.parametrize("extra", [-1, 0, 1])
 def test_ranked_result_budget_includes_the_withheld_line(extra):
-    from engmem.output import MAX_OUTPUT_BYTES, SCOREBOARD_RESERVE, TRIM_MARKER, _rendered
+    from engmem.output import MAX_OUTPUT_BYTES, SCOREBOARD_RESERVE, TRIM_MARKER, _Block, _rendered
 
     budget = MAX_OUTPUT_BYTES - SCOREBOARD_RESERVE
     footer = "(1 more document — narrow the query)"
     prefix = "### widget\n"
     padding = budget + extra - len(f"{prefix}\n\n{footer}".encode("utf-8"))
     body = prefix + "x" * padding
-    text = _rendered([body], footer)
+    text = _rendered([_Block(body)], footer).text
     expected = body if extra <= 0 else prefix + TRIM_MARKER
     assert text == f"{expected}\n\n{footer}"
     assert len(text.encode("utf-8")) <= budget

@@ -16,6 +16,11 @@ If the user selected a store, keep the same safely quoted `--store` path on each
 For a continuation, use the same task ID as the last checkpoint or resume unless the user
 specifies another. For a new task without an ID, omit it and let engmem generate one.
 
+Before saving, run `engmem capture show` in this worktree. Match `store-key` to the
+original key for this task. Stop on mismatch, lost key or failed check. If no key was
+ever set, show the destination and key, require explicit confirmation and pin that key.
+Keep it for every update, reopen and later decision save.
+
 Write a concise UTF-8 Markdown note under 32 KiB. Use the headings below with plain text
 under each. Use the conversation and observed results. Mark unknowns explicitly.
 Omit secrets, credentials, raw logs, transcripts and file contents.
@@ -23,7 +28,9 @@ On `sensitive input` (including `check unavailable`), stop that write.
 Never echo or retry the rejected input. Never save it by hand.
 
 ## Task
-State the request, constraints and acceptance criteria.
+State the request, constraints and acceptance criteria. On the line after the title,
+include `store-key: <64 lowercase hex digits>` using the original key. Keep this line
+unchanged on every update. Never include a store path in the note.
 
 ## Progress
 Describe the plan, completed work, files changed for this task and remaining work.

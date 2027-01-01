@@ -799,3 +799,97 @@ def test_the_templates_say_what_a_covered_path_is():
     for name in ("engmem.save.md", "engmem.save.quick.md"):
         text = (templates / name).read_text(encoding="utf-8")
         assert "covers_files" in text and "top-level directory" in text, name
+
+
+def test_mapped_coverage_compares_each_checkouts_own_commit_and_paths(
+    tmp_path, store, monkeypatch, capsys
+):
+    orders, first = _checkout(tmp_path, "orders", {"orders.py": "700", "order-only": "1"})
+    shop, second = _checkout(tmp_path, "shop", {"orders.py": "800", "shop-only": "2"})
+    text = _doc(
+        "orders-timeout", repos="[orders, shop]",
+        verified_at=f"{{SHOP: '{second}', ' Orders ': '{first}'}}",
+        covers="{shop: [orders.py, shop-only], ORDERS: [orders.py, order-only]}",
+    )
+    write_file(store / "sessions", "orders-timeout.md", text.replace(
+        "entities:", "aliases: [OrderRetry]\nentities:"
+    ))
+    monkeypatch.chdir(orders)
+    _write(orders, {"orders.py": "350"})
+    assert f"orders {first[:7]}: {MATCH}" in _line(_cli(store, capsys), "orders-timeout")
+    head = _commit(orders, {"orders.py": "350"})
+    assert main(["search", "OrderRetry", "--store", str(store), "--strict-repo",
+                 "--repo", "orders"]) == 0
+    out = capsys.readouterr().out
+    assert "aliases=" in out
+    assert _line(out, "orders-timeout") == (
+        f"snapshot: orders {first[:7]}: HEAD is now {head[:7]}, covered file changed: orders.py, re-check"
+    )
+    monkeypatch.chdir(shop)
+    other = _commit(shop, {"order-only": "3"})
+    _write(shop, {"orders.py": "uncommitted"})
+    _git(shop, "add", "orders.py")
+    for output in (_cli(store, capsys), _mcp(store)):
+        line = _line(output, "orders-timeout")
+        assert f"orders {first[:7]}: unknown, no checkout" in line
+        assert line.endswith(f"shop {second[:7]}: HEAD is now {other[:7]}, {UNCHANGED}")
+
+
+def test_mapped_coverage_uses_the_worktree_head_and_literal_git_name(tmp_path, store, monkeypatch, capsys):
+    orders, first = _checkout(tmp_path, "orders", {"orders.py": "1", " orders.py": "2"})
+    fix = tmp_path / "orders-fix"
+    _git(orders, "worktree", "add", "-q", "-b", "fix", str(fix))
+    head = _commit(fix, {" orders.py": "3"})
+    _add(store, "orders-fix", first, "{orders: [' orders.py'], shop: [orders.py]}",
+         repos="[orders, shop]", verified_at=f"{{orders: '{first}'}}")
+    monkeypatch.chdir(fix)
+    assert _line(_cli(store, capsys), "orders-fix").startswith(
+        f"snapshot: orders {first[:7]}: HEAD is now {head[:7]}, covered file changed:  orders.py, re-check"
+    )
+
+
+def test_mapped_coverage_does_not_borrow_another_repos_paths(store, moved, capsys, git_calls):
+    _, anchor, head = moved({"src/a.py": "a = 2"})
+    _add(store, "missing-owner", anchor, f"{{{BETA}: [src/a.py]}}", repos=f"[{ALPHA}, {BETA}]")
+    _add(store, "invalid-owner", anchor, f"{{{ALPHA}: [README.md, ../outside]}}")
+    out = _cli(store, capsys)
+    assert _line(out, "missing-owner").startswith(f"{_moved(anchor, head)}, re-check |")
+    assert "covered files not checked" in _line(out, "invalid-owner")
+    assert not git_calls
+
+
+def test_git_replacement_cannot_substitute_a_different_commit(store, moved, capsys):
+    checkout, anchor, head = moved({"src/a.py": "a = 2"})
+    _git(checkout, "replace", anchor, head)
+    _add(store, "exact-commit", anchor, "[src/a.py]")
+    assert _line(_cli(store, capsys), "exact-commit") == (
+        f"{_moved(anchor, head)}, covered file changed: src/a.py, re-check"
+    )
+
+
+def test_flat_coverage_never_turns_a_number_into_a_git_path(tmp_path, store, monkeypatch, capsys):
+    checkout, anchor = _checkout(tmp_path, files={"123": "a"})
+    _commit(checkout, {"123": "b"})
+    monkeypatch.chdir(checkout)
+    _add(store, "numeric-path", anchor, "[123]")
+    _add(store, "literal-path", anchor, "['123']")
+    out = _cli(store, capsys)
+    assert "covered file changed: 123" in _line(out, "literal-path")
+    assert "covered file changed" not in _line(out, "numeric-path")
+    numeric = next(doc for doc in load_store(store / "sessions").docs if doc.id == "numeric-path")
+    assert any("covers_files" in warning for warning in numeric.field_warnings)
+
+
+@pytest.mark.parametrize("item", ["null", "2027"])
+def test_mixed_legacy_coverage_reports_changes_but_never_certifies_the_list(
+    store, moved, capsys, item
+):
+    _, anchor, head = moved({"src/a.py": "a = 2"})
+    _add(store, "mixed-change", anchor, f"[src/a.py, {item}]")
+    _add(store, "mixed-stable", anchor, f"[src/b.py, {item}]")
+    out = _cli(store, capsys)
+    assert _line(out, "mixed-change") == (
+        f"{_moved(anchor, head)}, covered file changed: src/a.py, re-check"
+    )
+    assert _line(out, "mixed-stable").startswith(f"{_moved(anchor, head)}, covered files not checked:")
+    assert "not text" in _line(out, "mixed-stable")

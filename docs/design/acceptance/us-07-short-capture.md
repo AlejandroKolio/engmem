@@ -11,10 +11,13 @@ session has no draft to keep; its short capture is checked by `tests/test_daily_
 order, against a temporary store. The `text result` block after it lists lines that must
 appear in the server's answer, in that order: a line ending in ` …` matches any line it
 begins, and `<store>` stands for the temporary store's path. `@draft` and `@preview` stand for
-the text of the latest `markdown draft` and `markdown preview` blocks. The replay also checks
+the text of the latest `markdown draft` and `markdown preview` blocks. `@store-key` and
+`<store-key>` stand for the key `engmem capture show` prints for that store. The replay also checks
 what the transcript claims about the agent: the content it publishes is the preview the user
 confirmed, it publishes nothing after a decline, it asks nothing between the preview and the
-reply, and every Source it records is the absence marker or appears word for word in an
+reply, each document write follows a fresh `engmem_runtime_info` reply that matches the key the
+user pasted for that write and carries that key, every task confirms its own destination, no key question comes
+between a preview and its save, and every Source it records is the absence marker or appears word for word in an
 earlier user turn or in an answer the server actually returned. The agent's own earlier turns
 do not count: a Source only the agent has said is the invention the template forbids.
 
@@ -43,7 +46,8 @@ tags: []
 entities: []
 related: []
 covers_files: []
-verified_at_commit:
+repos: []
+verified_at:
 capture_minutes:
 mode: research
 ---
@@ -55,12 +59,38 @@ Compress archived reports with the strongest zstd level.
 pre-reg source: self (no sub-agent available)
 ```
 
+```text agent
+Run `engmem capture show` in the task directory. Check its `store:` path and paste only the
+`store-key` value.
+```
+
+```text user store-key
+<store-key>
+```
+
+```text agent
+This task has no earlier key. The pasted key names the store this task will write to. Is that
+the right destination?
+```
+
+```text user destination
+Yes, use that store for this task.
+```
+
 ```json call
-{"method": "tools/call", "params": {"name": "engmem_create_draft", "arguments": {"id": "20260101-report-archive-compression", "content": "@draft"}}}
+{"method": "tools/call", "params": {"name": "engmem_runtime_info", "arguments": {"nonce": "us07-a-create"}}}
 ```
 
 ```text result
-created sessions/20260101-report-archive-compression.md (status: draft, version: ef92045cb64f066c). …
+{"version": …
+```
+
+```json call
+{"method": "tools/call", "params": {"name": "engmem_create_draft", "arguments": {"id": "20260101-report-archive-compression", "content": "@draft", "expected_store_key": "@store-key"}}}
+```
+
+```text result
+created sessions/20260101-report-archive-compression.md (status: draft, version: 8dc8bd98903fba39). …
 ```
 
 ```json call
@@ -105,6 +135,15 @@ Done: ReportArchiver now compresses with zstd level 3, merged in PR #41.
 ```
 
 ```text agent
+Run `engmem capture show` in the task directory. Check its `store:` path and paste only the
+`store-key` value.
+```
+
+```text user store-key
+<store-key>
+```
+
+```text agent
 The short record, ready to save:
 ```
 
@@ -121,7 +160,7 @@ tags: [archive]
 entities: [ReportArchiver, zstd]
 related: []
 covers_files: []
-verified_at_commit:
+verified_at:
 capture_minutes:
 author:
 repos: []
@@ -166,7 +205,15 @@ ok
 ```
 
 ```json call
-{"method": "tools/call", "params": {"name": "engmem_complete_draft", "arguments": {"id": "20260101-report-archive-compression", "content": "@preview", "expected_version": "ef92045cb64f066c"}}}
+{"method": "tools/call", "params": {"name": "engmem_runtime_info", "arguments": {"nonce": "us07-a-complete"}}}
+```
+
+```text result
+{"version": …
+```
+
+```json call
+{"method": "tools/call", "params": {"name": "engmem_complete_draft", "arguments": {"id": "20260101-report-archive-compression", "content": "@preview", "expected_version": "8dc8bd98903fba39", "expected_store_key": "@store-key"}}}
 ```
 
 ```text result
@@ -209,7 +256,8 @@ tags: []
 entities: []
 related: []
 covers_files: []
-verified_at_commit:
+repos: []
+verified_at:
 capture_minutes:
 mode: research
 ---
@@ -221,12 +269,38 @@ Run BillingCutoff at midnight in the company's local time.
 pre-reg source: self (no sub-agent available)
 ```
 
+```text agent
+Run `engmem capture show` in the task directory. Check its `store:` path and paste only the
+`store-key` value.
+```
+
+```text user store-key
+<store-key>
+```
+
+```text agent
+This task has no earlier key. The pasted key names the store this task will write to. Is that
+the right destination?
+```
+
+```text user destination
+Yes, use that store for this task.
+```
+
 ```json call
-{"method": "tools/call", "params": {"name": "engmem_create_draft", "arguments": {"id": "20260102-billing-cutoff-timezone", "content": "@draft"}}}
+{"method": "tools/call", "params": {"name": "engmem_runtime_info", "arguments": {"nonce": "us07-b-create"}}}
 ```
 
 ```text result
-created sessions/20260102-billing-cutoff-timezone.md (status: draft, version: d63382445a787ac1). …
+{"version": …
+```
+
+```json call
+{"method": "tools/call", "params": {"name": "engmem_create_draft", "arguments": {"id": "20260102-billing-cutoff-timezone", "content": "@draft", "expected_store_key": "@store-key"}}}
+```
+
+```text result
+created sessions/20260102-billing-cutoff-timezone.md (status: draft, version: a201635f27b70e23). …
 ```
 
 ```json call
@@ -270,7 +344,7 @@ tags: [billing]
 entities: [BillingCutoff]
 related: []
 covers_files: []
-verified_at_commit:
+verified_at:
 capture_minutes:
 author:
 repos: []

@@ -105,6 +105,7 @@ def _isolated_cache_root(tmp_path_factory, monkeypatch):
     # `engmem store set` / `engmem mode set` would overwrite them
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg-config")))
     monkeypatch.delenv("ENGMEM_HOME", raising=False)
+    redirect_home(monkeypatch, tmp_path_factory.mktemp("home"))
 
 
 def _forget_kept(monkeypatch) -> None:

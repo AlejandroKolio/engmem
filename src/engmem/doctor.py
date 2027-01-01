@@ -1,5 +1,4 @@
-"""`engmem doctor` — reads the setup one agent depends on and names what is broken; changes
-nothing. Why each check is shaped as it is: contracts/doctor.md."""
+"""Check one agent's setup and probe session writes. See contracts/doctor.md."""
 
 from __future__ import annotations
 
@@ -41,9 +40,13 @@ from engmem.checkpoints import held_task_locks, probe_checkpoint_write
 from engmem.integrity import integrity_errors
 from engmem.spine import load_store
 from engmem.mcp_clients import (
+    CLIENT_HOME_NOTE,
     CLIENT_REGISTRY_NOTE,
+    OPAQUE_NOTE,
     codex_config_path,
     codex_home,
+    detect_claude_desktop,
+    detect_codex,
     MCP_CONFIGS,
     mcp_wiring,
     McpWiring,
@@ -178,6 +181,33 @@ def _report_task_locks(store: Path) -> None:
         print(f"  {len(locks) - MAX_LOCKS_SHOWN} more not shown")
 
 
+def _agent_hint(store: str | None) -> str | None:
+    try:
+        clients = [
+            agent for agent in ("claude", "copilot-ide", "copilot-cli")
+            if any(path.is_file() for path in _template_paths_for_agent(agent, local=False))
+        ]
+        if detect_claude_desktop():
+            clients.append("claude-desktop")
+        owners = shared_skills.read_owners(_agent_command_dir("skills", local=False)) or set()
+        if "skills" in owners:
+            clients.append("skills")
+        if detect_codex() or (owners and shared_skills.owner("codex", owners) in owners):
+            clients.append("codex")
+    except (OSError, SetupError) as exc:
+        return f"{exc} — choose the client explicitly with --agent"
+
+    suffix = f" --store {shell_argument(store)}" if store is not None else ""
+    if not clients and owners:
+        return f"restore the original CODEX_HOME and run `engmem doctor --agent codex{suffix}`"
+    if not clients or clients == ["claude"]:
+        return None
+    choices = " or ".join(f"`engmem doctor --agent {agent}{suffix}`" for agent in clients)
+    if len(clients) > 1:
+        return f"multiple clients detected — choose one with {choices}"
+    return f"detected {clients[0]} — select this client with {choices}"
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     if args.checkpoint:
         if args.agent is not None or args.local or args.integrity or args.check_runtime is not None:
@@ -203,6 +233,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         for issue in issues:
             print(f"error: {_escape_controls(issue)}")
         return 1 if issues else 0
+    if args.agent is None and not args.local:
+        hint = _agent_hint(args.store)
+        if hint:
+            print(f"error: engmem doctor: {_escape_controls(hint)}")
+            return 2
     agent = args.agent if args.agent is not None else "claude"
     invalid = _validate_agent("doctor", agent)
     if invalid:
@@ -643,7 +678,7 @@ def _unresolved_runtime() -> Finding:
 def _configured_runtime(wiring: McpWiring, choice: StoreChoice, verdict: WiringVerdict) -> Finding:
     if not wiring.command or "\0" in wiring.command:
         return _unresolved_runtime()
-    if verdict is WiringVerdict.AT_LAUNCH:
+    if verdict is WiringVerdict.AT_LAUNCH and not wiring.client_environment:
         return _assumed_runtime(wiring.agent, choice.path)
     if wiring.store is None or verdict not in (WiringVerdict.MATCHES, WiringVerdict.MISMATCH):
         return _unresolved_runtime()
@@ -759,7 +794,7 @@ def _mcp_findings_and_repair_store(
     findings = [_entry_finding(wiring, choice, verdict), _command_finding(wiring)]
     if choice is not None and verdict is not None:
         findings.append(_configured_runtime(wiring, choice, verdict))
-    if wiring.managed and wiring.workspace:
+    if wiring.managed and (wiring.workspace or wiring.client_environment or wiring.opaque):
         return findings, None
     return findings, _managed_pin(wiring) or explicit
 
@@ -768,6 +803,16 @@ def _entry_finding(
     wiring: McpWiring, choice: StoreChoice | None, verdict: WiringVerdict | None
 ) -> Finding:
     launches = f"{wiring.agent}: {wiring.config}{wiring.mode_note} launches the MCP server"
+    if wiring.opaque:
+        return Finding(
+            Status.UNVERIFIED, "mcp entry",
+            f"{wiring.agent}: {wiring.config} — {OPAQUE_NOTE}",
+        )
+    if wiring.client_store is not None:
+        return Finding(
+            Status.UNVERIFIED, "mcp entry",
+            f"{launches} with --store {_escape_controls(wiring.client_store)} — {CLIENT_HOME_NOTE}",
+        )
     if wiring.workspace is not None:
         launches += f" with --workspace {wiring.workspace}"
         if wiring.store is None:
@@ -824,27 +869,28 @@ def _shown(path: Path) -> str:
 
 
 def _command_finding(wiring: McpWiring) -> Finding:
-    python_entry = wiring.args[:2] == ("-m", "engmem.cli")
+    python_entry = wiring.direct and wiring.args[:2] == ("-m", "engmem.cli")
     pin = _managed_pin(wiring)
-    if pin is not None and not wiring.read_only:
+    if pin is not None and wiring.direct and not wiring.read_only:
         install = _install_command(wiring.agent, False, pin)
         fix = f"run `{install}` to record this Python's absolute path"
     else:
         target = sys.executable if python_entry else "the absolute path of your server executable"
-        entry = "[mcp_servers.engmem]" if wiring.agent == "codex" else "mcpServers.engmem"
-        fix = f"edit {entry} in {wiring.config} by hand and set command to {target}, keep args unchanged"
+        fix = f"edit {wiring.table} in {wiring.config} by hand and set command to {target}, keep args unchanged"
     if not wiring.command:
         return Finding(Status.ERROR, "mcp command", f"{wiring.config} records no command — {fix}")
+    # a whole command line written into `command` may hold environment settings
+    shown = "the configured command" if "=" in wiring.command else wiring.command
     if "\0" in wiring.command:
         return Finding(
             Status.ERROR, "mcp command",
-            f"{wiring.config} records {wiring.command!r}, which contains a NUL byte — {fix}",
+            f"{wiring.config} records {shown!r}, which contains a NUL byte — {fix}",
         )
     command = Path(wiring.command)
     if not command.is_absolute() and os.path.dirname(wiring.command):
         return Finding(
             Status.WARNING, "mcp command",
-            f"{wiring.command} is a relative path, so it depends on the directory the client starts "
+            f"{shown} is a relative path, so it depends on the directory the client starts "
             f"in — {fix}",
         )
     if not command.is_absolute():
@@ -852,26 +898,26 @@ def _command_finding(wiring: McpWiring) -> Finding:
         if found is None:
             return Finding(
                 Status.ERROR, "mcp command",
-                f"{wiring.command} is not on this shell's PATH (FileNotFoundError) — {fix}",
+                f"{shown} is not on this shell's PATH (FileNotFoundError) — {fix}",
             )
         return Finding(
             Status.UNVERIFIED, "mcp command",
-            f"{wiring.command} is {found} on this shell's PATH, but the client launches it with "
+            f"{shown} is {found} on this shell's PATH, but the client launches it with "
             f"its own PATH, which engmem cannot see — {fix}",
         )
     if not command.is_file():
         return Finding(
-            Status.ERROR, "mcp command", f"{command} does not exist (FileNotFoundError) — {fix}"
+            Status.ERROR, "mcp command", f"{shown} does not exist (FileNotFoundError) — {fix}"
         )
     if not os.access(command, os.X_OK):
         return Finding(
             Status.ERROR, "mcp command",
-            f"{command} is not executable (PermissionError) — {fix}, or chmod +x it",
+            f"{shown} is not executable (PermissionError) — {fix}, or chmod +x it",
         )
     if not python_entry:
         return Finding(
             Status.UNVERIFIED, "mcp command",
-            f"{command} exists and is executable; not run — engmem runs only the "
+            f"{shown} exists and is executable; not run — engmem runs only the "
             f"`<python> -m engmem.cli` entry install writes",
         )
     return _version_probe("mcp command", [str(command), "-m", "engmem.cli", "--version"], fix)

@@ -136,8 +136,8 @@ conversations used for the check in A, B and C, and remove `~/engmem-remote-chec
 
 ## What engmem's tests do check
 
-- `--read-only` lists only the two search tools and refuses every write tool without changing the
-  store (`tests/mcp/test_mcp_read_only.py`).
+- Under `--read-only`, `tools/list` returns only the two search tools and every write tool is
+  refused without changing the store. `prompts/list` returns only the search-only `engmem` prompt (`tests/mcp/test_mcp_read_only.py`).
 - Install output and the setup script's summary name the tunnel, mark a public bridge not
   protected, and never call anything protected (`tests/install/test_install_codex_chatgpt.py`). On POSIX
   the script's summary is checked by running it with stub tools: it names the tunnel only when

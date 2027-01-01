@@ -19,6 +19,7 @@ from engmem.mcp_clients import (
     CODEX_MCP_NOTES,
     MCP_CONFIGS,
     CodexMcpOutcome,
+    Kept,
     claude_desktop_config_path,
     claude_desktop_entry_present,
     codex_config_path,
@@ -120,12 +121,17 @@ _PRE_EXPANSION_TRIGGER_RULE = _PRE_CAPTURE_TRIGGER_RULE + (
     "start and milestones. Follow its mode instructions only for the same store. "
     "If the store changes or the check fails, skip capture. Never publish automatically."
 )
-TRIGGER_RULE = _PRE_EXPANSION_TRIGGER_RULE + (
+_PRE_READ_LIMIT_TRIGGER_RULE = _PRE_EXPANSION_TRIGGER_RULE + (
     " Only if the first search succeeds with no relevant result, retry once (never for exact "
     "searches or errors). Change only the query, using a project synonym or the notes' language. "
     "Keep identifiers. Two searches total per lookup across CLI, MCP and `/engmem`."
 )
+TRIGGER_RULE = _PRE_READ_LIMIT_TRIGGER_RULE + (
+    " Read at most 5 unique documents in all across both searches: the found ones first, then "
+    "their `related` ones at depth 1."
+)
 LEGACY_TRIGGER_RULES = (
+    _PRE_READ_LIMIT_TRIGGER_RULE,
     _PRE_EXPANSION_TRIGGER_RULE,
     _PRE_CAPTURE_TRIGGER_RULE,
     'Before proposing a plan, run `engmem search "<key terms for the task>"`',
@@ -848,7 +854,7 @@ def _run_install(args: argparse.Namespace) -> int:
     choice = locate_store(args.store)
     store = choice.path
     explicit_store = choice.source is StoreSource.FLAG
-    kept_workspace = False
+    kept = Kept()
     before = _profile_snapshot(args.agent, args.local)
     _ensure_store(store)
 
@@ -867,7 +873,7 @@ def _run_install(args: argparse.Namespace) -> int:
         )
     elif args.agent == "claude-desktop":
         # no commands directory, no instructions file — only the MCP config entry
-        kept_workspace = install_claude_desktop(store, explicit_store=explicit_store)
+        kept = install_claude_desktop(store, explicit_store=explicit_store)
     elif args.agent == "copilot-cli":
         # skills are self-invoked, no global-instructions file to append to
         conflicts = _install_skill_templates(
@@ -877,7 +883,7 @@ def _run_install(args: argparse.Namespace) -> int:
         root = _agent_command_dir(args.agent, args.local)
         owners = shared_skills.inspect_owners(root, _shared_files(), TRIGGER_SENTINEL)
         if args.agent == "codex":
-            codex_outcome, kept_workspace = install_codex_mcp(store, explicit_store=explicit_store)
+            codex_outcome, kept = install_codex_mcp(store, explicit_store=explicit_store)
         owners.add(shared_skills.owner(args.agent, owners))
         shared_skills.save_owners(root, owners)
         conflicts = _install_skill_templates(root, args.agent, mode)
@@ -887,16 +893,26 @@ def _run_install(args: argparse.Namespace) -> int:
     trigger_note = _TRIGGER_RULE_NOTES.get(trigger_outcome, "")
     # the verb itself carries the outcome for a reader who stops at line one
     verb = "engmem install incomplete" if conflicts else "engmem installed"
-    label = "CLI store" if kept_workspace else "store"
+    label = "CLI store" if kept.route else "store"
     print(f"{verb}: {label}={store}, agent={args.agent}{trigger_note}")
     for path, state in _profile_snapshot(args.agent, args.local).items():
         if path in before and state is not None and before[path] != state:
             action = "created" if before[path] is None else "updated"
             print(f"{action}: {path}")
-    if kept_workspace:
+    if kept.workspace:
         print(
             "The MCP server kept its --workspace setting. "
             f"Run `engmem install --agent {args.agent} --store PATH` to replace it."
+        )
+    if kept.client_route:
+        print(
+            "The MCP server kept its store selection, which depends on the client environment. "
+            f"Run `engmem install --agent {args.agent} --store PATH` to replace it."
+        )
+    if kept.launcher:
+        print(
+            "The MCP server kept its launcher. Install changed only the engmem options after it "
+            "and did not check the program it starts."
         )
     for conflict in conflicts:
         print(_conflict_note(conflict))
@@ -918,7 +934,7 @@ def _run_install(args: argparse.Namespace) -> int:
     if args.agent == "chatgpt":
         print_chatgpt_steps(store)
         return 0
-    note = None if kept_workspace else _store_note(store, args.agent, codex_outcome)
+    note = None if kept.route else _store_note(store, args.agent, codex_outcome)
     if note is not None:
         print(note)
     return 2 if conflicts else 0

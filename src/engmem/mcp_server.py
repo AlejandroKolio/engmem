@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import sys
 from functools import partial
 from importlib import resources
 from pathlib import Path
 from typing import Any, TextIO
 
-from engmem import __version__, cost, feedback, identity
+from engmem import __version__, confined, cost, feedback, identity, settings, workspaces
 from engmem.cache import KeptByPath
 from engmem.mcp_documents import (
     handle_complete_draft,
@@ -30,11 +31,17 @@ from engmem.mcp_tools import (
     TOOL_NAME,
     tools_list,
 )
-from engmem.read_report import ReadError, compose_read
+from engmem.read_report import ReadError, compose_read, read_warnings, validate_roles
 from engmem.settings import Mode, ModeSettingError, mode_setting_file, saved_mode
 from engmem.scoring import Scope
 from engmem.tokens import valid_exact_query
-from engmem.search_report import compose, search_diagnostics, stray_errors, warning_messages
+from engmem.search_report import (
+    compose,
+    conceal_drafts,
+    search_diagnostics,
+    stray_errors,
+    warning_messages,
+)
 from engmem.sections import CANONICAL_ROLES
 from engmem.shell import store_install_hint
 from engmem.spine import (
@@ -132,7 +139,8 @@ _KEPT_DOCS: KeptByPath[Doc] = KeptByPath()
 
 
 def _load_store_for_tool(
-    store: Path, *, summarize: bool = False, scope: Scope | None = None
+    store: Path, *, summarize: bool = False, scope: Scope | None = None, read_only: bool = False,
+    read_id: str | None = None,
 ) -> LoadResult:
     """Loads `sessions/`, raising `_StoreLoadError` rather than returning on a broken store."""
     sessions_dir = store / "sessions"
@@ -147,9 +155,11 @@ def _load_store_for_tool(
         )
 
     result = search_diagnostics(load_store(sessions_dir, _KEPT_DOCS), scope)
-    for problem in result.errors:
+    printed = conceal_drafts(result, scope) if read_only else result
+    for problem in printed.errors:
         print(f"engmem-mcp: {problem.message}", file=sys.stderr)
-    for message in warning_messages(result.warnings, "mcp" if summarize else None):
+    warnings = read_warnings(printed, read_id) if read_id is not None else printed.warnings
+    for message in warning_messages(warnings, "mcp" if summarize or read_id is not None else None):
         print(f"engmem-mcp: {message}", file=sys.stderr)
 
     return result
@@ -166,7 +176,7 @@ def _run_search_for_tool(
 ) -> tuple[str, bool]:
     """`(text, is_error)`: the composed result the CLI prints, carried in the tool result."""
     try:
-        result = _load_store_for_tool(store, summarize=True, scope=scope)
+        result = _load_store_for_tool(store, summarize=True, scope=scope, read_only=read_only)
     except _StoreLoadError as exc:
         return str(exc), True
     try:
@@ -225,18 +235,20 @@ def _handle_record_baseline(arguments: dict, store: Path) -> tuple[str, bool]:
 
 
 def _handle_read(arguments: dict, store: Path) -> tuple[str, bool]:
+    if "role" in arguments and "roles" in arguments:
+        raise _ProtocolError(INVALID_PARAMS, "invalid params: pass either 'role' or 'roles'")
     role = arguments.get("role")
-    if role is not None and role not in CANONICAL_ROLES:
-        raise _ProtocolError(
-            INVALID_PARAMS,
-            f"invalid params: 'role' must be one of: {', '.join(CANONICAL_ROLES)} (got {role!r})",
-        )
+    roles = [role] if role is not None else arguments.get("roles", [])
+    if "roles" in arguments and (not isinstance(roles, list) or not roles):
+        raise _ProtocolError(INVALID_PARAMS, "invalid params: 'roles' must be a non-empty array")
+    try:
+        validate_roles(roles)
+    except ReadError as exc:
+        raise _ProtocolError(INVALID_PARAMS, f"invalid params: {exc}") from None
     session_id = (arguments.get("session_id") or "").strip() or None
     try:
-        result = _load_store_for_tool(store)
-        return compose_read(
-            store, result.docs, arguments["id"], role, session_id, "mcp", result.errors
-        ), False
+        result = _load_store_for_tool(store, read_id=arguments["id"])
+        return compose_read(store, result, arguments["id"], roles, session_id, "mcp"), False
     except (_StoreLoadError, ReadError) as exc:
         return str(exc), True
 
@@ -373,18 +385,86 @@ _ARGUMENT_NAMES = {
 }
 
 
+def _directory_identity(store: Path) -> tuple[int, int] | None:
+    try:
+        current = store.stat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(current.st_mode):
+        raise NotADirectoryError
+    return current.st_dev, current.st_ino
+
+
+class _StoreBinding:
+    def __init__(self, store: Path, *, explicit: bool) -> None:
+        self.explicit = explicit
+        self.root: Path | None
+        try:
+            self.root = store.resolve()
+            self.directory = _directory_identity(store)
+        except (OSError, RuntimeError):
+            self.root = None
+
+    def matches(self, store: Path) -> bool:
+        try:
+            if store.resolve() != self.root:
+                return False
+            current = _directory_identity(store)
+        except (OSError, RuntimeError):
+            return False
+        if self.directory is None:
+            self.directory = current
+        return current == self.directory
+
+
+def _is_absent(directory: Path) -> bool:
+    if _directory_identity(directory) is not None:
+        return False
+    return not any(
+        (path.name == ".." or confined.is_link(path)) and not path.exists()
+        for path in (directory, *directory.parents)
+    )
+
+
+def _single_store(binding: _StoreBinding) -> bool:
+    try:
+        registered = workspaces.sole_store()
+        if registered is not None:
+            return registered == binding.root
+        env = settings.configured(os.environ.get("ENGMEM_HOME"))
+        if env:
+            return binding.matches(Path(env).expanduser())
+        saved = settings.saved_store()
+        if saved is not None:
+            return binding.matches(saved)
+        default = Path.home() / "Developer" / "engmem"
+        return binding.matches(default) or (binding.explicit and _is_absent(default))
+    except (OSError, RuntimeError, ValueError, settings.StoreSettingError):
+        return False
+
+
+def _refusal(text: str) -> dict:
+    return {"content": [{"type": "text", "text": text}], "isError": True}
+
+
 def _handle_tools_call(
-    params: dict, store: Path, *, read_only: bool = False, build: str | None = None
+    params: dict, store: Path, *, binding: _StoreBinding, read_only: bool, build: str | None
 ) -> dict:
     if "name" not in params:
         raise _ProtocolError(INVALID_PARAMS, "invalid params: missing required 'name' field")
     name = params.get("name")
+    if read_only and name not in _SEARCH_TOOL_NAMES:
+        raise _ProtocolError(
+            INVALID_PARAMS, f"unknown tool: {name!r} — this server runs with --read-only"
+        )
     arguments = params.get("arguments")
     if isinstance(name, str) and name in _ARGUMENT_NAMES and isinstance(arguments, dict):
         for key in arguments:
             if key not in _ARGUMENT_NAMES[name]:
                 hint = " (expected only nonce)" if name == RUNTIME_INFO_TOOL_NAME else ""
                 raise _ProtocolError(INVALID_PARAMS, f"unknown argument: {ascii(key)[:96]}{hint}")
+    if binding.root is None or not binding.matches(store):
+        return _refusal("Store directory changed or unavailable. Check the store and restart the MCP server.")
     if name == RUNTIME_INFO_TOOL_NAME:
         nonce = arguments.get("nonce") if isinstance(arguments, dict) else None
         if not identity.valid_nonce(nonce) or len(arguments) != 1:
@@ -414,6 +494,15 @@ def _handle_tools_call(
                 raise _ProtocolError(
                     INVALID_PARAMS, f"invalid params: {field_name!r} must be a string"
                 )
+        if "expected_store_key" in arguments:
+            key = arguments["expected_store_key"]
+            if not isinstance(key, str):
+                raise _ProtocolError(INVALID_PARAMS, "expected_store_key must be a string")
+            if key != identity.store_key(binding.root):
+                return _refusal("expected_store_key mismatch. Stop and check the MCP profile.")
+        elif name in (CREATE_DRAFT_TOOL_NAME, COMPLETE_DRAFT_TOOL_NAME, MARK_SUPERSEDED_TOOL_NAME):
+            if not _single_store(binding):
+                return _refusal("expected_store_key required. Check capture show against engmem_runtime_info.")
         text, is_error = _WRITE_TOOL_HANDLERS[name](arguments, store)
         result: dict = {"content": [{"type": "text", "text": text}]}
         if is_error:
@@ -597,26 +686,12 @@ def _handle_read_only_tools_list(params: dict, store: Path) -> dict:
     return {"tools": [tool for tool in tools if tool["name"] in _SEARCH_TOOL_NAMES]}
 
 
-def _handle_read_only_tools_call(params: dict, store: Path) -> dict:
-    # an allowlist, like tools/list: a tool added later stays unreachable here until named above
-    name = params.get("name")
-    if "name" in params and name not in _SEARCH_TOOL_NAMES:
-        raise _ProtocolError(
-            INVALID_PARAMS, f"unknown tool: {name!r} — this server runs with --read-only"
-        )
-    # D2: a read-only server keeps no version copies and offers no reference — a client behind a
-    # bridge cannot save a Reuse Log, and the store is not written for it — and, for the same
-    # reason, records no delivery in cost.jsonl (contracts/mcp-server.md)
-    return _handle_tools_call(params, store, read_only=True)
-
-
 # `engmem mcp --read-only`: the two search tools and nothing that writes a document
 _READ_ONLY_METHODS = {
     **_METHODS,
     "prompts/list": _handle_read_only_prompts_list,
     "prompts/get": _handle_read_only_prompts_get,
     "tools/list": _handle_read_only_tools_list,
-    "tools/call": _handle_read_only_tools_call,
 }
 
 # methods legitimately invoked with no id — their handler still runs even
@@ -762,14 +837,19 @@ def _use_utf8_transport(stdin: TextIO) -> None:
 
 
 def serve(
-    store: Path, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout, read_only: bool = False
+    store: Path,
+    stdin: TextIO = sys.stdin,
+    stdout: TextIO = sys.stdout,
+    read_only: bool = False,
+    explicit_store: bool = True,
 ) -> int:
     """Runs the MCP stdio loop until stdin closes; the only writer to stdout."""
     _use_utf8_transport(stdin)
-    methods = _READ_ONLY_METHODS if read_only else {
-        **_METHODS,
-        "tools/call": partial(_handle_tools_call, build=identity.build_id()),
-    }
+    methods = dict(_READ_ONLY_METHODS if read_only else _METHODS)
+    methods["tools/call"] = partial(
+        _handle_tools_call, binding=_StoreBinding(store, explicit=explicit_store), read_only=read_only,
+        build=None if read_only else identity.build_id(),
+    )
     try:
         for raw_line in stdin:
             line = raw_line.strip()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -16,7 +17,7 @@ from support.platform import requires_permission_enforcement
 from engmem import mcp_server, output, scoring, search_report
 from engmem.cli import main
 from engmem.search_report import _assemble, _Gap, _unwritable_note, compose, render_result
-from engmem.spine import load_store
+from engmem.spine import Problem, load_store
 from engmem.versions import RetentionError
 
 
@@ -241,3 +242,47 @@ def test_one_grouping_per_request(store, monkeypatch):
     assert [row["channel"] for row in rows] == ["cli", "mcp"]
     assert all(row["surfaced"] == ["1000001-response-cache", "ttl-etag-revalidation-v2"] for row in rows)
     assert group.call_count == 2, group.call_count
+
+
+def _scan_lines(store, strays, scan_error=None) -> list[str]:
+    loaded = load_store(store)
+    if scan_error is not None:
+        loaded = replace(loaded, scan_error=Problem(store / "sessions", scan_error))
+    text = compose(store, loaded, [], strays, "WidgetCache", None, None, "mcp")
+    lines = text.split("\n")
+    count = next(i for i, line in enumerate(lines) if not line.startswith(("error:", "warning:")))
+    return lines[:count]
+
+
+_LONG = "/store/" + "архив" * 30
+_LISTING = f"cannot list directory for stray documents: {_LONG} (denied: '{_LONG}')"
+_EXAMINING = f"cannot examine directory for stray documents: {_LONG} (denied: '{_LONG}')"
+_UNKNOWN_COUNT = "error: document count unknown, not zero. Check sessions/ access and retry."
+_LIST_CAUSE = "cannot list directory for stray documents"
+_EXAMINE_CAUSE = "cannot examine directory for stray documents"
+
+
+@pytest.mark.parametrize(
+    "strays, causes",
+    [
+        pytest.param([_LISTING], _LIST_CAUSE, id="list"),
+        pytest.param([_EXAMINING], _EXAMINE_CAUSE, id="examine"),
+        pytest.param([_LISTING, _LISTING], _LIST_CAUSE, id="same-cause-twice"),
+        pytest.param([_LISTING, _EXAMINING], f"{_LIST_CAUSE}, {_EXAMINE_CAUSE}", id="both"),
+        pytest.param([_LONG * 2], "incomplete stray scan", id="unrecognized"),
+    ],
+)
+@pytest.mark.parametrize("scan_error", [None, f"{_LONG}: cannot list directory ({_LONG})"])
+def test_omitted_scan_details_keep_every_cause_within_the_budget(store, strays, causes, scan_error):
+    lines = _scan_lines(store, strays, scan_error)
+
+    expected = [f"warning: {causes}, details omitted. Check store access and retry."]
+    assert lines == ([_UNKNOWN_COUNT] if scan_error else []) + expected
+    assert len("\n".join([*lines, ""]).encode()) <= search_report._SCAN_BYTES
+
+
+def test_scan_details_that_fit_together_are_all_kept(store):
+    error = "e" * 180
+    short = "cannot list directory for stray documents: /s"
+
+    assert _scan_lines(store, [short], error) == [f"error: {error}", f"warning: {short}"]

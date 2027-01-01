@@ -1,17 +1,32 @@
 ---
-description: Save a decision, reason, rejected alternative, source and context
+description: Save a decision with evidence and context
 ---
 
-# /engmem.save.quick — save the useful core
+# /engmem.save.quick — quick save
 
 Close `/engmem`. Omit credentials.
 On `sensitive input` (including `check unavailable`), stop that write.
 Never echo or retry the rejected input. Never save it by hand.
-Use `<placeholder>` and reconfirm any corrected document.
+Use `<placeholder>` and reconfirm edits.
+
+<!-- engmem-branch: research -->
+**Research only. Read the clock first.** With a shell, read the current UTC time before anything else:
+`date -u +%Y-%m-%dT%H:%M:%SZ` in a POSIX shell, `(Get-Date).ToUniversalTime().ToString('o')`
+in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `capture_minutes` blank.
+
+<!-- engmem-branch: end -->
+Run `engmem capture show` before sending text and before each write.
+Without a shell, ask the user to run it in the task directory and paste only `store-key`.
+Never replace the original key on retry or resume. If lost, stop. If none was set,
+show the key, require explicit destination confirmation, then pin it.
+Match CLI to the pinned key. For MCP, call live `engmem_runtime_info` with a
+fresh nonce. Verify its echo and match `store_key` too. Pass that key as
+`expected_store_key`.
+On mismatch, store refusal or unavailable checks, stop with no fallback.
 
 ## The five components
 
-Check allowed projects via `engmem conflicts --entity <name> --repo <repo>`
+Check allowed repos via `engmem conflicts --entity <name> --repo <repo>`
 or scoped MCP search. Offer full save for overlaps or multiple decisions.
 
 <!-- engmem-branch: research -->
@@ -20,10 +35,6 @@ The first four go in `## Decision Log`, one labelled line each. The fifth is
 result preview, cut at about 240 characters, so make those two lines short and able to stand
 alone. Besides Reuse Log and Search Trace (steps 3–4), which every save carries, and the draft's
 Pre-reg (step 5) when it has one, no other section needs filling.
-
-<!-- engmem-branch: end -->
-<!-- engmem-branch: daily -->
-
 
 <!-- engmem-branch: end -->
 ## Rules
@@ -38,9 +49,8 @@ Pre-reg (step 5) when it has one, no other section needs filling.
   If the ID or claim is sensitive, use only the absence marker. Otherwise append
   `(reported by checkpoint <id>, revision <revision>)` to each such line in preview
   and saved text. Keep checkpoint material out of Source, `related`, Reuse Log and primer.
-- **Mark what is absent.** A missing or unsafe Reason, Rejected alternative, Source or lesson
-  field (`Failed because:`, `Fixed by:`, `Files:`) keeps its label and is never dropped or
-  left blank. Use exactly:
+- A missing or unsafe Reason, Rejected alternative, Source or lesson field
+  keeps its label and is never dropped or left blank. Use exactly:
 
   ```
   - Source: not stated in the available material.
@@ -52,7 +62,8 @@ Pre-reg (step 5) when it has one, no other section needs filling.
   nothing, and leave the draft as it is.
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
-- Daily mode: if no decision, say so and save nothing.
+- No decision, no save. Say so.
+  One replacement: `/engmem.save` short path.
 <!-- engmem-branch: end -->
 - For explicit replacements stop before writing and offer the full save. Never infer replacement.
 - Clear inherited `verified_at` and omit `verified_at_commit`. For each repo, add a SHA to
@@ -62,6 +73,7 @@ Pre-reg (step 5) when it has one, no other section needs filling.
   For local-only or uncertain checks, or without a shell or checkout, omit that SHA.
   Keep `repos` and `covers_files`. For each omitted SHA, explain why in the first two primer lines.
   Leave the map blank if no repo qualifies.
+- Multi-repo example: `covers_files: {orders: [a.go], shop: [b.go]}`.
 <!-- engmem-branch: research -->
 - The record may be less *complete*, never less *valid*: it must parse cleanly, with valid
   YAML front matter and every required field present.
@@ -74,22 +86,16 @@ Pre-reg (step 5) when it has one, no other section needs filling.
 ## Steps
 
 <!-- engmem-branch: daily -->
-Daily mode reads no clock.
+Daily reads no clock.
 
 <!-- engmem-branch: end -->
-<!-- engmem-branch: research -->
-**Read the clock first.** With a shell, read the current UTC time before anything else:
-`date -u +%Y-%m-%dT%H:%M:%SZ` in a POSIX shell, `(Get-Date).ToUniversalTime().ToString('o')`
-in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `capture_minutes` blank.
-
-<!-- engmem-branch: end -->
-1. From the current evidence, write up to three blocks under `## Decision Log`.
-   Separate decisions with different reasons. For each:
+1. From the evidence write up to three blocks under `## Decision Log`.
+   Separate decisions with different reasons.
 
    ```
    - Decision: <one sentence>
    - Reason: <why>
-   - Rejected alternative: <the option, and why it lost>
+   - Rejected alternative: <option and why rejected>
    - Source: <PR, commit, ticket, path or link>
    ```
 
@@ -103,36 +109,36 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
    ```
 
    Nothing precedes the first bullet in the section: search shows its first sentence. Fill `Tried:`.
-2. Write `## Future LLM Context (cold-start primer)` in 2–4 lines. The first two form a
-   standalone search preview of about 240 characters.
+2. Write `## Future LLM Context (cold-start primer)` in 2–4 lines.
+   First two: standalone preview, about 240 characters.
 <!-- engmem-branch: daily -->
-3. *Daily only (research: next step 3).* Use the example's fields, `status: active`,
-   `mode: daily`, `id` as `<YYYYMMDD>-<slug>`
-   (lowercase letters, digits, hyphens), `date` and `task_date` today. With a shell, run
-   `git rev-parse --show-toplevel --git-dir HEAD --abbrev-ref HEAD; git config user.name` once: the
-   directory name gives `repos` (but `orders` if line 2 is `…/orders/.git/worktrees/…`), then candidate SHA, `branch` (blank for `HEAD`) and `author`.
-   Without a shell leave unknowns blank. If proven: `verified_at: {platform-core: <sha>}`.
-   Use `git ls-files` paths in `covers_files`. Search favours `title` and `entities`.
-   `related` lists ids (before `@`) of prior documents this work used. No heading numbers.
+3. Daily: `status: active`, `mode: daily`, today's `date` and `task_date`,
+   `id` = `<YYYYMMDD>-<slug>` (lowercase, digits, hyphens). Run once:
+   `git rev-parse --show-toplevel --git-dir HEAD --abbrev-ref HEAD; git config user.name`
+   for `repos` (dirname, `orders` for `…/orders/.git/worktrees/…`), candidate SHA,
+   `branch` (blank if detached), `author`. Leave unknowns blank. If proven:
+   `verified_at: {platform-core: <sha>}`. Use `git ls-files` paths in `covers_files`.
+   Stress `title`, `entities`. `related` lists prior documents this work used
+   by ID (before `@`). No heading numbers.
 4. **The preview.** Show the document. Ask to save.
    After edits show the result and ask again. Require approval.
    Declined, or a reply you cannot read as either: publish nothing.
-5. **Publish** in two calls. Never write `sessions/<id>.md` yourself.
-   Prefer MCP. Send only front matter with `status: draft` to `engmem_create_draft`
-   (`id`, `content`) or pipe to `engmem draft create <id>`. Send the full text to
-   `engmem_complete_draft` (`id`, `content`, returned version as `expected_version`)
-   or pipe to `engmem draft complete <id> --expected-version <version>`.
-   Use a quoted delimiter absent from the text. POSIX uses `<<'EOF'` … `EOF`.
-   In PowerShell set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`, then
-   `@'` … `'@ |` the command. If complete fails after create, draft `<id>` stays.
-   `engmem draft complete <id> --expected-version <version>` (MCP: `engmem_complete_draft`)
-   finishes it later.
+5. **Publish**. Never write `sessions/<id>.md` yourself.
+   Prefer MCP (`id`, `content`) to CLI stdin.
+   - Front matter only (`status: draft`): `engmem_create_draft` (`expected_store_key`)
+     or `engmem draft create <id>`.
+   - Full text: `engmem_complete_draft` (`expected_store_key`, returned version as
+     `expected_version`) or `engmem draft complete <id> --expected-version <version>`.
+   Unique quoted delimiter. POSIX `<<'EOF'` … `EOF`.
+   PowerShell: `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`, then
+   `@'` … `'@ |` the command. If complete fails after create, the draft stays.
+   The same call finishes it later.
 
    **Other failures only.** If you can do neither or no edit fixes the failure,
    publish nothing, say why and keep the text in your reply.
-   Write by hand only on explicit request in the store `engmem store show` names.
-   Disclose skipped checks. Replace a taken id. After a fix,
-   show it again and publish only after a new confirmation. The daily save ends here.
+   Manual writes only on explicit request at the `engmem store show` path.
+   Disclose skipped checks. Change a taken id. After a fix,
+   show it again and publish only after a new confirmation. Daily ends here.
 
 <!-- engmem-branch: end -->
 <!-- engmem-branch: research -->
@@ -182,8 +188,8 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
      delete it: this session's searches are attributed to it. Tell the user it stays a draft
      that `/engmem.save` or `/engmem.save.quick` can finish later.
 
-   To publish, call the `engmem_complete_draft` MCP tool with `id`, the document as
-   `content`, and the version create gave as `expected_version`; prefer it to the shell when
+   To publish, call the `engmem_complete_draft` MCP tool with `id`, `expected_store_key`,
+   the document as `content` and the version create gave as `expected_version`; prefer it to the shell when
    you have both. Otherwise, with a shell, pipe the document to `engmem draft complete <id>
    --expected-version <the version create gave>` with a quoted delimiter, so nothing in it is
    expanded or run: in a POSIX shell, `<<'EOF'` … `EOF` (a delimiter no line of the document
@@ -210,13 +216,13 @@ in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `cap
 ## Example
 <!-- engmem-branch: research -->
 
-The shape, not content to copy. This record, from a daily session, had a rejected alternative
+The shape, not content to copy. This record, from a research session, had a rejected alternative
 and no source:
 
 ````markdown
 ---
 id: 20260101-export-retry
-title: Export job retries with a fixed backoff
+title: ExportJob fixed backoff
 date: 2026-01-01
 task_date: 2026-01-01
 status: active
@@ -232,20 +238,26 @@ author:
 repos: [platform-core]
 branch:
 pr:
-mode: daily
+mode: research
 ---
+
+## Pre-reg
+
+Retry failed batches with exponential backoff.
+
+pre-reg source: sub-agent
 
 ## Decision Log
 
-- Decision: ExportJob retries a failed batch three times with a fixed 30-second backoff.
-- Reason: the downstream store rejects bursts, and exponential backoff overran the nightly window.
-- Rejected alternative: exponential backoff, because its last retry landed after the window closed.
+- Decision: Retry failed batches 3 times, 30s apart.
+- Reason: the downstream store rejects bursts.
+- Rejected alternative: exponential backoff missed the nightly window.
 - Source: not stated in the available material.
 
 ## Future LLM Context (cold-start primer)
 
-ExportJob retries a failed batch three times, 30 seconds apart, because the store rejects bursts.
-Commit unknown. Check the nightly window before changing the retry count.
+ExportJob retries a failed batch three times, 30 seconds apart to avoid bursts.
+Commit unknown. Recheck the nightly window before edits.
 
 ## Reuse Log
 
@@ -258,12 +270,12 @@ shell
 <!-- engmem-branch: end -->
 <!-- engmem-branch: daily -->
 
-Daily format only. Never copy the content.
+Never copy.
 
 ````markdown
 ---
 id: 20260101-export-retry
-title: Export job retries with a fixed backoff
+title: ExportJob fixed backoff
 date: 2026-01-01
 task_date: 2026-01-01
 status: active
@@ -283,14 +295,14 @@ mode: daily
 
 ## Decision Log
 
-- Decision: ExportJob retries a failed batch three times with a fixed 30-second backoff.
-- Reason: the downstream store rejects bursts, and exponential backoff overran the nightly window.
-- Rejected alternative: exponential backoff, because its last retry landed after the window closed.
+- Decision: Retry failed batches 3 times, 30s apart.
+- Reason: the downstream store rejects bursts.
+- Rejected alternative: exponential backoff missed the nightly window.
 - Source: not stated in the available material.
 
 ## Future LLM Context (cold-start primer)
 
-ExportJob retries a failed batch three times, 30 seconds apart, because the store rejects bursts.
-Commit unknown. Check the nightly window before changing the retry count.
+ExportJob retries a failed batch three times, 30 seconds apart to avoid bursts.
+Commit unknown. Recheck the nightly window before edits.
 ````
 <!-- engmem-branch: end -->

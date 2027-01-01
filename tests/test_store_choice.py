@@ -684,10 +684,10 @@ def _codex_entry(home: Path, args: list[str]) -> None:
     )
 
 
-def _desktop_args(home: Path, args: list[str]) -> None:
+def _desktop_args(home: Path, args: list[str], command: str = "engmem") -> None:
     path = claude_desktop_config_path(home)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"mcpServers": {"engmem": {"command": "engmem", "args": args}}}),
+    path.write_text(json.dumps({"mcpServers": {"engmem": {"command": command, "args": args}}}),
                     encoding="utf-8")
 
 
@@ -724,7 +724,7 @@ def test_store_show_reports_read_only_mcp_mode_and_route(home, capsys, args, det
 def test_wrapper_separator_preserves_server_options(home, setting, tmp_path, capsys, launcher):
     pinned = tmp_path / "server"
     args = ["run", "--", *launcher, "mcp", "--store", str(pinned), "--read-only"]
-    _desktop_args(home, args)
+    _desktop_args(home, args, command="uv")
 
     line = _wiring_report(capsys, "claude-desktop")
 

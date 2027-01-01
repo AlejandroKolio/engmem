@@ -1090,7 +1090,7 @@ def test_a_tool_result_reports_an_unreadable_subdirectory(tmp_path, monkeypatch,
     )
 
     def boom(_store):
-        return [], [f"{_store}/sessions/archive: cannot list directory for stray documents"]
+        return [], [f"cannot list directory for stray documents: {_store}/sessions/archive"]
 
     monkeypatch.setattr("engmem.mcp_server.stray_documents", boom)
 
