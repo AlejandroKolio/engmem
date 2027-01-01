@@ -11,20 +11,15 @@ from typing import Literal
 from engmem import cache, sensitive
 from engmem.cost import OP_SEARCH, record_delivery
 from engmem.output import (
-    RELATED_MAX,
+    Ranked,
     RoleHit,
-    Selection,
-    _selected,
     _escape_controls,
-    older_ids,
-    related_ids,
     render_no_match,
-    render_role_search_results,
+    render_ranked,
+    render_ranked_role,
     render_scoreboard,
-    render_search_results,
     scope_line,
     select_role_hits,
-    surfaced_ids,
 )
 from engmem.provenance import SessionCheckout
 from engmem.record_state import decisions_note, unfinished_notes
@@ -38,7 +33,16 @@ from engmem.scoring import (
     search_with_role_sections,
 )
 from engmem.settings import Mode, ModeSettingError, effective_mode
-from engmem.spine import UNCONFIRMED, Doc, LoadResult, Problem, SharedId, validate_doc_id
+from engmem.spine import (
+    STRAY_UNEXAMINED,
+    STRAY_UNLISTED,
+    UNCONFIRMED,
+    Doc,
+    LoadResult,
+    Problem,
+    SharedId,
+    validate_doc_id,
+)
 from engmem.telemetry import (
     UNATTRIBUTED_CLI_NOTE,
     UNATTRIBUTED_MCP_NOTE,
@@ -69,6 +73,45 @@ def search_diagnostics(loaded: LoadResult, scope: Scope | None) -> LoadResult:
     if scan is not None:
         scan = replace(scan, message="could not list sessions, document count unknown")
     return replace(loaded, warnings=warnings, errors=errors, scan_error=scan)
+
+
+_DRAFT_LABEL = "an unpublished draft"
+
+
+def _draft_copies_message(shared: SharedId) -> str:
+    published = [_escape_controls(d.path.name) for d in shared.docs if d.status != "draft"]
+    hidden = len(shared.paths) - len(published)
+    if not published:
+        return f"duplicate id in {hidden} {'identical ' if shared.identical else ''}unpublished copies"
+    label = "an unpublished copy" if hidden == 1 else f"{hidden} unpublished copies"
+    return f"duplicate id {shared.doc_id!r} in {' and '.join([*published, label])}"
+
+
+def conceal_drafts(shown: LoadResult, scope: Scope | None) -> LoadResult:
+    """`search_diagnostics`' result for a read-only server: no line names a loaded draft or a
+    draft sharing its id with another file."""
+    groups = {s.doc_id: s for s in shown.shared_ids if any(d.status == "draft" for d in s.docs)}
+    drafts = {doc.path for doc in shown.docs if doc.status == "draft"}
+    errors = shown.errors
+    # a strict scope has already made every load error generic
+    if scope is None or not scope.strict_repo:
+        errors = [
+            replace(p, message=_draft_copies_message(groups[p.doc_id]))
+            if p.category == "conflict" and p.doc_id in groups else p
+            for p in errors
+        ]
+    warnings = []
+    for problem in shown.warnings:
+        if problem.path in drafts:
+            if problem.category == "identical_copies":
+                message = _draft_copies_message(groups[problem.doc_id])
+            else:
+                empty = problem.category == "empty_entities"
+                message = f"{_DRAFT_LABEL}: {'entities is empty' if empty else 'document warning'}"
+            # the summary of empty entities takes its example from the path
+            problem = replace(problem, path=Path(_DRAFT_LABEL), message=message)
+        warnings.append(problem)
+    return replace(shown, errors=errors, warnings=warnings)
 
 
 def stray_errors(errors: list[str], scope: Scope | None) -> list[str]:
@@ -106,12 +149,14 @@ def unattributed_trailer(
 
 @dataclass(frozen=True)
 class RenderedResult:
-    text: str  # exactly what `context_bytes` measures, and nothing else
-    surfaced_anything: bool
+    selection: Ranked
     outcome: SearchOutcome
-    role_hits: list[RoleHit] | None  # role search only
-    n_searched: int  # the documents ranked: the store's published ones, or the scope's
-    selection: Selection | None = None
+    role_hits: list[RoleHit] | None
+    n_searched: int
+
+    @property
+    def text(self) -> str:
+        return self.selection.text
 
 
 def render_result(
@@ -120,7 +165,7 @@ def render_result(
     role: str | None,
     scope: Scope | None = None,
     checkout: SessionCheckout | None = None,
-    *, exact: bool = False, show_query_terms: bool = True,
+    *, exact: bool = False, show_query_terms: bool = True, name_drafts: bool = True,
 ) -> RenderedResult:
     """The ranked result for one query, before any store note. Its one I/O is `checkout`'s git
     lookup, made only when a shown record has an anchor to compare (contracts/provenance.md)."""
@@ -130,24 +175,21 @@ def render_result(
         outcome = search(docs, query, scope, exact=exact)
     n_searched = outcome.n_searched
     lead = scope_line(scope, n_searched) if scope is not None else None
+    role_hits = None
     if role is not None:
         selected = select_role_hits(outcome, role_map, role)
         role_hits, _ = selected
-        text = render_role_search_results(
-            outcome, role_map, role, lead, checkout,
-            selected=selected, show_query_terms=show_query_terms,
+        ranked = render_ranked_role(
+            selected, role, lead, checkout, n_matches=len(outcome.hits),
+            strict_scope=outcome.strict_scope, show_query_terms=show_query_terms,
         )
-        return RenderedResult(text, bool(role_hits), outcome, role_hits, n_searched)
-
-    surfaced = bool(outcome.hits or outcome.superseded_notes)
-    selection = _selected(outcome)
-    text = (
-        render_search_results(
-            outcome, docs, lead, checkout, selection=selection, show_query_terms=show_query_terms,
+    elif outcome.hits or outcome.superseded_notes:
+        ranked = render_ranked(
+            outcome, docs, lead, checkout, show_query_terms=show_query_terms, name_drafts=name_drafts,
         )
-        if surfaced else render_no_match(lead)
-    )
-    return RenderedResult(text, surfaced, outcome, None, n_searched, selection)
+    else:
+        ranked = Ranked(render_no_match(lead))
+    return RenderedResult(ranked, outcome, role_hits, n_searched)
 
 
 DRAFTS_NAMED_MAX = 5
@@ -174,16 +216,21 @@ def drafts_note(drafts: list[Doc]) -> str:
     )
 
 
-def _shared_id_note(shared: SharedId, scope: Scope | None) -> str:
-    """Names the files stating one id; under a strict scope, only those the scope admits."""
-    paths = shared.paths
-    if not shared.identical:
-        paths = tuple(doc.path for doc in link_documents(list(shared.docs), scope))
-    names = ", ".join(_escape_controls(path.name) for path in paths)
+def _shared_id_note(shared: SharedId, scope: Scope | None, *, name_drafts: bool) -> str | None:
+    """Names the files stating one id; under a strict scope, only those the scope admits, and
+    without `name_drafts` no draft. None when that leaves no file to name."""
     doc_id = _escape_controls(shared.doc_id)
     if shared.identical:
+        names = ", ".join(_escape_controls(path.name) for path in shared.paths)
         return f"note: {doc_id} has identical copies ({names}) -- keep one"
-    hidden = "" if len(paths) == len(shared.paths) else ", and a copy outside this scope"
+    admitted = link_documents(list(shared.docs), scope)
+    named = [doc for doc in admitted if name_drafts or doc.status != "draft"]
+    if not named:
+        return None
+    names = ", ".join(_escape_controls(doc.path.name) for doc in named)
+    hidden = ", and an unpublished copy" if len(named) < len(admitted) else ""
+    if len(admitted) < len(shared.docs):
+        hidden += ", and a copy outside this scope"
     return (
         f"conflict: different files share the id {doc_id} ({names}{hidden}) -- none is ranked or "
         "citable; review them and keep one"
@@ -218,28 +265,29 @@ def withheld_notes(
     ) if withheld else []
     matched = {doc.id for doc in found}
     strict = scope is not None and scope.strict_repo
-    # a redirect that ends at a conflicting id would otherwise read as a missing successor
-    ends = {
-        (note.onward[-1] if note.onward else note.successor or note.doc).superseded_by
-        for note in rendered.outcome.superseded_notes
-    } if not strict else set()
-    shown = {doc.id for doc in _shown_docs(loaded.docs, rendered)}
+    # a redirect that ends at a conflicting id would otherwise read as a missing successor; only
+    # a superseded record passes the redirect on, so no other record's link counts
+    lasts = [
+        note.onward[-1] if note.onward else note.successor or note.doc
+        for note in rendered.selection.redirects
+    ] if not strict else []
+    ends = {doc.superseded_by for doc in lasts if doc.status == "superseded"}
+    shown = {doc.id for doc in rendered.selection.citable}
     notes = [
-        _shared_id_note(shared, scope) for shared in loaded.shared_ids
+        note for shared in loaded.shared_ids
         if shared.doc_id in (shown if shared.identical else matched | ends)
+        and (note := _shared_id_note(shared, scope, name_drafts=name_drafts))
     ]
     named = [doc for doc in unconfirmed if doc.id in matched]
     return notes + ([_unconfirmed_note(named)] if named else [])
 
 
-def _state_notes(docs: list[Doc], rendered: RenderedResult, *, name_drafts: bool) -> list[str]:
+def _state_notes(loaded: LoadResult, rendered: RenderedResult, *, name_drafts: bool) -> list[str]:
     scope = rendered.outcome.strict_scope
-    visible = None if scope is None else {doc.id for doc in link_documents(docs, scope)}
-    shown = _shown_docs(docs, rendered)
+    shown = rendered.selection.citable
     ids = {doc.id for doc in shown}
-    if rendered.selection is not None:
-        ids.update(surfaced_ids(rendered.outcome, selection=rendered.selection))
-    notes = unfinished_notes(docs, ids, visible=visible, name_drafts=name_drafts)
+    ids.update(rendered.selection.surfaced)
+    notes = unfinished_notes(loaded, ids, scope=scope, name_drafts=name_drafts)
     for doc in shown:
         notes += decisions_note(doc, name_successors=scope is None)
     return notes
@@ -251,43 +299,6 @@ def stray_note(count: int) -> str:
         f"sessions/*.md is read, not the store root and not subdirectories. "
         f"They may hold the answer.)"
     )
-
-
-def _related_paths_shown(doc: Doc, by_id: dict[str, Doc], strict: bool) -> list[str]:
-    """The ids a hit block's `related:` line gives a path for, which `/engmem` loads next."""
-    shown: list[str] = []
-    for related_id in related_ids(doc, by_id, strict)[:RELATED_MAX]:
-        related = by_id.get(related_id)
-        if related is not None and related.status == "superseded":
-            related = by_id.get(related.superseded_by or "")
-        if related is not None:
-            shown.append(related.id)
-    return shown
-
-
-def _shown_docs(docs: list[Doc], rendered: RenderedResult) -> list[Doc]:
-    """The documents whose text this result showed or gave a path for, in render order: never a
-    draft, a superseded note a redirect line only names, or a near-duplicate it hides."""
-    scope = rendered.outcome.strict_scope
-    by_id = {doc.id: doc for doc in link_documents(docs, scope)}
-    if rendered.role_hits is not None:
-        ids = [role_hit.doc.id for role_hit in rendered.role_hits]
-    else:
-        ids = []
-        assert rendered.selection is not None
-        older = older_ids(rendered.selection)
-        for doc_id in surfaced_ids(rendered.outcome, selection=rendered.selection):
-            if doc_id in older:
-                continue
-            ids.append(doc_id)
-            doc = by_id.get(doc_id)
-            if doc is not None and doc.status == "active":
-                ids += _related_paths_shown(doc, by_id, scope is not None)
-    unique = list(dict.fromkeys(ids))
-    return [
-        by_id[i] for i in unique
-        if i in by_id and by_id[i].status not in ("draft", "superseded", UNCONFIRMED)
-    ]
 
 
 @dataclass(frozen=True)
@@ -336,8 +347,73 @@ def _retain_shown(store: Path, shown: list[Doc]) -> tuple[list[str], list[_Gap]]
     return references, gaps
 
 
+MAX_EXTRA_BYTES = 4224
+_FIXED_BYTES = 320
+_SCAN_BYTES = 256
+_INTEGRITY_BYTES = 1152
+_CITATION_BYTES = 1024
+_WRITE_BYTES = 512
+_DRAFT_BYTES = 320
+_DIAGNOSTIC_BYTES = MAX_EXTRA_BYTES - (
+    _FIXED_BYTES + _SCAN_BYTES + _INTEGRITY_BYTES + _CITATION_BYTES + _WRITE_BYTES + _DRAFT_BYTES
+)
+_CITE_PREFIX = "cite as (Reuse Log prior-doc): "
+_READ_MORE = "Narrow the search or use `engmem read <id>` (MCP: engmem_read)."
+
+
+def _fit_count(sizes: list[int], budget: int, overflow: str) -> int:
+    size = sum(sizes)
+    if size <= budget:
+        return len(sizes)
+    size += len(overflow.encode()) + 1
+    end = len(sizes)
+    while end and size > budget:
+        end -= 1
+        size -= sizes[end]
+    return end
+
+
+def _bounded(lines: list[str], budget: int, overflow: str) -> list[str]:
+    """Keep whole lines, counting the newline each adds to the response."""
+    end = _fit_count([len(line.encode()) + 1 for line in lines], budget, overflow)
+    return lines if end == len(lines) else [*lines[:end], overflow]
+
+
+def _omitted_strays(errors: list[str]) -> str:
+    """The overflow line for a stray scan: what failed, without the paths that did not fit."""
+    causes = [
+        cause for cause in (STRAY_UNLISTED, STRAY_UNEXAMINED)
+        if any(error.startswith(cause) for error in errors)
+    ]
+    named = ", ".join(causes) or "incomplete stray scan"
+    return f"warning: {named}, details omitted. Check store access and retry."
+
+
+def _scan_notes(problems: list[str], scan_errors: list[str]) -> list[str]:
+    """An unlistable store must not crowd out the stray scan's own cause, so that is reserved."""
+    strays = [f"warning: {error}" for error in scan_errors]
+    omitted = _omitted_strays(scan_errors)
+    reserved = min(sum(len(line.encode()) + 1 for line in strays), len(omitted.encode()) + 1)
+    lines = _bounded(
+        problems, _SCAN_BYTES - reserved,
+        "error: document count unknown, not zero. Check sessions/ access and retry.",
+    )
+    used = sum(len(line.encode()) + 1 for line in lines)
+    return lines + _bounded(strays, _SCAN_BYTES - used, omitted)
+
+
 def _cite_line(references: list[str]) -> list[str]:
-    return ["cite as (Reuse Log prior-doc): " + ", ".join(references)] if references else []
+    return [_CITE_PREFIX + ", ".join(references)] if references else []
+
+
+def _search_citations(store: Path, shown: list[Doc]) -> tuple[list[str], list[_Gap]]:
+    """Reserve space for complete references before retaining any bytes."""
+    note = "note: further versions omitted and not retained. " + _READ_MORE
+    sizes = [len(f"{doc.id}{VERSION_SEPARATOR}{doc.source_version}, ".encode()) for doc in shown]
+    budget = _CITATION_BYTES - len(_CITE_PREFIX.encode()) - 1 + len(", ")
+    end = _fit_count(sizes, budget, note)
+    references, gaps = _retain_shown(store, shown[:end])
+    return _cite_line(references) + ([note] if end < len(shown) else []), gaps
 
 
 def cite_lines(store: Path, shown: list[Doc]) -> list[str]:
@@ -394,31 +470,44 @@ def compose(
         before.append(f"error: {loaded.scan_error.message}")
     elif not loaded.docs and not loaded.errors:
         cache.prune_orphans([], directory=store / "sessions")
-    before += [f"warning: {scan_error}" for scan_error in stray_scan_errors]
+    before = _scan_notes(before, stray_scan_errors)
 
     # a new lookup per search: an MCP server outlives a checkout's HEAD moving
     rendered = render_result(
         loaded.docs, query, role, scope, SessionCheckout(),
-        exact=exact, show_query_terms=finding is None,
+        exact=exact, show_query_terms=finding is None, name_drafts=name_drafts,
     )
     before.append(rendered.text)
+    if rendered.selection.trimmed:
+        before.append(
+            _READ_MORE if retain_versions else "Narrow the query or search by full ID with engmem_search."
+        )
+    diagnostics = []
+    omitted = (
+        "warning: incomplete results, diagnostics omitted. "
+        "Narrow the search or use CLI --all-warnings for load warnings."
+    )
     failed = [p for p in loaded.errors if p.category != "conflict"]
     if failed:
         names = ""
         if name_drafts and not (scope and scope.strict_repo):
             names = " (" + _escape_controls(", ".join([p.path.name for p in failed[:3]])) + ")"
-        before.append(
-            f"warning: incomplete results, {len(failed)} document(s) could not be loaded{names}"
-        )
-    before += withheld_notes(loaded, query, scope, rendered, exact=exact, name_drafts=name_drafts)
-    before += _state_notes(loaded.docs, rendered, name_drafts=name_drafts)
-    # store housekeeping, deliberately outside `rendered.text` and so outside `context_bytes`
-    if not rendered.surfaced_anything and strays:
-        before.append(stray_note(len(strays)))
+        warning = f"warning: incomplete results, {len(failed)} document(s) could not be loaded"
+        if len((warning + names + omitted).encode()) + 2 > _DIAGNOSTIC_BYTES:
+            names = ""
+        diagnostics.append(warning + names)
+    diagnostics += withheld_notes(loaded, query, scope, rendered, exact=exact, name_drafts=name_drafts)
+    if not rendered.selection.surfaced and strays:
+        diagnostics.append(stray_note(len(strays)))
+    before += _bounded(diagnostics, _DIAGNOSTIC_BYTES, omitted)
+    before += _bounded(
+        _state_notes(loaded, rendered, name_drafts=name_drafts), _INTEGRITY_BYTES,
+        "warning: integrity details omitted. Current status unconfirmed. Run `engmem doctor --integrity`.",
+    )
     gaps: list[_Gap] = []
     if retain_versions:
-        references, gaps = _retain_shown(store, _shown_docs(loaded.docs, rendered))
-        before += _cite_line(references)
+        citations, gaps = _search_citations(store, rendered.selection.citable)
+        before += citations
     after: list[str] = []
     drafts = (
         matching_drafts(loaded.docs, query, scope, exclude=session_id, published=rendered.outcome, exact=exact)
@@ -426,7 +515,10 @@ def compose(
         else []
     )
     if drafts:
-        after.append(drafts_note(drafts))
+        after += _bounded(
+            [drafts_note(drafts)], _DRAFT_BYTES,
+            "unsaved drafts also match: IDs omitted. Narrow the search.",
+        )
     after.append(render_scoreboard(loaded.docs, failed=loaded.n_failed))
 
     if finding:
@@ -436,9 +528,11 @@ def compose(
     context_bytes = len(rendered.text.encode("utf-8"))
     scope_record = scope_row(scope, rendered.n_searched)
     if role is not None:
+        assert rendered.role_hits is not None
         telemetry_error = log_role_search(
             telemetry_path, query=query, role=role, n_docs=len(loaded.docs),
-            role_hits=rendered.role_hits, session_id=session_id, channel=channel,
+            role_hits=rendered.role_hits, selection=rendered.selection,
+            session_id=session_id, channel=channel,
             context_bytes=context_bytes, scope=scope_record, exact=exact,
         )
     else:
@@ -472,4 +566,8 @@ def _assemble(before: list[str], after: list[str], gaps: list[_Gap], trailer: li
     versions = [gap.note for gap in own if gap.record == "versions"]
     records = [gap.note for gap in own if gap.record != "versions"]
     notes = ([folded] if folded else []) + records
+    if sum(len(line.encode()) + 1 for line in versions + notes) > _WRITE_BYTES:
+        failed = ", ".join(r for r in _RECORD_ORDER if any(g.record == r for g in gaps))
+        versions = []
+        notes = [f"warning: {failed} not fully recorded, details omitted. Check store access and retry."]
     return "\n".join(before + versions + after + notes + trailer)

@@ -9,12 +9,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+import yaml
 
 from support import rpc
 from support.docs import write_file
 from support.search import cli_search
 
-from engmem import gate1, gate1_audit, mcp_tools
+from engmem import gate1, gate1_audit, identity, mcp_tools, workspaces
 from engmem.cli import main
 from engmem.install import CODEX_COMMAND_REFERENCE
 from engmem.output import PRIMER_MAX_CHARS
@@ -30,6 +31,7 @@ TRANSCRIPT = ROOT / "docs" / "design" / "acceptance" / "us-07-short-capture.md"
 LABELS = ("Decision", "Reason", "Rejected alternative", "Source")
 ABSENT = "not stated in the available material."
 SHORT_RECORD_ROLES = {"decisions", "primer", "reuse", "trace"}
+RESEARCH_RECORD_ROLES = SHORT_RECORD_ROLES | {"prereg"}
 DAILY_RECORD_ROLES = {"decisions", "primer"}
 EXAMPLE_ID = "20260101-export-retry"
 
@@ -60,6 +62,9 @@ def _rendered(mode: Mode) -> str:
 
 EXAMPLE = _example(_rendered(Mode.RESEARCH))
 DAILY_EXAMPLE = _example(_rendered(Mode.DAILY))
+HISTORICAL_DAILY = re.sub(r"## Pre-reg\n\n.*?(?=## Decision Log)", "", EXAMPLE, flags=re.DOTALL).replace(
+    "mode: research", "mode: daily"
+)
 
 OTHER_ID = "20260102-ledger-batch"
 OTHER_RECORD = (
@@ -177,7 +182,10 @@ def _with_absent(record: str, *labels: str) -> str:
 
 
 def test_ac_07_1_the_prescribed_record_holds_the_five_components_and_no_other_section():
-    _assert_is_a_short_record(EXAMPLE)
+    _assert_is_a_short_record(EXAMPLE, RESEARCH_RECORD_ROLES)
+    _, body = split_front_matter(EXAMPLE)
+    assert split_sections(body)[0].canonical == "prereg"
+    assert "mode: research\n" in EXAMPLE
 
 
 def test_ac_07_1_the_template_names_each_component_line_and_the_primer():
@@ -264,10 +272,10 @@ def test_every_agent_receives_the_short_capture_as_written(agent, mode, env, tmp
 
 
 def test_the_daily_example_is_the_research_one_without_what_only_the_experiment_reads():
-    """Owner's permission (phase 2): a daily record writes no Reuse Log, Search Trace or
+    """Owner's permission (phase 2): a daily record writes no Pre-reg, Reuse Log, Search Trace or
     `capture_minutes`; everything else of the example stays as it was."""
     dropped = (
-        EXAMPLE.replace("capture_minutes:\n", "")
+        HISTORICAL_DAILY.replace("capture_minutes:\n", "")
         .replace("\n## Reuse Log\n\nPrior docs used: none.\n", "")
         .replace("\n## Search Trace\n\nshell\n", "")
     )
@@ -304,12 +312,40 @@ def test_the_daily_example_is_found_on_its_decision(tmp_path, run, capsys):
 # --- AC-07.3: the record is valid to every validator and found on its decision ---------
 
 
-def test_ac_07_3_the_prescribed_record_completes_with_no_warning_and_passes_the_audit(tmp_path):
+def test_ac_07_3_the_prescribed_record_completes_and_counts_as_research(tmp_path, research_mode):
     store = _store(tmp_path)
     version = _create(store, EXAMPLE)
+    draft = (store / "sessions" / f"{EXAMPLE_ID}.md").read_text(encoding="utf-8")
+    prereg = draft[draft.index("## Pre-reg"):].strip()
+    assert "pre-reg source:" in prereg and f"\n{prereg}\n\n## Decision Log" in EXAMPLE
     _attributed_search(store, EXAMPLE_ID, "ExportJob retry backoff")
 
     message = _complete(store, EXAMPLE, version)
+
+    assert message == f"completed sessions/{EXAMPLE_ID}.md (status: draft -> active)"
+    loaded = load_store(store / "sessions")
+    assert not loaded.errors
+    assert not [w for w in loaded.warnings if EXAMPLE_ID in w.message]
+    verdicts = gate1.evaluate(store)
+    assert EXAMPLE_ID in verdicts.none_reports and not verdicts.conflicts
+    assert EXAMPLE_ID not in verdicts.none_reports_kept_apart
+    audit = gate1_audit.evaluate(store, verdicts)
+    assert audit.active_count == 1 and audit.none_report_count == 1
+    for apart in (
+        audit.daily_docs, audit.incomplete_docs, audit.missing_baseline_docs,
+        audit.unrecognized_mode_docs, audit.no_prereg_docs, audit.active_missing_reuse,
+        audit.active_missing_trace, audit.unreconstructable_docs, audit.orphan_session_ids,
+    ):
+        assert EXAMPLE_ID not in apart
+
+
+def test_ac_07_3_a_historical_daily_record_with_research_sections_stays_outside_the_experiment(tmp_path):
+    _assert_is_a_short_record(HISTORICAL_DAILY)
+    store = _store(tmp_path)
+    version = _create(store, HISTORICAL_DAILY)
+    _attributed_search(store, EXAMPLE_ID, "ExportJob retry backoff")
+
+    message = _complete(store, HISTORICAL_DAILY, version)
 
     assert message == f"completed sessions/{EXAMPLE_ID}.md (status: draft -> active)"
     loaded = load_store(store / "sessions")
@@ -319,7 +355,7 @@ def test_ac_07_3_the_prescribed_record_completes_with_no_warning_and_passes_the_
         f"{EXAMPLE_ID}.md"
     ]
     verdicts = gate1.evaluate(store)
-    # a clean "none" report, kept apart from the counted figure because the example is daily
+    # a clean "none" report, kept apart from the counted figure because the record is daily
     assert EXAMPLE_ID in verdicts.none_reports_kept_apart and not verdicts.conflicts
     assert EXAMPLE_ID not in verdicts.none_reports
     audit = gate1_audit.evaluate(store, verdicts)
@@ -331,7 +367,7 @@ def test_ac_07_3_the_prescribed_record_completes_with_no_warning_and_passes_the_
 
 @pytest.mark.parametrize("run", CHANNELS)
 @pytest.mark.parametrize("query", ["fixed backoff", "downstream store rejects bursts"])
-def test_ac_07_3_the_record_is_found_on_its_decision_and_reason(tmp_path, run, query, capsys):
+def test_ac_07_3_the_record_is_found_on_its_decision_and_reason(tmp_path, run, query, capsys, research_mode):
     store = _store(tmp_path)
     _complete(store, EXAMPLE, _create(store, EXAMPLE))
 
@@ -344,7 +380,7 @@ def test_ac_07_3_the_record_is_found_on_its_decision_and_reason(tmp_path, run, q
 # --- AC-07.2: absence is marked, accepted, and adds no match of its own ------------------
 
 
-def test_ac_07_2_a_record_marking_both_absences_completes_and_is_found(tmp_path, capsys):
+def test_ac_07_2_a_record_marking_both_absences_completes_and_is_found(tmp_path, capsys, research_mode):
     record = _with_absent(EXAMPLE, "Rejected alternative", "Source")
     store = _store(tmp_path)
 
@@ -359,7 +395,7 @@ def test_ac_07_2_marker_and_label_words_do_not_outrank_the_decision(tmp_path, ca
     """Every short record shares the labels, and every record lacking a source the marker; a
     query mixing them with one record's decision terms must still rank that record first."""
     store = _store(tmp_path)
-    first = _with_absent(EXAMPLE, "Source")
+    first = _with_absent(HISTORICAL_DAILY, "Source")
     second = _with_absent(OTHER_RECORD, "Rejected alternative", "Source")
     for record in (first, second):
         _complete(store, record, _create(store, record))
@@ -379,7 +415,7 @@ def test_ac_07_2_marker_and_label_words_do_not_outrank_the_decision(tmp_path, ca
 
 
 @pytest.mark.parametrize("run", CHANNELS)
-def test_ac_07_4_a_declined_preview_leaves_only_the_draft_outside_search(tmp_path, run, capsys):
+def test_ac_07_4_a_declined_preview_leaves_only_the_draft_outside_search(tmp_path, run, capsys, research_mode):
     store = _store(tmp_path)
     _create(store, EXAMPLE)
     _attributed_search(store, EXAMPLE_ID, "ExportJob retry backoff")
@@ -454,10 +490,21 @@ def _answer_text(response: dict) -> str:
     return rpc.text(result)
 
 
+_DOCUMENT_WRITES = (
+    mcp_tools.CREATE_DRAFT_TOOL_NAME, mcp_tools.COMPLETE_DRAFT_TOOL_NAME, mcp_tools.MARK_SUPERSEDED_TOOL_NAME,
+)
+
+
 def _replay(blocks: list[_Block], store: Path) -> list[str]:
     """Sends every call to the server and checks the agent's side of the script; returns the
     ids it published."""
-    latest: dict[str, str] = {}
+    key = identity.store_key(store)
+    pinned: str | None = None
+    pasted: str | None = None
+    destination_confirmed = False
+    live: str | None = None
+    nonces: set[str] = set()
+    latest: dict[str, str] = {"store-key": key}
     evidence: list[str] = []
     published: list[str] = []
     shown: str | None = None
@@ -474,28 +521,61 @@ def _replay(blocks: list[_Block], store: Path) -> list[str]:
                     f"the Source {source!r} appears nowhere earlier in the session"
                 )
             shown = block.text
+        elif block.kind == "text user store-key":
+            assert shown is None and confirmed is None, "the store key came between the preview and its save"
+            asked = blocks[index - 1]
+            assert asked.kind == "text agent" and "`engmem capture show`" in asked.text, "nobody asked for the key"
+            pasted = block.text.strip().replace("<store-key>", key)
+            assert re.fullmatch(r"[0-9a-f]{64}", pasted), "the user pastes the key alone"
+            assert pinned in (None, pasted), "the task's original key was replaced"
+            pinned, live = pasted, None
+        elif block.kind == "text user destination":
+            assert shown is None and confirmed is None, "the destination answer came between the preview and its save"
+            asked = blocks[index - 1]
+            assert asked.kind == "text agent" and "destination?" in asked.text, "nobody asked for the destination"
+            assert pasted is not None, "the destination was confirmed before its key was known"
+            destination_confirmed = True
         elif block.kind.startswith("text user"):
             assert confirmed is None, "the user was asked again after confirming the preview"
+            if block.text.startswith("/engmem "):
+                pinned = pasted = live = None
+                destination_confirmed = False
             evidence.append(block.text)
             if shown is not None:
                 assert block.kind in ("text user confirm", "text user decline"), (
                     "the user's reply to a preview must be marked confirm or decline"
                 )
                 confirmed = shown if block.kind == "text user confirm" else None
-                shown = None
+                shown = live = None
         elif block.kind == "text agent" and shown is not None:
             assert "?" not in block.text or block.text.strip() == "Save it?", (
                 "the agent asked something besides the one confirmation"
             )
         elif block.kind == "json call":
             message = _substitute(json.loads(block.text), latest)
+            if message["params"].get("name") in _DOCUMENT_WRITES:
+                assert pasted is not None, "wrote without the user's current store key"
+                assert destination_confirmed, "wrote before the user confirmed the destination"
+                assert live == pinned, "wrote before checking the live store key"
+                assert message["params"]["arguments"].get("expected_store_key") == pinned, (
+                    "the write names another store key"
+                )
+                pasted = live = None
             if message["params"].get("name") == mcp_tools.COMPLETE_DRAFT_TOOL_NAME:
                 assert confirmed is not None, "published a preview the user did not confirm"
                 assert message["params"]["arguments"]["content"] == confirmed
                 published.append(message["params"]["arguments"]["id"])
                 confirmed = None
+            if message["params"].get("name") == mcp_tools.RUNTIME_INFO_TOOL_NAME:
+                nonce = message["params"]["arguments"]["nonce"]
+                assert nonce not in nonces, "a live check reused a nonce"
+                nonces.add(nonce)
             _, responses, _ = rpc.run(store, {"jsonrpc": "2.0", "id": index, **message})
             answer = _answer_text(responses[0])
+            if message["params"].get("name") == mcp_tools.RUNTIME_INFO_TOOL_NAME:
+                info = json.loads(answer)
+                assert info["nonce"] == message["params"]["arguments"]["nonce"]
+                live = info["store_key"]
             evidence.append(answer)
             expected = blocks[index + 1]
             assert expected.kind == "text result", f"call #{index} has no expected result"
@@ -526,6 +606,128 @@ def test_the_acceptance_transcript_replays_against_a_fresh_store(tmp_path, resea
     assert not (audit.active_missing_reuse or audit.active_missing_trace)
     assert not (audit.unreconstructable_docs or audit.orphan_session_ids)
     assert {row.get("session_id") for row in rpc.telemetry_lines(store)} >= set(statuses)
+
+
+def test_the_acceptance_transcript_replays_where_a_keyless_write_is_refused(env, tmp_path, research_mode):
+    home, _ = env
+    for name in ("work", "personal"):
+        (tmp_path / name).mkdir(exist_ok=True)
+        workspaces.create(name, str(home / name), [str(tmp_path / name)])
+    store = home / "personal"
+    (store / "sessions").mkdir(parents=True, exist_ok=True)
+    _, (refused,), _ = rpc.run(store, rpc.tools_call_msg(1, name=mcp_tools.CREATE_DRAFT_TOOL_NAME, arguments={
+        "id": EXAMPLE_ID, "content": _draft_of(EXAMPLE),
+    }))
+    assert refused["result"]["isError"] and "expected_store_key required" in rpc.text(refused["result"])
+
+    assert _replay(_transcript_blocks(), store) == ["20260101-report-archive-compression"]
+
+
+def test_a_write_without_a_fresh_live_check_fails_the_replay(tmp_path, research_mode):
+    blocks = _transcript_blocks()
+    checks = [i for i, b in enumerate(blocks) if b.kind == "json call" and "engmem_runtime_info" in b.text]
+    assert len(checks) == 3
+    del blocks[checks[1]:checks[1] + 2]
+
+    with pytest.raises(AssertionError, match="wrote before checking the live store key"):
+        _replay(blocks, _fresh_store(tmp_path))
+
+
+def _positions(blocks: list[_Block], kind: str) -> list[int]:
+    return [i for i, b in enumerate(blocks) if b.kind == kind]
+
+
+def _drop_second_task_key(blocks):
+    del blocks[_positions(blocks, "text user store-key")[2] - 1:_positions(blocks, "text user destination")[1] + 1]
+
+
+def _drop_second_task_destination(blocks):
+    at = _positions(blocks, "text user destination")[1]
+    del blocks[at - 1:at + 1]
+
+
+def _drop_key_before_completion(blocks):
+    at = _positions(blocks, "text user store-key")[1]
+    del blocks[at - 1:at + 1]
+
+
+def _drop_key_request(blocks):
+    del blocks[_positions(blocks, "text user store-key")[1] - 1]
+
+
+def _move_key_exchange(blocks, target: str, offset: int):
+    at = _positions(blocks, "text user store-key")[1]
+    pair = blocks[at - 1:at + 1]
+    del blocks[at - 1:at + 1]
+    to = _positions(blocks, target)[0] + offset
+    blocks[to:to] = pair
+
+
+def _key_before_the_reply(blocks):
+    _move_key_exchange(blocks, "text user confirm", 0)
+
+
+def _key_after_the_confirmation(blocks):
+    _move_key_exchange(blocks, "text user confirm", 1)
+
+
+def _reuse_nonce(blocks):
+    block = next(b for b in blocks if b.kind == "json call" and "us07-a-complete" in b.text)
+    block.text = block.text.replace("us07-a-complete", "us07-a-create")
+
+
+def _live_check_before_the_confirmation(blocks):
+    at = next(i for i, b in enumerate(blocks) if b.kind == "json call" and "us07-a-complete" in b.text)
+    pair = blocks[at:at + 2]
+    del blocks[at:at + 2]
+    to = _positions(blocks, "text user confirm")[0]
+    blocks[to:to] = pair
+
+
+def _paste_another_key(turn: int):
+    def change(blocks):
+        blocks[_positions(blocks, "text user store-key")[turn]].text = "0" * 64 + "\n"
+    return change
+
+
+def _write_with_another_key(tool: str):
+    def change(blocks):
+        block = next(b for b in blocks if b.kind == "json call" and tool in b.text)
+        assert "@store-key" in block.text
+        block.text = block.text.replace("@store-key", "0" * 64)
+    return change
+
+
+@pytest.mark.parametrize("change, refusal", [
+    pytest.param(_drop_second_task_key, "without the user's current store key", id="no-key-in-second-task"),
+    pytest.param(_drop_second_task_destination, "before the user confirmed the destination", id="no-destination"),
+    pytest.param(_drop_key_before_completion, "without the user's current store key", id="no-key-before-completion"),
+    pytest.param(_drop_key_request, "nobody asked for the key", id="unrequested-key"),
+    pytest.param(_key_before_the_reply, "between the preview and its save", id="key-before-reply"),
+    pytest.param(_key_after_the_confirmation, "between the preview and its save", id="key-after-confirmation"),
+    pytest.param(_reuse_nonce, "reused a nonce", id="reused-nonce"),
+    pytest.param(_live_check_before_the_confirmation, "before checking the live store key", id="early-live-check"),
+    pytest.param(_paste_another_key(0), "before checking the live store key", id="first-key-of-another-store"),
+    pytest.param(_paste_another_key(1), "original key was replaced", id="key-swapped-at-save"),
+    pytest.param(_write_with_another_key("engmem_create_draft"), "names another store key", id="create-with-another-key"),
+    pytest.param(_write_with_another_key("engmem_complete_draft"), "names another store key", id="complete-with-another-key"),
+])
+def test_the_replay_refuses_a_transcript_that_breaks_the_store_check(change, refusal, tmp_path, research_mode):
+    blocks = _transcript_blocks()
+    change(blocks)
+
+    with pytest.raises(AssertionError, match=refusal):
+        _replay(blocks, _fresh_store(tmp_path))
+
+
+def test_the_transcript_uses_the_front_matter_the_templates_write():
+    records = [b.text for b in _transcript_blocks() if b.kind.startswith("markdown ")]
+
+    assert len(records) == 4
+    for record in records:
+        front = yaml.safe_load(split_front_matter(record)[0])
+        assert "verified_at_commit" not in front
+        assert {"verified_at", "repos", "covers_files"} <= set(front)
 
 
 def test_a_source_only_the_agent_has_said_is_an_invention(tmp_path, research_mode):

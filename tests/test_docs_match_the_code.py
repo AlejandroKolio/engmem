@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import html
 import re
 import tomllib
 from pathlib import Path
@@ -684,10 +685,11 @@ def test_the_full_save_leaves_pr_blank_only_when_no_pr_exists():
     assert "is open" not in line
 
 
-def test_the_full_save_says_a_multi_repository_record_is_not_compared():
+def test_the_full_save_scopes_covered_paths_for_multiple_repositories():
     line = _full_save_line("- `covers_files`")
 
-    assert "only when `repos` has one entry" in line
+    assert "a list for one repo" in line
+    assert "For several use `covers_files: {orders: [a.go], shop: [b.go]}`" in line
 
 
 def test_the_full_save_says_a_supersede_refusal_carries_the_current_version():
@@ -1260,6 +1262,35 @@ def test_the_anatomy_read_step_states_the_five_document_cap(half, opening, cap, 
     assert "топ-3" not in step and "top 3" not in step
 
 
+@pytest.mark.parametrize(
+    "half, item, opening, limits",
+    [
+        pytest.param(ANATOMY_RU, "<li><strong>триггер-правило</strong>", "начинается так: <code>",
+                     "не больше двух поисков и пяти разных документов на оба", id="ru"),
+        pytest.param(ANATOMY_EN, "<li><strong>the trigger rule</strong>", "it begins: <code>",
+                     "at most two searches and five distinct documents across both", id="en"),
+    ],
+)
+def test_the_anatomy_quotes_the_trigger_rule_as_an_opening_and_names_its_limits(half, item, opening, limits):
+    from engmem.install import TRIGGER_RULE
+
+    start = half.index(item)
+    text = _flat(half[start:half.index("</li>", start)])
+    quote = html.unescape(text.partition(opening)[2].partition("</code>")[0])
+
+    assert quote and TRIGGER_RULE.startswith(quote) and quote != TRIGGER_RULE
+    assert limits in text and "<code>docs/guide.md</code>" in text
+
+
+def test_the_spec_counts_the_daily_start_in_documents_not_reads():
+    daily = SPEC.partition("**Daily mode** (the default)")[2].partition("### `/engmem.save`")[0]
+
+    assert "up to five unique document IDs in all across both" in daily
+    assert "found ones first, then their direct `related` ones" in daily
+    assert "Several sections of one document still count once" in daily
+    assert "no session id" in daily and "five reads" not in daily
+
+
 def test_full_save_does_not_infer_a_store_without_workspace_resolution():
     text = _flat((TEMPLATES / "engmem.save.md").read_text(encoding="utf-8"))
     assert "Without a shell or if resolution fails, never write by hand" in text
@@ -1287,6 +1318,8 @@ def test_capture_guide_describes_the_modes_and_the_publication_boundary():
 def test_decision_history_guide_shows_a_partial_replacement():
     guide = _flat((ROOT / "docs" / "guide.md").read_text(encoding="utf-8"))
     assert "engmem history beacon-retry" in guide
+    assert "engmem history --document cache-warmup" in guide
+    assert "not confirmed as current" in guide
     assert "superseded_by: beacon-backoff" in guide
     assert "id: beacon-backoff status: active" in guide
     assert "engmem doctor --integrity" in guide

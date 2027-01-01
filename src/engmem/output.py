@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
@@ -31,8 +32,6 @@ from engmem.sections import Section, split_sections
 from engmem.spine import UNCONFIRMED, Doc, is_commit_id, linked_repos
 
 if TYPE_CHECKING:
-    # deferred to avoid a circular import (telemetry.py imports surfaced_ids
-    # from here); `from __future__ import annotations` makes this safe
     from engmem.telemetry import ChannelTotals, TelemetrySummary
     from engmem.backfill import BackfillProposal
 
@@ -153,9 +152,12 @@ def _section_line(section_hit: SectionHit, primer: str = "") -> str:
     return f"  {locator}   {size_kb:.1f} KB   {shown}"
 
 
-def _related_part(safe_rid: str, notes: list[str], target: Doc, doc: Doc) -> str:
-    """`id (notes, path)`, without the path the block's own `path:` line already shows."""
-    if target.path != doc.path:
+def _related_part(
+    safe_rid: str, notes: list[str], target: Doc, doc: Doc, name_drafts: bool
+) -> str:
+    """`id (notes, path)`, without the path the block's own `path:` line already shows, or a
+    draft's path unless `name_drafts`."""
+    if target.path != doc.path and (name_drafts or target.status != "draft"):
         notes = [*notes, _escape_controls(target.path)]
     return f"{safe_rid} ({', '.join(notes)})" if notes else safe_rid
 
@@ -175,36 +177,43 @@ def related_ids(doc: Doc, by_id: dict[str, Doc], strict: bool) -> list[str]:
     return [key for key in doc.related if key in by_id]
 
 
-def _related_line(doc: Doc, docs_by_id: dict[str, Doc], strict: bool = False) -> str:
+def _related_line(
+    doc: Doc, docs_by_id: dict[str, Doc], strict: bool = False, name_drafts: bool = True,
+) -> tuple[str, tuple[Doc, ...]]:
     ids = related_ids(doc, docs_by_id, strict)
     if not ids:
-        return ""
+        return "", ()
     parts = []
+    paths = []
     for rid in ids[:RELATED_MAX]:
         related_doc = docs_by_id.get(rid)
         safe_rid = _escape_controls(rid)
+        target = related_doc
         if related_doc is None:
             parts.append(f"{safe_rid} (not in store)")
         elif related_doc.status == "superseded":
             # the search redirects a superseded *hit* to its successor; a related edge
             # pointing at the same document must not quietly hand over its body instead
-            successor = docs_by_id.get(related_doc.superseded_by)
+            target = successor = docs_by_id.get(related_doc.superseded_by)
             if successor is None:
                 parts.append(f"{safe_rid} (superseded)")
             else:
                 notes = [f"superseded by {_escape_controls(successor.id)}"]
                 if label := successor_label(successor):
                     notes.append(label[0])
-                parts.append(_related_part(safe_rid, notes, successor, doc))
+                parts.append(_related_part(safe_rid, notes, successor, doc, name_drafts))
         elif related_doc.status == "draft":
-            parts.append(_related_part(safe_rid, ["draft"], related_doc, doc))
+            parts.append(_related_part(safe_rid, ["draft"], related_doc, doc, name_drafts))
         elif related_doc.status == UNCONFIRMED:
-            parts.append(_related_part(safe_rid, ["status not confirmed"], related_doc, doc))
+            notes = ["status not confirmed"]
+            parts.append(_related_part(safe_rid, notes, related_doc, doc, name_drafts))
         else:
-            parts.append(_related_part(safe_rid, [], related_doc, doc))
+            parts.append(_related_part(safe_rid, [], related_doc, doc, name_drafts))
+        if target and target.status == "active" and target.path != doc.path:
+            paths.append(target)
     if len(ids) > RELATED_MAX:
         parts.append(f"+{len(ids) - RELATED_MAX} more")
-    return "related: " + ", ".join(parts)
+    return "related: " + ", ".join(parts), tuple(paths)
 
 
 def _repos_line(doc: Doc, strict_scope: Scope | None = None) -> str:
@@ -346,27 +355,6 @@ def scope_line(scope: Scope, n_searched: int) -> str:
     )
 
 
-def _trim_to_bytes(text: str, limit: int) -> str:
-    if len(text.encode("utf-8")) <= limit:
-        return text
-    budget = limit - len(TRIM_MARKER.encode("utf-8")) - 1
-    cut = text.encode("utf-8")[:budget].decode("utf-8", errors="ignore")
-    return cut.rsplit("\n", 1)[0] + "\n" + TRIM_MARKER
-
-
-def _orphaned_block(text: str) -> int | None:
-    """The index of the block where the trim kept a `(shown below)` line and cut the primer line
-    it points at."""
-    kept, marker, _ = text.partition("\n" + TRIM_MARKER)
-    if not marker:
-        return None
-    kept_blocks = kept.split("\n\n")
-    last = kept_blocks[-1].split("\n")
-    if last[-1].startswith("  ") and any(line.endswith(SHOWN_BELOW) for line in last):
-        return len(kept_blocks) - 1
-    return None
-
-
 def _with_snippets(block: str, hit: Hit) -> str:
     """`block` with each section line's own snippet in place of `(shown below)`."""
     primer = _primer_excerpt(hit.doc)
@@ -375,16 +363,95 @@ def _with_snippets(block: str, hit: Hit) -> str:
     return "\n".join(own.get(line, line) for line in block.split("\n"))
 
 
-def _rendered(blocks: list[str], footer: str = "") -> str:
-    """Joins the blocks inside the output budget, reserving the footer's bytes so the trim
-    cannot eat the line that explains the cut (D3; see contracts/output.md)."""
-    body = "\n\n".join(blocks)
-    limit = MAX_OUTPUT_BYTES - SCOREBOARD_RESERVE
-    if not footer:
-        return _trim_to_bytes(body, limit)
-    separator = "\n\n"
-    reserve = len((separator + footer).encode("utf-8"))
-    return _trim_to_bytes(body, limit - reserve) + separator + footer
+@dataclass(frozen=True)
+class _Block:
+    text: str
+    source: Hit | RoleHit | SupersededNote | Doc | None = None
+    related: tuple[Doc, ...] = ()
+
+
+@dataclass(frozen=True)
+class Ranked:
+    text: str
+    surfaced: list[str] = field(default_factory=list)
+    citable: list[Doc] = field(default_factory=list)
+    redirects: list[SupersededNote] = field(default_factory=list)
+    weak_only: bool = False
+    trimmed: bool = False
+
+
+def _partial_block(block: _Block, room: int) -> _Block | None:
+    prefix = block.text.encode()[:room + 1].rpartition(b"\n")[0].decode()
+    if not prefix:
+        return None
+    lines = prefix.split("\n")
+    if isinstance(block.source, Hit) and lines[-1].startswith("  ") and any(
+        line.endswith(SHOWN_BELOW) for line in lines
+    ):
+        restored = _with_snippets(prefix, block.source).encode()
+        if len(restored) > room:
+            restored = restored[:room + 1].rpartition(b"\n")[0]
+        prefix = restored.decode()
+    return _Block(prefix, block.source)
+
+
+def _fit_blocks(blocks: Iterable[_Block], limit: int) -> tuple[list[_Block], bool]:
+    kept: list[_Block] = []
+    size = 0
+    for block in blocks:
+        size += len(block.text.encode()) + (2 if kept else 0)
+        kept.append(block)
+        if size > limit:
+            break
+
+    if size <= limit:
+        return kept, False
+    budget = limit - len(TRIM_MARKER.encode()) - 1
+    while kept and size > budget:
+        last = kept.pop()
+        size -= len(last.text.encode())
+        room = budget - size
+        if room > 0 and (partial := _partial_block(last, room)):
+            kept.append(partial)
+            break
+        size -= 2
+    return kept, True
+
+
+def _rendered(blocks: Iterable[_Block], footer: str = "") -> Ranked:
+    ending = "\n\n" + footer if footer else ""
+    limit = MAX_OUTPUT_BYTES - SCOREBOARD_RESERVE - len(ending.encode())
+    kept, trimmed = _fit_blocks(blocks, limit)
+    text = "\n\n".join(block.text for block in kept)
+    if trimmed:
+        text = (text + "\n" if text else "") + TRIM_MARKER
+    ids = []
+    citable: dict[str, Doc] = {}
+    redirects = []
+    weak = []
+    for block in kept:
+        source = block.source
+        if source is None:
+            continue
+        if not isinstance(source, Doc):
+            weak.append(source.weak)
+        if isinstance(source, SupersededNote):
+            redirects.append(source)
+            for doc in (source.doc, source.successor, *source.onward):
+                if doc is not None:
+                    ids.append(doc.id)
+            continue
+        doc = source if isinstance(source, Doc) else source.doc
+        ids.append(doc.id)
+        if doc.status == "active":
+            citable[doc.id] = doc
+    for block in kept:
+        for target in block.related:
+            citable[target.id] = target
+    return Ranked(
+        text + ending, list(dict.fromkeys(ids)), list(citable.values()), redirects,
+        weak_only=bool(weak) and all(weak), trimmed=trimmed,
+    )
 
 
 def _why_matched(hit) -> str:
@@ -403,7 +470,9 @@ def _hit_block(
     strength: Strength | None = None,
     strict_scope: Scope | None = None,
     replacement: bool = False,
-) -> str:
+    name_drafts: bool = True,
+    *, source: Hit | None = None,
+) -> _Block:
     lines = [header, f"path: {_escape_controls(doc.path)}"]
     if show_repos:
         lines.append(_repos_line(doc, strict_scope))
@@ -419,10 +488,10 @@ def _hit_block(
         lines.append(_section_line(section_hit, _primer_for(doc, section_hit, primer)))
     if primer:
         lines.append(_escape_controls(primer))
-    related = _related_line(doc, docs_by_id, strict_scope is not None)
+    related, paths = _related_line(doc, docs_by_id, strict_scope is not None, name_drafts)
     if related:
         lines.append(related)
-    return "\n".join(lines)
+    return _Block("\n".join(lines), source or doc, paths)
 
 
 def _rank(hit_or_note) -> tuple[bool, float]:
@@ -486,12 +555,6 @@ def _selected(outcome: SearchOutcome) -> Selection:
     return shown, notes, withheld
 
 
-def older_ids(selection: Selection) -> set[str]:
-    """The notes a shown near-duplicate stands for: named, their text never shown."""
-    shown, _, _ = selection
-    return {doc.id for entry in shown for doc in entry.older}
-
-
 def only_weak_shown(selection: Selection) -> bool:
     """Something was shown, and every hit and redirect shown is a weak candidate (US-14)."""
     shown, notes, _ = selection
@@ -531,39 +594,47 @@ def _weak_line(strength: Strength) -> str:
     )
 
 
-def surfaced_ids(outcome: SearchOutcome, *, selection: Selection | None = None) -> list[str]:
-    """Every document id actually shown to the agent, in render order."""
-    shown, notes, _ = _selected(outcome) if selection is None else selection
-    ids: list[str] = [entry.hit.doc.id for entry in shown]
-    for note in notes:
-        ids.append(note.doc.id)
-        if note.successor is not None:
-            ids += [note.successor.id, *(doc.id for doc in note.onward)]
-    return list(dict.fromkeys(ids))
+def surfaced_ids(outcome: SearchOutcome, *, selection: Ranked | None = None) -> list[str]:
+    return (selection or render_ranked(outcome, [])).surfaced
 
 
 def render_search_results(
-    outcome: SearchOutcome,
-    docs: list[Doc],
-    scope_lead: str | None = None,
-    checkout: SessionCheckout | None = None,
-    *, selection: Selection | None = None, show_query_terms: bool = True,
+    outcome: SearchOutcome, docs: list[Doc], scope_lead: str | None = None,
+    checkout: SessionCheckout | None = None, **options,
 ) -> str:
-    """`scope_lead` is set for a scoped search: it leads the result, and every block then names
-    its repository links. `checkout` is what each block's snapshot line compares against."""
-    strict_scope = outcome.strict_scope
+    return render_ranked(outcome, docs, scope_lead, checkout, **options).text
+
+
+def render_ranked(
+    outcome: SearchOutcome, docs: list[Doc], scope_lead: str | None = None,
+    checkout: SessionCheckout | None = None, *, show_query_terms: bool = True,
+    name_drafts: bool = True,
+) -> Ranked:
+    selection = _selected(outcome)
+    withheld = selection[2]
+    footer = (
+        f"({withheld} more document(s) matched below the top {TOP_N} — "
+        f"narrow the query to see them.)"
+        if withheld else ""
+    )
+    blocks = _blocks(
+        selection, docs, outcome.strict_scope, scope_lead, checkout, show_query_terms, name_drafts,
+    )
+    return _rendered(blocks, footer)
+
+
+def _blocks(
+    selection: Selection, docs: list[Doc], strict_scope: Scope | None, scope_lead: str | None,
+    checkout: SessionCheckout | None, show_query_terms: bool, name_drafts: bool,
+) -> Iterator[_Block]:
     docs_by_id = {d.id: d for d in link_documents(docs, strict_scope)}
-    blocks: list[str] = [scope_lead] if scope_lead else []
     show_repos = bool(scope_lead)
-
-    if selection is None:
-        selection = _selected(outcome)
-    shown, notes, withheld = selection
+    shown, notes, _ = selection
     if only_weak_shown(selection):
-        # right under the scope line, as `render_no_match` puts `none found`
-        blocks = [f"{scope_lead}\n{NO_RELIABLE_MATCH}"] if scope_lead else [NO_RELIABLE_MATCH]
+        yield _Block(f"{scope_lead}\n{NO_RELIABLE_MATCH}" if scope_lead else NO_RELIABLE_MATCH)
+    elif scope_lead:
+        yield _Block(scope_lead)
 
-    hit_at: dict[int, Hit] = {}
     for entry in shown:
         hit = entry.hit
         tag = "  [ambiguous]" if hit.ambiguous else ""
@@ -571,14 +642,12 @@ def render_search_results(
         header = f"### {_escape_controls(hit.doc.id)} (score: {hit.score:.1f}){tag}"
         if entry.older:
             header += "\n" + _older_line(entry.older)
-        hit_at[len(blocks)] = hit
-        blocks.append(
-            _hit_block(
-                hit.doc, docs_by_id, header, _why_matched(hit) if show_query_terms else "",
-                hit.section_hits, show_repos, checkout,
-                strength=hit.strength if show_query_terms else None, strict_scope=strict_scope,
-                replacement=hit.named and bool(hit.doc.supersedes),
-            )
+        yield _hit_block(
+            hit.doc, docs_by_id, header, _why_matched(hit) if show_query_terms else "",
+            hit.section_hits, show_repos, checkout,
+            strength=hit.strength if show_query_terms else None, strict_scope=strict_scope,
+            replacement=hit.named and bool(hit.doc.supersedes), name_drafts=name_drafts,
+            source=hit,
         )
 
     rendered = {entry.hit.doc.id for entry in shown}
@@ -587,18 +656,18 @@ def render_search_results(
         # every redirect form below starts with this, so a weak one is marked whichever it is
         safe_id = _escape_controls(note.doc.id) + (WEAK_TAG if note.weak else "")
         if not note.doc.superseded_by:
-            blocks.append(f"{safe_id}: superseded (no successor recorded)")
+            yield _Block(f"{safe_id}: superseded (no successor recorded)", note)
             continue
-        if note.successor is None and outcome.strict_scope is not None:
-            blocks.append(f"{safe_id}: superseded (successor unavailable)")
+        if note.successor is None and strict_scope is not None:
+            yield _Block(f"{safe_id}: superseded (successor unavailable)", note)
             continue
         # only past the guard above: an absent id must never render as the string "None",
         # which is what `_escape_controls(None)` gives
         safe_superseded_by = _escape_controls(note.doc.superseded_by)
         if note.successor is None:
-            blocks.append(
+            yield _Block(
                 f"{safe_id}: superseded by {safe_superseded_by} "
-                f"(successor not in store)"
+                f"(successor not in store)", note,
             )
             continue
         # the whole chain, so the reader is sent to the current document and not to a stale one
@@ -610,51 +679,33 @@ def render_search_results(
                 tail = f" (the chain loops back to {_escape_controls(next_id)})"
             elif not next_id:
                 tail = " (itself superseded, no successor recorded)"
-            elif outcome.strict_scope is not None:
+            elif strict_scope is not None:
                 tail = " (itself superseded, successor unavailable)"
             else:
                 tail = f" → {_escape_controls(next_id)} (successor not in store)"
-            blocks.append(f"{safe_id}: superseded by {chain}{tail}")
+            yield _Block(f"{safe_id}: superseded by {chain}{tail}", note)
             continue
         if current.status == "draft":
             # a draft is excluded from search results (data-model.md), and a redirect is
             # still a search result. Its id is named; the draft's own content is not
-            blocks.append(f"{safe_id}: superseded by {chain} (successor is still a draft)")
+            yield _Block(f"{safe_id}: superseded by {chain} (successor is still a draft)", note)
             continue
         if current.status == UNCONFIRMED:
-            blocks.append(f"{safe_id}: superseded by {chain} (successor status not confirmed)")
+            yield _Block(f"{safe_id}: superseded by {chain} (successor status not confirmed)", note)
             continue
         if current.id in newer:
             newest = _escape_controls(newer[current.id].id)
-            blocks.append(f"{safe_id}: superseded by {chain} (older than {newest})")
+            yield _Block(f"{safe_id}: superseded by {chain} (older than {newest})", note)
             continue
-        blocks.append(f"{safe_id}: superseded by {chain}")
+        yield _Block(f"{safe_id}: superseded by {chain}", note)
         # two redirects can end at one document: its block is shown once
         if current.id not in rendered:
             rendered.add(current.id)
             header = f"### {_escape_controls(current.id)} (successor)"
-            blocks.append(
-                _hit_block(
-                    current, docs_by_id, header, show_repos=show_repos, checkout=checkout,
-                    strict_scope=strict_scope,
-                )
+            yield _hit_block(
+                current, docs_by_id, header, show_repos=show_repos, checkout=checkout,
+                strict_scope=strict_scope, name_drafts=name_drafts,
             )
-
-    # names how many were left out, so a tie cut mid-list doesn't look decisive
-    withheld_line = (
-        f"({withheld} more document(s) matched below the top {TOP_N} — "
-        f"narrow the query to see them.)"
-        if withheld
-        else ""
-    )
-
-    text = _rendered(blocks, withheld_line)
-    cut = _orphaned_block(text)
-    if cut is None:
-        return text
-    if cut in hit_at:
-        blocks[cut] = _with_snippets(blocks[cut], hit_at[cut])
-    return _rendered(blocks, withheld_line)
 
 
 def render_scoreboard(docs: list[Doc], failed: int = 0) -> str:
@@ -744,34 +795,42 @@ def _role_hit_block(
 
 
 def render_role_search_results(
-    outcome: SearchOutcome,
-    role_map: dict[str, dict[str, Section]],
-    role: str,
-    scope_lead: str | None = None,
-    checkout: SessionCheckout | None = None,
+    outcome: SearchOutcome, role_map: dict[str, dict[str, Section]], role: str,
+    scope_lead: str | None = None, checkout: SessionCheckout | None = None,
     *, selected: tuple[list[RoleHit], int] | None = None, show_query_terms: bool = True,
 ) -> str:
-    """A `--role` result: "nothing matched" and "matched, but none has this role" stay distinct."""
     if selected is None:
         selected = select_role_hits(outcome, role_map, role)
+    return render_ranked_role(
+        selected, role, scope_lead, checkout, n_matches=len(outcome.hits),
+        strict_scope=outcome.strict_scope, show_query_terms=show_query_terms,
+    ).text
+
+
+def render_ranked_role(
+    selected: tuple[list[RoleHit], int], role: str,
+    scope_lead: str | None = None, checkout: SessionCheckout | None = None,
+    *, n_matches: int = 0, strict_scope: Scope | None = None, show_query_terms: bool = True,
+) -> Ranked:
+    """A `--role` result: "nothing matched" and "matched, but none has this role" stay distinct."""
     kept, n_with_role = selected
     lead = f"{scope_lead}\nrole: {role}" if scope_lead else f"role: {role}"
     show_repos = bool(scope_lead)
 
     if not kept:
-        if not outcome.hits:
-            return f"{lead}\nprior context: none found — no document matched the query"
-        return (
-            f"{lead}\nprior context: none found — {len(outcome.hits)} document(s) "
+        if not n_matches:
+            return Ranked(f"{lead}\nprior context: none found — no document matched the query")
+        return Ranked(
+            f"{lead}\nprior context: none found — {n_matches} document(s) "
             f"matched the query, but none has a '{role}' section"
         )
 
     if all(rh.weak for rh in kept):
         lead += f"\n{NO_RELIABLE_MATCH}"
-    blocks = [lead] + [
-        _role_hit_block(
-            rh, role, show_repos, checkout, outcome.strict_scope, show_query_terms=show_query_terms,
-        )
+    blocks = [_Block(lead)] + [
+        _Block(_role_hit_block(
+            rh, role, show_repos, checkout, strict_scope, show_query_terms=show_query_terms,
+        ), rh)
         for rh in kept
     ]
     withheld = n_with_role - len(kept)

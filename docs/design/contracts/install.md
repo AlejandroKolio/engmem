@@ -167,6 +167,11 @@ synonym or the language of the notes. Only the query changes. Keep identifiers,
 scope, store, role and session attribution. Exact requests and errors never trigger
 expansion. Reinstalling updates the earlier capture rule in place.
 
+The rule also carries the start's load limit: five unique documents across both searches, found
+ones before their `related` ones, at depth 1. An agent that searches on the trigger alone never
+reads the start template, so without it nothing bounded those reads. It is an instruction to the
+agent, and `engmem read` does not enforce it.
+
 The engineering trigger also directs shell-capable clients to `engmem capture show`.
 The agent interprets milestones and asks at most once per decision. The CLI
 checks the current preference again when the agent reports an event. Installation
@@ -226,7 +231,7 @@ from another project would silently redirect its searches to that project.
 The server resolves the name at launch. A user-written Codex entry stays
 untouched. The CLI resolves and initialises its store independently.
 
-For Claude Desktop, refresh replaces only `command` and `args` in the
+For Claude Desktop, refresh replaces at most `command` and `args` in the
 `engmem` server entry. Keep the remaining fields even on an explicit
 store change. In particular, removing `env` could change which registry
 resolves the same workspace name on the next launch.
@@ -249,27 +254,80 @@ The installer reads the old launch options before generating the new argument
 list. It writes one canonical `--read-only` flag before the `--workspace` or `--store` argument. New entries
 keep the default tool set. If the installer cannot parse the existing launch
 arguments, it leaves the client configuration unchanged and names the file to
-repair. This includes opaque shell commands with embedded arguments. A supported
-wrapper with a visible `engmem mcp` invocation uses the options after that
-invocation. A user-written Codex table remains untouched.
+repair. A user-written Codex table remains untouched.
+
+## Keeping a custom launcher
+
+Install regenerates `command` only for a direct launch. The arguments must fit the
+program: `engmem` followed by `mcp`, or this interpreter, `python` or `pypy` followed
+by `-m engmem.cli mcp`. Names may carry a version and `.exe`, `.bat` or `.cmd`. This
+covers entries install wrote and a `uv tool` environment whose Python has moved.
+`python mcp` is not one of them: it runs a local file named `mcp`.
+
+Before such a command, install understands a short list of forms:
+
+- `env` followed only by `NAME=value` words, then `engmem`, Python, `uv` or `uvx`
+- `uv run` followed by `engmem` or Python, with an optional `--` before the executable,
+  or by `-m engmem.cli` directly after the `uv` options, without `--`
+- `uvx` and `uv tool run` followed by `engmem` or `engmem@VERSION`
+- Python's `-X utf8`, `-I` and `-u`
+
+The accepted `uv` options are `--offline`, `--project`, `--directory`, `--python`,
+`--with` and `--env-file`, plus `--no-project` and `--no-sync` for `uv run` and
+`--from` for the tool commands. Before `run` or `tool run` only the first three
+count. Each option may appear once per group: these three may appear both before and
+after `run` or `tool run`, but a repeat within one group is refused. A value may follow
+as the next word or after `=`. An empty value, a value starting with `-`, or a value
+given to a flag is refused. The list is short on purpose: an unlisted option costs a
+hand edit, a misread one changes the store.
+
+They pass the later arguments on unchanged, so the server's options can be read
+and replaced. For example, `/usr/bin/env XDG_CONFIG_HOME=B python -m engmem.cli mcp
+--workspace personal` chooses registry B. Regenerating the whole command would drop
+that prefix, and the same name would then open another store. Install keeps `command`
+and every argument up to `mcp`, and replaces only the options after it. It says that
+it kept the launcher and did not check the program behind it.
+
+Any other launcher is opaque: a shell, any `env` option including `-S` joined to its value,
+an unlisted option, a script, or an unfamiliar program. `sh -c 'exec "$@" --store B'` can follow a
+visible `--store A` with its own, and the last one wins. Install exits 2 before
+changing the client configuration and asks for a hand edit, even with `--store`.
+Diagnostics trust none of the visible options. They report the entry as
+`unverified`, without its arguments, and doctor reads no runtime log.
+
+The guarantee rests on names and arguments, not on running the program: a script called
+`python`, `engmem`, `env` or `uv` is taken for the real one.
+
+When the launcher or the entry's `env` can change what a `~` path names, or the
+store an unpinned server selects, a refresh without `--store` keeps that selection
+as written, as it does for a workspace name. Refusals never print a kept launcher.
 
 ## Checking the wiring: `engmem store show`
 
 The MCP entries install writes (`claude_desktop_config.json`, Codex's block) record the store
 they were installed with, so a later `engmem store set` can leave them pointing elsewhere.
 `installed_mcp_wirings` reads both configs — read only, through the same `load_json_object` and
-`parse_toml` install uses — and `store show` prints one line per entry: matching, `mismatch:`
-with the install command that rewires it, or, for a Codex entry the user wrote, the table to
-edit by hand. The entry's `--store` is read the way `engmem mcp` will read it, through
+`parse_toml` install uses — and `store show` prints one line per entry: matching, `mismatch:`,
+or `unverified:`. A mismatch names the install command that rewires it only for a managed
+direct launch that allows writes. A kept launcher, a read-only server and a Codex entry the
+user wrote get a hand edit instead. The entry's `--store` is read the way `engmem mcp` will read it, through
 `runtime.store_path_of`: the last occurrence wins, a blank value is no `--store` at all (the
 server resolves at launch), and a leading `~` is expanded — neither client runs the args
 through a shell, so the server expands it itself, and comparing the raw spelling reported a
 false mismatch. A value still relative after that has no fixed base (it depends on the cwd the
 client launches from) and is reported as such, never as a match or a mismatch.
 
+The shell and the client can disagree about what a route names. A workspace name depends
+on the registry, a `~` on the home directory, and an entry without a pin on both and on
+`ENGMEM_HOME`. If the entry's `env`, or Codex's `env_vars`, names a variable its route depends
+on, or the entry uses a launcher that can, `store show` reports a workspace or `~` route as `unverified:`
+with its original spelling. A path depends on the home directory when its first component
+starts with `~`, so `./~/work` does too. No environment value is printed. An absolute
+`--store` is still compared, except behind an opaque launcher.
+
 The server and diagnostics share the same MCP options, including accepted abbreviations.
 Diagnostics parse standard MCP launches without executing a command or printing usage.
-For custom launchers they recognise the MCP options and leave unrelated options alone.
+Behind a launcher they read only the options after `mcp` ("Keeping a custom launcher").
 A non-string argument or a route flag missing its argument cannot establish a store.
 The handoff check also rejects such an entry, even if an earlier flag named the intended store.
 A config it cannot parse is a `warning:` line, not a failure: the effective store
@@ -424,10 +482,15 @@ refuses on a well-formed environment, and running it last left a refused install
 skills and a rule already written.
 
 Codex sandboxes shell commands to the working tree by default, so the CLI half of the wiring
-cannot write drafts, saves or telemetry to a store outside it, and the templates do not fall
-back on their own: they choose MCP only when there is no shell. Install says so and names
-`writable_roots` instead of editing the sandbox: widening what an agent may write is the
+cannot write checkpoints, drafts, saves or telemetry to a store outside it. Install says so and
+names `writable_roots` instead of editing the sandbox: widening what an agent may write is the
 user's decision.
+
+With both channels available, the templates search through the shell, read with `engmem read` or
+`engmem_read`, and prefer MCP for document writes, in both modes. Checkpoint and capture commands exist only in the shell. Before
+sending draft text and before each write, the agent compares the store keys of both channels
+([the check](prompt-templates.md#checking-the-store-before-sending-text)). On a mismatch it stops
+without switching channels. `writable_roots` cannot repair a mismatch.
 
 The trigger rule Codex gets is the shared wording, `/engmem` included, where Codex would say
 `$engmem`. A Codex-only wording would be one more exact line for install and uninstall to
@@ -474,13 +537,26 @@ block be written into the user's own `.codex`. A directory without the walkthrou
 refused when it is not empty: the marker is what makes "re-run" and "someone else's directory"
 different.
 
-The doctor run is a subprocess with `CODEX_HOME` and `ENGMEM_HOME` set for it alone, and
-`PYTHONSAFEPATH=1`, so an `engmem/` directory left in the demo cannot stand in for the installed
-package. The walkthrough process's own environment is never changed.
+Both walkthroughs set `ENGMEM_HOME` to the demo store and `XDG_CONFIG_HOME` to
+`demo-config/` for the client shells and doctor subprocesses. The Codex launch
+and its doctor check also set `CODEX_HOME` to `codex-home/`. Doctor runs with
+`PYTHONSAFEPATH=1` so an `engmem/` directory left in the demo cannot stand in
+for the installed package. The walkthrough keeps its own environment unchanged.
+
+Setup copies only an explicitly saved mode into `demo-config/engmem/mode`.
+Without a saved choice, a new demo uses daily and creates no mode file.
+Before writing, setup checks the mode file and its parent directories for
+symbolic links and paths that resolve outside the demo. It rejects an existing
+demo workspace registry, an invalid saved mode or a demo mode file that
+disagrees with the selected mode (exit 2). A rerun leaves a matching file
+intact. Choose a new directory to switch modes. The installed skills and
+commands stay in the original profile and may need a separate refresh.
 
 `--verify` reuses `_finds` from feedback, so "found" means what the usefulness summary means:
 shown to a session other than the document's own, and not only as a weak candidate. It does not
-check that the session came later or that its id names a demo document. Every published record
+check that the session came later. The session ID must name a unique active record or draft
+linked to `workspace`. Daily searches lack attribution, so check the ID and Source manually
+in the second chat. Without attributed recall, `--verify` exits 1. Every published record
 that qualifies is a candidate, because session 2 may save a `request_id` record of its own; the
 check passes when any of them was found. It reads only the short-capture labelled lines
 (`Decision:`, `Reason:`, `Source:`), so the walkthrough asks for `$engmem-save-quick` (D6).
@@ -514,7 +590,7 @@ other's sessions.
 **One store, two routes.** Codex gets the same demo `CODEX_HOME` as `walkthrough codex`. Claude
 Code gets two project files in its workspace, both naming the demo store: `.mcp.json` with the
 stdio entry `stdio_mcp_entry` builds for Desktop, and `.claude/settings.json` with
-`env.ENGMEM_HOME`. The printed start line also sets `ENGMEM_HOME` and passes `--strict-mcp-config
+`env.ENGMEM_HOME` and `env.XDG_CONFIG_HOME`. The printed start line sets both variables and passes `--strict-mcp-config
 --mcp-config <that .mcp.json>`. That flag makes Claude Code use only the servers in that file, so
 an `engmem` server the engineer added at user scope, which names their own store, cannot take
 the MCP half of the session while the shell half goes to the demo. That is the same split the
@@ -541,7 +617,9 @@ The owner's real run is what confirms them.
 
 **Who did what is read from the workspace.** Each client works in its own git checkout, `orders`
 for Codex and `storefront` for Claude Code, and the save templates link a record to the checkout
-it was saved in (`repos`, spelled as the checkout's directory name). So a published record
+it was saved in (`repos`, spelled as the checkout's directory name). In research mode each
+receiving session searches with its own draft ID and saves the session. In daily mode the
+user checks the ID and Source manually in both chats. A published record
 belongs to the client whose workspace it links. A search belongs to the client of the document
 its `--session` names. A draft links no repository yet, so a session counts only once it has
 saved, and the steps end each session with a quick save for that reason. A record linked to both
@@ -595,8 +673,8 @@ two finds.
 ## ChatGPT: nothing to write
 
 ChatGPT's connector lives in the ChatGPT workspace, so `--agent chatgpt` creates the store and
-prints the `tunnel-client` commands with `--mcp-command` built from `stdio_mcp_entry`, the same
-launch line the other MCP clients get, quoted as one argument for the platform's shell
+prints the `tunnel-client` commands with `--mcp-command` built from `stdio_mcp_entry`. Unlike a
+fresh entry for the other MCP clients, the printed tunnel command includes `--read-only`. It is quoted as one argument for the platform's shell
 (`shlex` on POSIX, `list2cmdline` on Windows). Uninstall prints where the
 connector is deleted and reports 0, without the "other agent present" nudge, which would read
 as if it had looked for ChatGPT's files.

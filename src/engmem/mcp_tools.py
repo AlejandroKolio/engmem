@@ -32,40 +32,34 @@ ROLE_TOOL_DESCRIPTION = (
 
 CREATE_DRAFT_TOOL_NAME = "engmem_create_draft"
 CREATE_DRAFT_TOOL_DESCRIPTION = (
-    "Start research `/engmem` or a daily save. Only for engineering work. "
-    "Write `content` to `sessions/<id>.md`. Front matter requires `status: draft`, "
-    "matching `id` and configured `mode` (`daily` or `research`, shown in prompt or refusal). "
-    "Research requires `## Pre-reg` or `baseline_unavailable: <reason>`. "
-    "It never overwrites. Pass the returned version as `expected_version` to `engmem_complete_draft`. "
-    f"{drafts.REUSE_LOG_SHAPE}; a list or another column order is not counted."
+    "Start research or a daily save. Only for engineering work. "
+    "Write `sessions/<id>.md` with `status: draft`, matching `id` and configured `mode` "
+    "(daily or research, shown in prompt or refusal). "
+    "Research needs `## Pre-reg` or `baseline_unavailable: <reason>`. "
+    "It never overwrites. Pass its version as `expected_version` to `engmem_complete_draft`. "
+    f"{drafts.REUSE_LOG_SHAPE}. Lists or another column order do not count."
 )
 
 COMPLETE_DRAFT_TOOL_NAME = "engmem_complete_draft"
 COMPLETE_DRAFT_TOOL_DESCRIPTION = (
-    "Publish the new `/engmem.save` or `/engmem.save.quick` document. "
-    "Replaces `sessions/<id>.md` with `content`. Refused "
-    "unless the file has `status: draft` and `content` has `status: active` and the same `id`. "
-    "For a draft not in `daily` mode, also refused, with each defect named: a Reuse Log row "
-    f"without a quoted span or with a classification other than {drafts.CLASSIFICATION_CHOICES}, "
-    "columns not in the order "
-    f"`{drafts.REUSE_LOG_TABLE_HEADER}`, or neither a row nor `Prior docs used: none.`. That "
-    "line in such a session that read documents is published with a warning naming them: tell "
-    "the user, do not rewrite. For a confirmed replacement put the earlier `<id>@<version>` in "
-    "`supersedes` in the new front matter. Only after publication call `engmem_mark_superseded`. "
-    "Always pass `expected_version` from `engmem_create_draft`. If the draft "
-    "changed, or the version is missing, nothing is written and the result gives the current "
-    "draft and version: carry its changes into `content` and call again with that version."
+    "Publish a save. Requires `status: draft` on disk, `status: active` and matching `id` in `content`. "
+    "For a draft not in `daily` mode, also refused for unquoted Reuse Log spans, "
+    f"classification outside {drafts.CLASSIFICATION_CHOICES}, columns out of order "
+    f"`{drafts.REUSE_LOG_TABLE_HEADER}`, or neither rows nor `Prior docs used: none.`. "
+    "If that line triggers a warning about reads, tell the user which documents it names. "
+    "Do not rewrite. For confirmed replacement put the earlier `<id>@<version>` in "
+    "`supersedes`. Only after publication call `engmem_mark_superseded`. "
+    "Pass `expected_version` from `engmem_create_draft`. If stale or missing, nothing is written. "
+    "Merge the returned draft changes into `content` and call again with that version."
 )
 
 MARK_SUPERSEDED_TOOL_NAME = "engmem_mark_superseded"
 MARK_SUPERSEDED_TOOL_DESCRIPTION = (
-    "Mark an earlier decision as superseded only after user confirmation. A new link requires "
-    "two distinct documents already published with `status: active`. Set `id` to the earlier id "
-    "and `superseded_by` to the new one. Only the earlier status and link change. "
-    "Repeating the same link is a no-op. Pass the original version from the earlier document's "
-    "`cite as` line as `expected_version`. If that active document changed or the version is "
-    "missing, nothing is written. Read the returned text and version, check that your document "
-    "still replaces it, then call again with that version."
+    "Only after user confirmation. A new link needs distinct documents already published "
+    "with `status: active`. Set `id` to the earlier id and `superseded_by` to the new one. "
+    "Only the earlier status and link change. Repeating the same link is a no-op. "
+    "Pass the earlier document's original `cite as` version as `expected_version`. If stale or missing, "
+    "nothing is written. Read the returned text and version, verify replacement and call again with that version."
 )
 
 RECORD_FEEDBACK_TOOL_NAME = "engmem_record_feedback"
@@ -77,10 +71,11 @@ RECORD_FEEDBACK_TOOL_DESCRIPTION = (
 
 READ_TOOL_NAME = "engmem_read"
 READ_TOOL_DESCRIPTION = (
-    "Read by id or cited `<id>@<version>` for the full body or just `role` sections. "
-    "Use for search hits. Only these reads count toward observed cost. Old versions use "
-    "labeled copies. Drafts are not reviewed or citable. Missing ids fail. "
-    "Pass this task's draft id as `session_id` once available."
+    "Read id or `<id>@<version>` in full, by `role` or ordered `roles`. "
+    "Load at most 5 unique ids across both searches: hits, then `related` at depth 1 "
+    "(your limit, not the server's). Each read counts once toward observed cost. "
+    "Old copies are labeled. Drafts are not reviewed or citable. "
+    "Fails on unknown id or no matching roles. Pass the draft id, if any, as `session_id`."
 )
 
 RECORD_BASELINE_TOOL_NAME = "engmem_record_baseline"
@@ -96,6 +91,14 @@ RUNTIME_INFO_TOOL_DESCRIPTION = (
     "store_key, nonce) with `engmem doctor --check-runtime`. Reads no notes or logs."
 )
 
+
+_STORE_KEY_SCHEMA = {
+    "type": "string",
+    "description": (
+        "Before sending text, match the original `engmem capture show` key "
+        "to live `engmem_runtime_info`. Stop on failure."
+    ),
+}
 
 _SESSION_ID_SCHEMA = {
     "type": "string",
@@ -204,6 +207,7 @@ def tools_list() -> dict:
                             "type": "string",
                             "description": "The complete file: YAML front matter, then the body.",
                         },
+                        "expected_store_key": _STORE_KEY_SCHEMA,
                     },
                     "required": ["id", "content"],
                 },
@@ -229,6 +233,7 @@ def tools_list() -> dict:
                             "type": "string",
                             "description": "Version from engmem_create_draft or the last refusal.",
                         },
+                        "expected_store_key": _STORE_KEY_SCHEMA,
                     },
                     "required": ["id", "content", "expected_version"],
                 },
@@ -252,6 +257,7 @@ def tools_list() -> dict:
                             "type": "string",
                             "description": "Version from `cite as` or the last refusal.",
                         },
+                        "expected_store_key": _STORE_KEY_SCHEMA,
                     },
                     "required": ["id", "superseded_by", "expected_version"],
                 },
@@ -301,21 +307,16 @@ def tools_list() -> dict:
                     "additionalProperties": False,
                     "type": "object",
                     "properties": {
-                        "id": {
-                            "type": "string",
-                            "description": "A document id, or `<id>@<version>`.",
+                        "id": {"type": "string"},
+                        "role": {"type": "string", "enum": list(CANONICAL_ROLES)},
+                        "roles": {
+                            "type": "array",
+                            "items": {"$ref": "#/properties/role"},
+                            "description": "Omit `role`.",
+                            "minItems": 1,
+                            "uniqueItems": True,
                         },
-                        "role": {
-                            "type": "string",
-                            "enum": list(CANONICAL_ROLES),
-                            "description": "Optional: only the sections of this role.",
-                        },
-                        "session_id": {
-                            "type": "string",
-                            "description": (
-                                "This task's draft id; without it the read is unattributed."
-                            ),
-                        },
+                        "session_id": {"type": "string"},
                     },
                     "required": ["id"],
                 },

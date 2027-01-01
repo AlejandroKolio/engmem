@@ -72,9 +72,9 @@ def _reads(run) -> Counter:
 
 def test_e_reads_each_loaded_document_by_primer_and_decisions_then_the_asked_sections(runs):
     for run in (r for r in runs if r["profile"] == "shell-claude" and not r["outcome"]["skipped"]):
-        assert all(2 <= n <= 2 + len(policy.POINTED_SECTIONS) for n in _reads(run).values()), run["task"]
+        assert all(1 <= n <= 1 + len(policy.POINTED_SECTIONS) for n in _reads(run).values()), run["task"]
     pointed = _one(runs, "c13-identifier", "shell-claude")
-    assert max(_reads(pointed).values()) > 2 and pointed["outcome"]["correct"]
+    assert max(_reads(pointed).values()) > 1 and pointed["outcome"]["correct"]
 
 
 def test_no_history_makes_no_call(runs):

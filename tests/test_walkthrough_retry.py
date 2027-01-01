@@ -5,6 +5,7 @@ import tempfile
 import pytest
 
 from engmem import cache, cli, retry_demo
+from engmem.shell import shell_argument
 
 
 def test_retry_can_run_twice_without_a_personal_store_or_cache(tmp_path, monkeypatch, capsys):
@@ -27,6 +28,10 @@ def test_retry_can_run_twice_without_a_personal_store_or_cache(tmp_path, monkeyp
         assert "cite as (Reuse Log prior-doc): order-retries@" in read
         assert "Generate a new request_id" not in out
         note = Path(search.split("path: ")[1].splitlines()[0])
+        assert f"--store {shell_argument(str(note.parents[1]))}" in search
+        assert f"--store {shell_argument(str(note.parents[1]))}" in read
+        assert "temporary store and cache" in out and "removed on exit" in out
+        assert "engmem walkthrough retry" in out
         assert not note.parents[2].exists()
         assert os.environ["XDG_CACHE_HOME"] == str(personal_cache)
         assert list(cached.parent.iterdir()) == [cached]

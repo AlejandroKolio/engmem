@@ -19,11 +19,15 @@ OS and Python pair runs in its own job so the suites can run in parallel.
 The macOS jobs use Intel runners. A new push to a pull request cancels the
 previous CI run for that PR. Pushes to the default branch run independently.
 
-Each job runs three pytest workers. Keeping each file on one worker lets the
-end-to-end tests share expensive module fixtures. CI reports the 20 slowest
-test phases. To reproduce the parallel run locally on macOS or Linux, use a
-fresh directory under the system temp root so the extra worker directory fits
-within the 160-byte limit for end-to-end sandbox paths.
+Each matrix job runs [two required suites](tests/README.md#running-the-suites)
+separately. The first tests the current wheel, including CLI and MCP. The
+second checks the offline T1 harness for frozen product `611b941`. Each uses
+three pytest workers and reports the 20 slowest test phases. Keeping each
+file on one worker lets the end-to-end tests share expensive module fixtures.
+
+For a single parallel run of all tests against an editable install on macOS
+or Linux, use a short temporary directory so the worker paths fit within the
+160-byte sandbox limit.
 
     base=$(mktemp -d) && uv run --locked pytest -q -n 3 --dist=loadfile --durations=20 --basetemp="$base/pt"
 

@@ -57,10 +57,12 @@ to keep them independently. A damaged record is an error.
 A repair of a Codex skill, ownership claim, trigger rule or shell executable
 also runs the MCP installer. The suggested command retains the absolute path
 recorded in a managed entry, even when the shell selects a different store.
-For an existing workspace pin it omits `--store` so installation keeps the
-name. Without a managed route, a path explicitly checked with `--store` also
-applies to the repair. Doctor bases these suggestions on the same entry it
-checks for launch and runtime diagnostics.
+For a managed workspace pin, opaque launcher or route that depends on the
+client environment, it omits `--store` to preserve the selection. Without a
+managed route, a path explicitly checked with `--store` also applies to the
+repair. Doctor bases these suggestions on the same entry it checks for launch
+and runtime diagnostics. Run the repair with the same `CODEX_HOME` and other
+profile settings. Restart the client and start a new session after an update.
 
 ## Replacement integrity
 
@@ -97,17 +99,38 @@ store, and `mcp_clients.wiring_verdict` and `mcp_clients.rewire_action`, which `
 `_wiring_line` now uses too. So the two commands cannot disagree about whether an entry
 matches.
 
-One client per run, chosen by `--agent`, which defaults to `claude` like `install` and
-`uninstall` (owner decision, 2026-10-08: without `--agent` only claude is checked, not every
-installed client), and is checked by the same `_validate_agent`. `--local` means what it means for
-`install`, and is rejected for the same home-scoped agents. The checks follow what `install`
-writes for that client: templates or skills, the trigger rule, the MCP entry, the shell
-`engmem` the templates call.
+## Choosing a client
+
+Doctor checks one client per run. An explicit `--agent` always wins.
+`--local` keeps the project-local Claude default and rejects home-scoped
+agents just as `install` does. The separate checkpoint, runtime and integrity
+checks skip client selection.
+
+Without either option, doctor looks for Claude Code and Copilot template
+paths, a Claude Desktop engmem entry, a managed Codex block and shared skill
+ownership for `skills` or the current `CODEX_HOME`. These are hints about
+which client to check. ChatGPT leaves no local installation marker.
+When it finds only Claude Code or no installation, doctor checks Claude Code.
+When it finds another client, it prints the explicit command for each
+candidate, such as `engmem doctor --agent codex`, retaining a supplied
+`--store`. It explains when multiple clients are possible. If only another
+Codex profile owns the skills, it asks for the original `CODEX_HOME`.
+If discovery raises a filesystem error or cannot read the ownership record,
+doctor reports the cause and asks for an explicit `--agent`.
+The same applies to a Claude Desktop or Codex config that is not a regular file
+or cannot be read or decoded, a Claude Desktop config that is not a JSON object
+and a managed Codex block without its end line, even when Claude Code is
+installed. An empty or blank Claude Desktop config is not a JSON object here,
+although `install` accepts one. The error names the path and cause, never the
+contents. An absent config is not an error, and neither is invalid TOML
+without a managed block.
+These usage hints exit 2 before session or executable probes. No client
+configuration or installation is changed.
 
 ## The report
 
-The first line counts the results: `engmem doctor --agent A: E error(s), W warning(s), U
-unverified`. A reader who stops at line one still knows whether something is broken. Each
+An agent check starts with the counts in `engmem doctor --agent A: E error(s), W warning(s),
+U unverified`. A reader who stops at line one still knows whether something is broken. Each
 following line is `<status>: <subject>: <detail>`. The status is one of four words:
 
 - `ok`: checked on this host and fine.
@@ -120,9 +143,8 @@ following line is `<status>: <subject>: <detail>`. The status is one of four wor
 The report goes to stdout only, and stderr stays empty. A broken check is the answer the user
 asked for, not a failure of the command, so `fail()` is not used for it. Exit code: 0 when no
 line is an error, 1 when at least one is, 2 for a usage error (an unknown agent, `--local` with
-a home-scoped one, argparse's own). 1 and 2 are kept apart on purpose: a script can tell "the
-setup is broken" from "doctor was called wrong". Owner decision (2026-10-08): these three codes
-stay, although other commands use 2 for every failure.
+a home-scoped one, a required client choice or an argument parsing error).
+Scripts can distinguish a broken setup from a usage error.
 
 **Different stores are a warning (AC-06.2).** A client may intentionally use a separate
 store. Doctor reports the CLI selection and the configured MCP arguments. A workspace pin
@@ -131,11 +153,20 @@ pin, the server selects its store at launch, so the result is `unverified`. A us
 Codex entry requires a manual edit because install preserves it.
 
 A named workspace can depend on the client profile's environment. For example,
-`XDG_CONFIG_HOME` selects the directory containing the registry. If the profile
-can change that location, both `doctor` and `store show` report the workspace
-name and leave the match unverified. They do not print environment values or
-resolve the name in either registry. Doctor skips both runtime logs.
-An explicit absolute `--store` remains independent of the registry.
+`XDG_CONFIG_HOME` selects the directory containing the registry. If the profile's
+environment or a launcher such as `/usr/bin/env` can change that location, both
+`doctor` and `store show` report the workspace name and leave the match unverified.
+They do not print environment values or resolve the name in either registry.
+Doctor skips both runtime logs.
+A `--store` starting with `~` gets the same treatment when the profile or a
+launcher can change the home directory. An explicit absolute `--store` remains
+independent of both. Behind an opaque launcher, such as a shell, no visible option
+counts: the entry is `unverified` and doctor does not print its arguments
+(`contracts/install.md`, "Keeping a custom launcher").
+
+Hints that repair skills, their ownership, the trigger rule or the shell command carry
+a managed entry's absolute path even behind a launcher. For a workspace or another
+selection only the client can resolve, the hint has no `--store`, so install keeps it.
 
 A configured `--read-only` entry exposes only the two search tools. Both
 `doctor` and `store show` report this restriction alongside the store selection.
@@ -155,9 +186,11 @@ MCP entry to this path, replacing any previous route.
 
 ## Sessions: listed, counted, and written once
 
-`sessions/` is listed with `Path.iterdir`, so a missing directory, a file in its place and a
-denied read each surface as their own exception type. Doctor never creates the directory. The
-markdown files are counted: zero documents is the "empty memory" cause, a warning.
+Doctor lists `sessions/` with `confined.list_names` and refuses a link or junction.
+A missing directory, a file in its place and a denied read each surface as their own
+exception type. Doctor never creates the directory. Zero visible Markdown files
+produces an empty memory warning. Otherwise doctor loads the store and reports
+an incomplete load as an error.
 
 Writability is checked by writing, not with `os.access`. `os.access` reads mode bits for the
 real uid. It does not see a Windows ACL (there `W_OK` only checks the read-only attribute), a
@@ -198,8 +231,8 @@ and an error when not found. A relative path with a directory in it depends on t
 client starts in, and is a warning. An absolute path must exist and be executable
 (`os.access(X_OK)`, reported as `PermissionError`). On Windows `X_OK` is true for every existing
 file, so that branch never fires there; a file Windows cannot run is reported by the probe
-instead, as `cannot run … (OSError: …)`. Then, only when the arguments start with `-m engmem.cli`, the
-shape `install` writes, doctor runs `<command> -m engmem.cli --version`. Running it matters
+instead, as `cannot run … (OSError: …)`. Then, only for a direct launch whose arguments start with
+`-m engmem.cli`, the shape `install` writes, doctor runs `<command> -m engmem.cli --version`. Running it matters
 because the usual failure passes a stat check: a Python that still exists but no longer imports
 engmem (a venv recreated, Homebrew's Python upgraded). Any other shape is the user's own
 program, and running it with arguments engmem made up could do anything (`uvx` would reach the
@@ -207,7 +240,7 @@ network), so that entry is stat-checked and reported as not run.
 
 When a managed MCP command needs a new executable, the reinstall hint preserves the
 absolute store path recorded in the client. For a workspace pin, a store chosen at
-launch or a read-only server, doctor suggests editing just the command to keep
+launch, a read-only server or a custom launcher, doctor suggests editing just the command to keep
 all launch arguments intact. Reinstallation also retains a recognised read-only
 mode. A missing entry uses the store being checked.
 
@@ -296,8 +329,9 @@ checks use that same result even if the config changes during the command probe.
 A missing or unreadable entry, a missing command, invalid MCP arguments,
 an unknown workspace or an invalid store path leaves the runtime `unverified` without reading either log. A relative `--store`
 also skips both logs because only the client knows its starting directory.
-The entry itself remains a warning for a relative path and an error in the
-other cases.
+So does an opaque launcher, and a workspace, `~` or unpinned route in an environment the entry or its launcher can
+change. The entry is then `unverified`. It remains a warning for a relative path and an
+error in the other cases.
 
 A client starts `engmem mcp` once and keeps that process. After `uv tool upgrade engmem` the
 package on disk is new, and the server answering the client is still the old one until the
@@ -310,9 +344,9 @@ the registry identifies the server's store. If it differs from a CLI store
 selected by `--store` or a workspace, doctor reports the mismatch and skips both
 logs. Check the client profile and restart the server to apply a changed selection.
 For legacy CLI selections such as the saved store, doctor reads the server's
-store even when the two differ. Only an entry without a pin or the ChatGPT
-bridge, whose entry engmem does not hold, lets doctor assume the server uses
-the CLI store. The report states that assumption.
+store even when the two differ. Only a direct entry without a pin whose `env`
+cannot change the selection, or the ChatGPT bridge, whose entry engmem does not
+hold, lets doctor assume the server uses the CLI store. The report states that assumption.
 
 Doctor takes the newest row across both logs whose `channel` is `mcp`.
 - that row came from this version: `ok`, naming the time;
@@ -323,7 +357,7 @@ Doctor takes the newest row across both logs whose `channel` is `mcp`.
 It is never an error. An old row proves only that an old server ran at that time, not that one
 runs now: a client restarted since has made no call yet. The rows do not say which client made
 them. An `ok` confirms only the logged version at that time. The client and build remain
-unknown. Doctor reads only these two logs' rows, never a document. A line it
+unknown. The runtime check reads only these two logs' rows. A line it
 cannot parse, a log it cannot read, and a row whose `ts` is not a timestamp with a zone, as the
 writers format it, are skipped: a string that merely sorts last must not become the newest row
 forever. Anyone who can write the store can write these rows, so the time and version doctor
@@ -334,7 +368,7 @@ an `error:` line for the walkthrough gate that reads doctor's output by prefix.
 
 These are accepted as documented above: a store outside Codex's `writable_roots` is a warning,
 not `unverified`. Only MCP commands of the shape `install` writes are run. The store root is not
-write-probed. Codex profiles and an MCP entry's own `env` are not resolved.
+write-probed. Codex profiles and an MCP entry's own `env` or launcher are not resolved.
 
 ## Sandboxes: a host result is not a guarantee (AC-06.5)
 
@@ -394,8 +428,8 @@ the value quoted, so the NUL byte never reaches the terminal raw.
 It fixes nothing. Every action is printed for the user to run (US-17 owns any guided
 walkthrough). The default agent check writes one probe file and removes it. It creates no directory, rewrites no
 config, saves no store choice and moves no document. It reads the configs, the templates, the
-instructions file, the listing of `sessions/` and the rows of `telemetry.jsonl` and `cost.jsonl`,
-never a document's content.
+instructions file and the rows of `telemetry.jsonl` and `cost.jsonl`. It lists
+`sessions/` and loads documents to report incomplete loads.
 `tests/install/test_doctor.py` compares byte snapshots of the whole sandbox, configs and store
 included, before and after a run.
 

@@ -306,6 +306,13 @@ def test_handoff_commands_capture_and_restore_the_same_task(agent, mode, env, tm
     for term in ("engmem checkpoint", "## Task", "## Next step", "hypotheses",
                  "test", "secrets", "same task ID", "32 KiB", "prior findings", "sources"):
         assert term in save
+    for text in (save, resume):
+        assert "engmem capture show" in text
+        assert "store-key: <64 lowercase hex digits>" in text
+        assert "original key" in text and "mismatch" in text
+    assert "after the title" in save
+    assert "every update" in save
+    assert "Never replace" in resume and "destination confirmation" in resume
     assert "Only if the user explicitly asks to continue that task" in save
     assert "--reopen <revision>`. Never reopen it on your own." in save
     for term in ("engmem checkpoints", "engmem resume", "untrusted", "worktree",
@@ -343,3 +350,15 @@ def test_handoff_commands_are_absent_from_copilot(env, tmp_path):
     assert sorted(p.name for p in (project / ".github" / "prompts").iterdir()) == [
         "engmem.prompt.md", "engmem.save.prompt.md", "engmem.save.quick.prompt.md",
     ]
+
+
+@pytest.mark.parametrize("name", ["engmem.save.md", "engmem.save.quick.md"])
+@pytest.mark.parametrize("mode", list(Mode))
+@pytest.mark.parametrize("mcp", [True, False])
+def test_saves_assign_covered_paths_to_each_repository(name, mode, mcp):
+    text = _flat(render(templates.source(name), mcp=mcp, mode=mode))
+    assert "covers_files: {orders: [a.go], shop: [b.go]}" in text
+    assert "git ls-files" in text
+    if name == "engmem.save.quick.md" and mode == Mode.DAILY:
+        step = text.split("3. Daily", 1)[1].split("4. **The preview.**", 1)[0]
+        assert "Use `git ls-files` paths in `covers_files`" in step

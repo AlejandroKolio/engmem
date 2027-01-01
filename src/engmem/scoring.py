@@ -757,7 +757,7 @@ def matching_withheld(
             continue
         entries = published.entries + section_index.entries_for_doc(doc)
         outcome = _search_core([*corpus, doc], [], query, entries, exact=exact)
-        if any(hit.doc is doc for hit in outcome.hits):
+        if any(match.doc is doc for match in [*outcome.hits, *outcome.superseded_notes]):
             found.append(doc)
     return found
 

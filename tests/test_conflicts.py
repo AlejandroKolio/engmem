@@ -133,3 +133,87 @@ def test_entity_review_marks_truncation_only_for_visible_candidates(store, capsy
     _add(store, "new-retry", repo="orders")
     out = _run(store, capsys, *args)
     assert "more candidates" in out and "other-rule" not in out
+
+
+def _copy(store, name, *copies):
+    for copy in copies:
+        (store / "sessions" / f"{copy}.md").write_bytes(
+            (store / "sessions" / f"{name}.md").read_bytes()
+        )
+
+
+@pytest.mark.parametrize("target", ["plan-a", "plan-b"])
+def test_an_identical_backup_keeps_the_pair_and_is_reported(store, capsys, target):
+    _add(store, "plan-a")
+    _add(store, "plan-b")
+    pair = _run(store, capsys, "--doc", target)
+    assert "plan-a" in pair and "note:" not in pair
+    _copy(store, "plan-a", "backup", "aaa")
+    for args in (("--doc", target), ()):
+        out = _run(store, capsys, *args)
+        assert "showing 1 of 1" in out and "incomplete" not in out
+        note, = [line for line in out.splitlines() if line.startswith("note:")]
+        assert "plan-a has identical copies (aaa.md, backup.md, plan-a.md)" in note
+
+
+def test_an_identical_backup_keeps_the_entity_candidate_and_is_reported(store, capsys):
+    from engmem.staging import version_of
+
+    _add(store, "plan-a")
+    _copy(store, "plan-a", "backup")
+    version = version_of((store / "sessions/plan-a.md").read_bytes())
+    out = _run(store, capsys, "--entity", "Beacon", "--repo", "North")
+    assert out.count(f"plan-a@{version}") == 1
+    assert "note: plan-a has identical copies (backup.md, plan-a.md)" in out
+
+
+def test_only_shown_records_are_reported_as_copied(store, capsys):
+    _add(store, "plan-a")
+    _add(store, "plan-b")
+    _add(store, "plan-far", repo="South")
+    _copy(store, "plan-far", "far-backup")
+    for args in (("--doc", "plan-a"), ("--repo", "North"), ("--entity", "Beacon", "--repo", "North")):
+        out = _run(store, capsys, *args)
+        assert "plan-a" in out and "far" not in out
+
+
+@pytest.mark.parametrize("args", [(), ("--doc", "plan-b"), ("--entity", "Beacon")])
+def test_copies_that_differ_are_never_chosen(store, capsys, args):
+    _add(store, "plan-a")
+    _add(store, "plan-b")
+    _copy(store, "plan-a", "backup")
+    _add(store, "changed", alias="plan-a", file="other.py")
+    out = _run(store, capsys, *args, expected=1)
+    assert "Review incomplete: 1 load error" in out and "plan-a" not in out
+
+
+def test_file_conflicts_need_the_same_path_in_the_same_repository(store, capsys):
+    for name, coverage in (
+        ("one-rule", "{shop: [orders.py]}"),
+        ("other-rule", "{orders: [orders.py]}"),
+        ("shared-rule", "{' SHOP ': [orders.py]}"),
+        ("old-rule", "[orders.py]"),
+    ):
+        write_file(store / "sessions", f"{name}.md",
+                   f"---\nid: {name}\nstatus: active\nrepos: [orders, shop]\n"
+                   f"covers_files: {coverage}\n---\nRule.\n")
+    for args in ((), ("--doc", "one-rule"), ("--repo", "shop")):
+        out = _run(store, capsys, *args)
+        assert "showing 1 of 1" in out
+        assert "one-rule <> shared-rule | file=orders.py, repo=shop" in out
+    assert "No candidates" in _run(store, capsys, "--repo", "orders")
+    _add(store, "legacy-rule", "", "orders.py", "Shop")
+    out = _run(store, capsys, "--doc", "legacy-rule")
+    assert "showing 2 of 2" in out and "other-rule" not in out and "old-rule" not in out
+
+
+@pytest.mark.parametrize("paths, shared", [("orders.py, null", "orders.py"), ("z.py, 1", "z.py"),
+                                           ("./a.py", "./a.py")])
+def test_legacy_coverage_retains_literal_text_matches(store, capsys, paths, shared):
+    for name in ("old-rule", "new-rule"):
+        _add(store, name, "", paths, "orders")
+    _add(store, "numeric-rule", "", "'1'", "orders")
+    for args in ((), ("--doc", "old-rule"), ("--repo", "orders")):
+        out = _run(store, capsys, *args)
+        assert "showing 1 of 1" in out
+        assert f"file={shared}, repo=orders" in out and "numeric-rule" not in out

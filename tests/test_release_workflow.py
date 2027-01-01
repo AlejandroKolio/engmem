@@ -52,18 +52,23 @@ def test_ci_runs_the_full_matrix_in_parallel():
     assert sorted(matrix["python-version"]) == ["3.11", "3.12", "3.13"]
     assert not any(step.get("continue-on-error") for step in [job, *job["steps"]])
 
-    (suite,) = (step for step in job["steps"] if "pytest" in step.get("run", ""))
-    assert "if" not in suite
-    args = shlex.split(suite["run"].replace("${{ matrix.python-version }}", "VERSION"))
-    assert args[:2] == ["uv", "run"]
-    assert {"--locked", "--managed-python"} <= set(args)
-    assert args[args.index("--python") + 1] == "VERSION"
-    assert args[args.index("--group") + 1] == "dev"
-    assert suite["env"]["TMPDIR"] == "${{ runner.temp }}"
-    assert args[args.index("pytest"):] == [
-        "pytest", "-q", "-n", "3", "--dist=loadfile", "--durations=20",
-        "--basetemp=${{ runner.temp }}/pt",
-    ]
+    product, frozen = (step for step in job["steps"] if "pytest" in step.get("run", ""))
+    assert "611b941" in frozen["name"]
+    guide = (WORKFLOWS.parents[1] / "tests" / "README.md").read_text(encoding="utf-8")
+    commands = [shlex.split(line) for line in guide.splitlines() if line.startswith("uv run ")]
+    for suite, install, selection in (
+        (product, ["--no-editable", "--reinstall-package", "engmem"], ["--ignore-glob=tests/e2e/test_t1*.py"]),
+        (frozen, [], ["tests/e2e", "-o", "python_files=test_t1*.py"]),
+    ):
+        assert ["uv", "run", "--locked", "--group", "dev", *install, "pytest", *selection] in commands
+        assert "if" not in suite
+        assert suite["env"]["TMPDIR"] == "${{ runner.temp }}"
+        args = shlex.split(suite["run"].replace("${{ matrix.python-version }}", "VERSION"))
+        assert args == [
+            "uv", "run", "--locked", "--managed-python", "--python", "VERSION", "--group", "dev",
+            *install, "pytest", "-q", "-n", "3", "--dist=loadfile", "--durations=20",
+            "--basetemp=${{ runner.temp }}/pt", *selection,
+        ]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="The CI gate runs in bash on Ubuntu")

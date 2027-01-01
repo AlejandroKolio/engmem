@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import os
 import re
+from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,8 +15,9 @@ from typing import Literal
 import yaml
 
 from engmem import confined
-from engmem.cache import KeptByPath, content_key, identity_for
+from engmem.cache import KeptByPath, identity_for
 from engmem.settings import Mode
+from engmem.staging import version_of
 from engmem.tokens import valid_exact_query
 
 # Fields whose absence degrades retrieval: the scored fields plus the ones that order and filter
@@ -102,7 +105,7 @@ class Doc:
     tags: list[str]
     entities: list[str]
     related: list[str]
-    covers_files: list[str]
+    covers_files: list[str | None] | dict[str, list[str] | None]
     # "" when blank; None when written but not as text (contracts/provenance.md)
     verified_at_commit: str | None
     capture_minutes: int | None
@@ -133,6 +136,9 @@ class Doc:
     # as written; `links.parse_metadata` verifies both before anything relies on them
     supersedes: str | None = None
     has_decisions: bool = False
+    source_header: str = field(default="", repr=False, compare=False)
+    source_version: str = field(default="", repr=False, compare=False)
+    shadowed_links: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
 
 def linked_repos(doc: Doc) -> list[str]:
@@ -198,13 +204,18 @@ def sessions_dir_unreadable(sessions_dir: Path) -> str | None:
     return None
 
 
+# each scan error opens with its cause, so a reader can keep the cause and drop the path
+STRAY_UNLISTED = "cannot list directory for stray documents"
+STRAY_UNEXAMINED = "cannot examine directory for stray documents"
+
+
 def _is_dir(path: Path, scan_errors: list[str]) -> bool:
     """`Path.is_dir()` returns False for an absent path but *propagates* a `PermissionError`, so
     an unreadable directory would leave through a function whose callers expect a report."""
     try:
         return path.is_dir()
     except OSError as exc:
-        scan_errors.append(f"{path}: cannot examine directory for stray documents ({exc})")
+        scan_errors.append(f"{STRAY_UNEXAMINED}: {path} ({exc})")
         return False
 
 
@@ -223,7 +234,7 @@ def stray_documents(store: Path) -> tuple[list[Path], list[str]]:
         )
     except OSError as exc:
         root = []
-        scan_errors.append(f"{store}: cannot list directory for stray documents ({exc})")
+        scan_errors.append(f"{STRAY_UNLISTED}: {store} ({exc})")
 
     sessions_dir = store / "sessions"
     nested: list[Path] = []
@@ -233,9 +244,7 @@ def stray_documents(store: Path) -> tuple[list[Path], list[str]]:
         # os.walk's onerror callback reports one locked-down subdirectory and
         # keeps walking its siblings, instead of losing the whole scan to it
         def _record_walk_error(exc: OSError) -> None:
-            scan_errors.append(
-                f"{exc.filename}: cannot list directory for stray documents ({exc})"
-            )
+            scan_errors.append(f"{STRAY_UNLISTED}: {exc.filename} ({exc})")
 
         # `followlinks=False` (the default): a symlinked subdirectory of `sessions/` is
         # classified as a directory and never descended, so documents under it are neither
@@ -319,6 +328,52 @@ def _coerce_repos(value) -> tuple[list[str] | None, str | None]:
         return _coerce_list_field("repos", value)
     except ValueError as exc:
         return None, f"{exc} — its repository links are unknown, so a --repo search leaves it out"
+
+
+# a line break would split one `git cat-file --batch` request into two
+_PATH_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def is_repository_path(path: str) -> bool:
+    """A path from the top-level directory, `/`-separated, with nothing for git to reinterpret:
+    `<rev>:./x` and `<rev>:../x` are read from the working directory, not the top level."""
+    if _PATH_CONTROL_RE.search(path) or "\\" in path or re.match(r"^[A-Za-z]:", path):
+        return False
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return all(part not in ("", ".", "..") for part in path.split("/"))
+
+
+def _mapped_coverage(
+    value: dict, repos: list[str] | None, front: str, warnings: list[str],
+) -> dict[str, list[str] | None]:
+    linked = {name.strip().casefold() for name in repos or ()}
+    names = Counter(
+        key.value
+        for field, entries in compose_yaml(front).value
+        if field.value == "covers_files" and isinstance(entries, yaml.MappingNode)
+        for key, _ in entries.value if key.tag == "tag:yaml.org,2002:str"
+    )
+    coverage: dict[str, list[str] | None] = {}
+    for name, paths in value.items():
+        key = name.strip().casefold() if isinstance(name, str) else ""
+        if not key or key not in linked or "/" in key or not is_repository_path(key):
+            warnings.append(f"covers_files needs a repository name from repos, ignored {name!r}")
+            continue
+        if key in coverage or names[name] > 1:
+            warnings.append(f"covers_files names {name!r} twice — its paths are unknown")
+            coverage[key] = None
+            continue
+        if not isinstance(paths, list) or not all(
+            isinstance(path, str) and path.strip() and is_repository_path(path) for path in paths
+        ):
+            warnings.append(f"covers_files {name!r} needs a list of repository-relative paths")
+            coverage[key] = None
+            continue
+        coverage[key] = paths
+    return coverage
 
 
 COMMIT_ID_RE = re.compile(r"^[0-9a-f]{7,64}$")
@@ -420,8 +475,23 @@ _YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 def load_yaml(text: str):
     """Safe YAML load through `_YAML_LOADER`; how it differs: contracts/cache.md."""
+    return _load_yaml_with_repeated_fields(text)[0]
+
+
+def _load_yaml_with_repeated_fields(text: str):
     try:
-        return yaml.load(text, Loader=_YAML_LOADER)
+        loader = _YAML_LOADER(text)
+        try:
+            node = loader.get_single_node()
+            if node is None:
+                return None, ()
+            explicit = node.value if isinstance(node, yaml.MappingNode) else ()
+            raw = loader.construct_document(node)
+            if isinstance(raw, dict) and len(node.value) > len(raw):
+                return raw, explicit
+            return raw, ()
+        finally:
+            loader.dispose()
     except (AttributeError, IndexError, KeyError, TypeError, OverflowError, RecursionError) as exc:
         raise ValueError("invalid YAML value in front matter") from exc
 
@@ -526,15 +596,25 @@ def parse_document(path: Path) -> Doc:
 
 def _parse_text(path: Path, text: str, identity: tuple[int, int] | None) -> Doc:
     front_matter_text, body = split_front_matter(text)
-    raw = load_yaml(front_matter_text) or {}
+    raw, repeated = _load_yaml_with_repeated_fields(front_matter_text)
+    raw = raw or {}
     if not isinstance(raw, dict):
         raise ValueError(f"front matter is not a mapping: parsed as {type(raw).__name__}")
+
+    shadowed_links = ()
+    if repeated:
+        shadowed_links = tuple(
+            (key.value, value.value) for key, value in repeated
+            if key.value in ("supersedes", "superseded_by") and isinstance(value, yaml.ScalarNode)
+            and value.value and value.value != raw.get(key.value)
+        )
 
     if stated(raw, "id") and "\n" in str(raw["id"]):
         # breaks filename/related-id equality and corrupts rendered search output
         raise ValueError(f"id contains embedded newline(s): {raw['id']!r}")
 
     degraded = [f for f in SPINE_FIELDS if not stated(raw, f)]
+    source_header = text[:len(text) - len(body)]
     body = body.strip("\n")
 
     date = _coerce_date("date", raw["date"]) if stated(raw, "date") else _derive_date(body, path)
@@ -553,10 +633,20 @@ def _parse_text(path: Path, text: str, identity: tuple[int, int] | None) -> Doc:
     tags = _list_field("tags")
     entities = _list_field("entities")
     related = _list_field("related")
-    covers_files = _list_field("covers_files")
     repos, repos_warning = _coerce_repos(raw.get("repos"))
     if repos_warning:
         field_warnings.append(repos_warning)
+    covered = raw.get("covers_files")
+    if isinstance(covered, dict):
+        covers_files = _mapped_coverage(covered, repos, front_matter_text, field_warnings)
+    elif isinstance(covered, list):
+        covers_files = [item if isinstance(item, str) else None for item in covered]
+        field_warnings.extend(
+            f"covers_files[{index}] is not text — path ignored"
+            for index, item in enumerate(covers_files) if item is None
+        )
+    else:
+        covers_files = _list_field("covers_files")
     verified_at, verified_at_warnings = _coerce_verified_at(raw.get("verified_at"))
     field_warnings.extend(verified_at_warnings)
     navigation_miss, nav_warnings = _coerce_navigation_miss(raw.get("navigation_miss"))
@@ -605,6 +695,8 @@ def _parse_text(path: Path, text: str, identity: tuple[int, int] | None) -> Doc:
         unknown_status=str(raw["status"]) if status == UNCONFIRMED else None,
         supersedes=raw["supersedes"] if isinstance(raw.get("supersedes"), str) else None,
         has_decisions=bool(raw.get("decisions")),
+        source_header=source_header,
+        shadowed_links=shadowed_links,
         superseded_by=superseded_by,
         backfilled=backfilled,
         tags=tags,
@@ -637,10 +729,16 @@ def _read_and_parse(path: Path, folder: confined.Directory, kept: KeptByPath[Doc
     file exactly as it reads now."""
     # stat first, as `parse_document` does
     identity = identity_for(path)
-    text = folder.read_utf8(path.name)
+    data = folder.read_bytes(path.name)
+
+    def parse() -> Doc:
+        doc = _parse_text(path, confined.decode_utf8(data), identity)
+        doc.source_version = version_of(data)
+        return doc
+
     if kept is None:
-        return _parse_text(path, text, identity)
-    return kept.get(path, (identity, content_key(text)), lambda: _parse_text(path, text, identity))
+        return parse()
+    return kept.get(path, (identity, hashlib.sha256(data).digest()), parse)
 
 
 def _unlisted(sessions_dir: Path, reason: str) -> LoadResult:

@@ -163,24 +163,46 @@ result (`RepoSnapshot.covered`, a `CoveredCheck`) replaces the bare `re-check`:
 A change wins over an unknown: when one file changed and another could not be compared, the
 change is what the reader must look at, and review is asked for either way.
 
-**Which repository the paths belong to.** `covers_files` is one flat list and stays one; a
-per-repository mapping would make every engmem that predates it fail to load the record
-(`_coerce_list_field` refuses a mapping). So the paths are read as files of the record's one
-repository: the repositories named in `repos` and `verified_at`, compared by `repo_key`. With
-two or more the check is not run, `covers_files does not say which of the record's N
-repositories each file is in`; with unreadable links, `its repository links cannot be read`.
-Like the legacy anchor, a file is never guessed onto the checkout at hand. A repository that
-is not this session's checkout is `UNKNOWN` already and is never compared.
+**File ownership.** Group paths by the repository in `repos` that owns them.
 
-**A path is a name looked up in git's trees, nothing more.** Each entry, stripped (a blank
-one is no entry), is a path from the top-level directory, `/`-separated, as `git ls-files`
-prints it. It is never a pathspec (so `src/*.py` and `:(glob)…` are literal names) and never
-touched on disk. An entry that is absolute, has an empty, `.` or `..` component, or holds a
-control character is `covered file <path> is not a path inside the repository`
-(`_is_repository_path`) and is not sent to git: `<rev>:./x` and `<rev>:../x` are read relative
-to the working directory, and a line break would split one request into two. A directory
-entry is compared as its tree, so any change below it is a change. More than
-`MAX_COVERED_FILES` (100) entries are not checked at all.
+```yaml
+repos: [orders, shop]
+verified_at: {orders: '9c1d2e4', shop: '77ab01c'}
+covers_files:
+  orders: [orders.py, src/retry.py]
+  shop: [orders.py]
+```
+
+In the `shop` checkout, compare only `orders.py` between `77ab01c` and that checkout's
+`HEAD`. In `orders`, compare both listed paths against `9c1d2e4`. The order of the maps
+is irrelevant. A search alias selects the document and has no role in choosing the repository.
+A missing or empty path list leaves the bare `re-check` on a commit difference.
+A missing anchor leaves the snapshot unknown even when the paths are known.
+
+Each mapping key must be a nonblank text directory name in `repos`. Compare it as for
+`verified_at`, ignoring case and surrounding space. A bad or unlinked key is ignored
+with a load warning. A duplicate key (including another spelling), a value other than a
+list or any invalid path makes that repository's whole list unknown, with a warning.
+This prevents an incomplete list from yielding `unchanged`. Other repositories remain usable.
+Export lists invalid entries among the exclusions and applies normal redaction to valid ones.
+
+A flat list remains valid for a single repository. Count distinct names in `repos` and
+`verified_at` together. With two or more, the result stays `covered files not checked`
+because `covers_files does not say which of the record's N repositories each file is in`.
+Unreadable links give `its repository links cannot be read`. Filtering a search never assigns
+ownership. Older engmem versions that accept only lists cannot load a mapped record.
+
+**Literal Git paths.** Each mapped entry must be a nonblank UTF-8 string. Case and spaces
+in file names are significant. The legacy list still trims surrounding space and skips blanks.
+A non-text item in a flat list produces a warning with its index. Git still compares
+the text paths. A detected change wins, but the incomplete list cannot yield
+`unchanged`. Quote numeric filenames.
+Paths start at the top-level directory and use `/` separators, as in `git ls-files`.
+No pathspec expansion or working file access occurs. A leading slash, a drive prefix,
+a backslash, an empty, `.` or `..` component or an ASCII control character makes the path
+invalid (`is_repository_path`). It never reaches Git. A directory entry is compared as its
+tree, so a change below it counts. The limit of `MAX_COVERED_FILES` (100) distinct paths
+applies to the repository being compared.
 
 **A deletion is claimed only where absence was seen.** git reports an object it cannot read
 (a loose object it may not open, a partial clone's missing tree) exactly as it reports a path
@@ -196,7 +218,9 @@ is the version the decision was checked against and it has no such file.
 **One git call, which runs nothing the repository configures.** For each `DIFFERS` block with
 covered files, one `git cat-file --batch` (`_run_cat_file`) is fed `<anchor>^{commit}` and then
 `<commit>^{tree}` / `<commit>:<dir>` for every directory needed at both commits; the answers are
-parsed as git's binary tree format (`_tree_entries`). It reads commits and trees only, never a
+parsed as git's binary tree format (`_tree_entries`). `GIT_NO_REPLACE_OBJECTS=1` prevents
+local replacement refs from substituting a different object for the recorded SHA.
+The comparison reads commits and trees only, never a
 blob, so a blobless clone (`--filter=blob:none`) is checked without fetching. Chosen over
 `git diff`/`git diff-tree` because those read the index, and reading the index runs a
 repository's `core.fsmonitor` program: a probe repository configured with a marker script ran
@@ -245,8 +269,8 @@ then any unattributed old anchor. Separate parts with ` | ` (AC-11.4).
 **Strict repository search.** Determine anchor and file ownership from the
 original record. For example, selecting only `svc-alpha` on a record linked
 to both `svc-alpha` and `svc-beta` leaves a legacy `verified_at_commit`
-unattributed and `covers_files` shared. An explicit `verified_at` entry for
-`svc-alpha` still belongs to it. After computing snapshots, `_snapshot_line`
+unattributed and a flat `covers_files` list ambiguous. Explicit `verified_at` and
+`covers_files` entries for `svc-alpha` still belong to it. After computing snapshots, `_snapshot_line`
 keeps only selected repository keys and omits unattributed anchors. For
 unknown snapshots and unknown covered-file checks it gives the generic reason
 `verification unavailable` and suppresses invalid anchor text. Group neighbours
@@ -301,20 +325,20 @@ in the first two primer lines. Leave `verified_at:` blank if no entries qualify.
 map from evidence and drop any inherited `verified_at_commit` to avoid legacy fallback.
 This is an agent instruction. Older records keep their original anchors.
 Both templates ask for `covers_files` as paths from the repository's top-level directory, the
-way `git ls-files` prints them. The full save template also says they are compared only when
-`repos` has one entry; the short capture does not repeat it.
+way `git ls-files` prints them. Both show the mapping for multiple repositories.
 
-`engmem_complete_draft` never refuses a record over its anchors. Each `verified_at` and
-`verified_at_commit` load warning is named in the result as `warning: sessions/<id>.md: <load
-warning>` (`_snapshot_notes`), worded for its own case: a value that is not a commit id or not
-text says the search shows it as unknown, a duplicate says the first anchor is kept, a nameless
-entry says it is ignored. A missing anchor is not warned about: leaving it out is what the
-templates prescribe without a shell, and the search shows it.
+Both `engmem draft complete` and `engmem_complete_draft` return each `covers_files`,
+`verified_at` and `verified_at_commit` load warning as `warning: sessions/<id>.md: <load warning>`
+(`_snapshot_notes`). Publication succeeds with the submitted text intact. For example,
+`covers_files: {ordrs: [orders.py], shop: [../x]}` for `repos: [orders, shop]` produces
+two warnings. The first names the unlinked key `ordrs`. The second identifies the
+invalid repository-relative path list for `shop`. A missing anchor is allowed without
+a warning because a save may lack commit evidence.
 
 ## Owner decisions for US-12 (2026-10-09)
 
-- A record linked to several repositories stays `covered files not checked`; `covers_files`
-  stays a flat list, and binding files to repositories is a later story.
+- The original flat list remains ambiguous across repositories. The mapping above now
+  supports explicit ownership.
 - A bare file name in an older record (`WidgetCache.java`) reads as unknown, `<name> is not in
   commit <sha>`, and is never searched for elsewhere in the tree.
 - A deletion is shown in the changed list as `<path> (deleted)`, under one label.
@@ -325,9 +349,8 @@ templates prescribe without a shell, and the search shows it.
 - **One checkout per session.** A story touching two repositories can be compared only in the
   one the session runs in. A `--repo-path` option or a path mapping would lift this. It was left
   out as more surface than the first slice needs.
-- **The directory name is the identity.** A clone in a directory of another name, or a git
-  worktree (`engmem-wt2`), reads as `no checkout of it here`. The answer is wrong in the safe
-  direction: unknown, never a false match.
+- **The directory name is the identity.** A clone in a directory of another name reads as
+  `no checkout of it here`. Linked worktrees use their main checkout's name.
 - **The MCP server's working directory is the client's choice.** Claude Code starts it in the
   project; a desktop client may start it in `/` or the home directory, where every anchor reads
   `engmem's working directory / is not in a git checkout`, or, for a home directory that is a
@@ -338,8 +361,6 @@ templates prescribe without a shell, and the search shows it.
   in one repository would read as a match.
 - **Covered files are compared between commits.** An uncommitted edit to a covered file is
   not seen, for the same `core.fsmonitor` reason.
-- **One repository per record for covered files.** A record linked to two repositories gets
-  `covered files not checked`; a per-repository form of `covers_files` is a later slice.
 - **Only the listed files.** A dependency, a caller or a config the decision also rests on is
   not compared unless it is listed; whether the decision still holds is never judged.
 - **The number of repositories on the line is not capped.** The ranked section budget trims a block like

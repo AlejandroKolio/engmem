@@ -7,9 +7,8 @@ argument-hint: <task description>
 
 Task description: "$ARGUMENTS"
 
-Follow these steps in order. Never delay the user's request. Remember that
-steps 0–5 exist to serve that request. If any step fails, record what happened
-and continue to the answer or plan.
+Answer the user's request promptly, as steps 0–5 exist to serve that request.
+Report failures and keep answering.
 
 Keep credentials out of prompts and queries.
 On `sensitive input` (including `check unavailable`), stop that write.
@@ -28,7 +27,16 @@ or product reviews, personal tasks. When unsure, continue.
 
 Find this session's mode before anything else.
 Through the engmem MCP prompt, the line above this template names it.
-On a mode `error:`, tell the user and continue as `daily` to protect the experiment.
+On a mode `error:`, report it and use `daily`.
+
+Run `engmem capture show` here with a shell. Keep the original `store-key` through
+save and resume. Without a shell, ask the user to run it in the task directory
+and paste only `store-key` for writes. You can search without a key.
+Before sending drafts and before each write, match CLI to the original key.
+For MCP, call live `engmem_runtime_info` with a fresh nonce. Verify its echo
+and match `store_key` to the original key. On mismatch, store refusal or unavailable
+checks, stop writes with no fallback.
+Never query a known mismatched store.
 
 - **daily** — skip step 1: no Pre-reg, no baseline sub-agent. The draft records `mode: daily`
   and has no `## Pre-reg` section.
@@ -81,6 +89,9 @@ the documents are read, it measures nothing.
 
 ## 2. Create the draft immediately
 
+If step 0 cannot verify the store, skip creation and search without a session ID
+in step 3. Never query a known mismatched store.
+
 engmem writes the draft itself, so you never write a file in the store. With a shell, run
 `engmem store show` once first. When the first line is `store:`, that path is the store engmem
 writes to, and report any `error:` line further down to the user. When the first line is
@@ -113,9 +124,10 @@ mode: <daily|research from step 0>   # the one word; engmem refuses this placeho
 ---
 ```
 
-- If your runtime exposes the `engmem_create_draft` MCP tool: call it with `id` set to `<id>`
-  and `content` set to the exact text above (the front matter block, then any `## Pre-reg`
-  section). Prefer it to the shell when you have both.
+- If your runtime exposes the `engmem_create_draft` MCP tool, verify first.
+  Prefer it to the shell when you have both.
+  Pass `id`, the original key as `expected_store_key` and the exact text above as `content`
+  (front matter followed by any `## Pre-reg` section).
 - Otherwise, with a shell: pipe that same text to `engmem draft create <id>` with a quoted
   delimiter, so nothing in the text is expanded or run. In a POSIX shell:
   `engmem draft create <id> <<'EOF'` … `EOF`, with a delimiter no line of the text is. In
@@ -175,12 +187,11 @@ the found documents first. Then take their `related` documents at depth 1, in th
 found documents list them; do not follow related-of-related. "Load" means read enough of each
 document to actually use it — at minimum its Cold-start primer and Decision Log.
 
-Read through engmem to let it record the session's cost. Run
-`engmem read <id> --role <role> --session <the draft id from step 2>` (for example
-`--role primer`, then `--role decisions`; leave `--role` out for the whole document), or call
-the `engmem_read` MCP tool with `id`, `role` and `session_id`. If step 2 could not create the
-draft, leave out `--session` / `session_id`, as in step 3: never pass an id whose document was
-never written. A document you open as a file instead is not observed.
+Read both in one call so engmem records one delivery for the session. Run
+`engmem read <id> --role primer --role decisions --session <the draft id from step 2>`
+or call `engmem_read` with `id`, `roles: ["primer","decisions"]` and `session_id`.
+If step 2 could not create the draft, leave out `--session` / `session_id`.
+As in step 3, never pass an id whose document was never written. Direct file reads are unobserved.
 
 Keep the `cite as (Reuse Log prior-doc):` line of every search and every read: `/engmem.save`
 cites each quote by the `<id>@<version>` of the response the quoted text came from — the read's

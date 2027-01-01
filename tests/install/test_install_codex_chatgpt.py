@@ -377,7 +377,7 @@ def test_a_codex_reinstall_keeps_a_key_the_user_put_in_the_block(env, tmp_path, 
     home, _ = env
     _install("--agent", "codex", "--store", str(tmp_path / "old"))
     command = f"command = {json.dumps(sys.executable)}"
-    _edit_block(home, command, 'command = "abstract-launcher"')
+    _edit_block(home, command, 'command = "/abstract/old/python"')
     _add_before_end(home, "enabled = false\n")
     capsys.readouterr()
 
@@ -433,22 +433,25 @@ def test_a_codex_reinstall_keeps_approvals_and_read_only_mode(env, tmp_path, cap
     }
 
 
-@pytest.mark.parametrize(("args", "mode"), [
-    (["mcp", "--store=old", "--read"], ["--read-only"]),
-    (["run", "engmem", "mcp", "--read-only", "--read-only"], ["--read-only"]),
-    (["--read-only", "engmem", "mcp", "--store=--read-only"], []),
+@pytest.mark.parametrize(("command", "args", "mode"), [
+    ("/usr/bin/env", ["engmem", "mcp", "--store=old", "--read"], ["--read-only"]),
+    ("uv", ["run", "engmem", "mcp", "--read-only", "--read-only"], ["--read-only"]),
+    ("uv", ["run", "engmem", "mcp", "--store=--read-only"], []),
 ])
-def test_desktop_reinstall_keeps_only_the_servers_read_only_mode(home, tmp_path, args, mode):
+def test_desktop_reinstall_keeps_the_launcher_and_only_the_servers_read_only_mode(
+    home, tmp_path, command, args, mode
+):
     path = claude_desktop_config_path(home)
     path.parent.mkdir(parents=True)
-    entry = {"command": "launcher", "args": args}
+    entry = {"command": command, "args": args}
     path.write_text(json.dumps({"mcpServers": {"engmem": entry}}), encoding="utf-8")
     store = tmp_path / "new"
 
     assert _install("--agent", "claude-desktop", "--store", str(store)) == 0
 
     updated = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["engmem"]
-    assert updated["args"] == ["-m", "engmem.cli", "mcp", *mode, "--store", str(store)]
+    launcher = args[: args.index("mcp") + 1]
+    assert updated == {"command": command, "args": [*launcher, *mode, "--store", str(store)]}
 
 
 @pytest.mark.parametrize("agent", ["codex", "claude-desktop"])
@@ -514,7 +517,7 @@ def test_text_that_only_looks_like_the_block_is_refused_by_meaning(env, tmp_path
     original = (
         'note = """\n' + CODEX_BEGIN + '\n[mcp_servers.engmem]\ncommand = "abstract-old"\n'
         'args = ["abstract-old"]\n# engmem-mcp-server: end\n"""\n\n'
-        '[mcp_servers.engmem]\ncommand = "abstract"\nargs = []\n'
+        '[mcp_servers.engmem]\ncommand = "engmem"\nargs = ["mcp"]\n'
     ).encode("utf-8")
     _codex_config(home).parent.mkdir(parents=True)
     _codex_config(home).write_bytes(original)

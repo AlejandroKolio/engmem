@@ -40,10 +40,14 @@ PRE_EXPANSION_TRIGGER_RULE = PRE_CAPTURE_TRIGGER_RULE + (
     "start and milestones. Follow its mode instructions only for the same store. "
     "If the store changes or the check fails, skip capture. Never publish automatically."
 )
-TRIGGER_RULE = PRE_EXPANSION_TRIGGER_RULE + (
+PRE_READ_LIMIT_TRIGGER_RULE = PRE_EXPANSION_TRIGGER_RULE + (
     " Only if the first search succeeds with no relevant result, retry once (never for exact "
     "searches or errors). Change only the query, using a project synonym or the notes' language. "
     "Keep identifiers. Two searches total per lookup across CLI, MCP and `/engmem`."
+)
+TRIGGER_RULE = PRE_READ_LIMIT_TRIGGER_RULE + (
+    " Read at most 5 unique documents in all across both searches: the found ones first, then "
+    "their `related` ones at depth 1."
 )
 ENGINEERING_TRIGGER_RULE = (
     "Before proposing a plan for engineering work in a repository (not study, writing or "

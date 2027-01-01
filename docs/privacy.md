@@ -120,10 +120,13 @@ taken from an absolute `PATH` entry, never from the project directory. It runs n
 `git status` nor `git diff`, because both can start a program the repository configures, so
 uncommitted changes are not seen.
 
-**The default `engmem doctor` check leaves settings and notes alone.** It reads configs, templates and the rows of
-`telemetry.jsonl` and `cost.jsonl`, runs `engmem --version` and
-`<python> -m engmem.cli --version` with the MCP entry's Python, and writes one probe file into
-`sessions/`, removed straight away, even when interrupted.
+**The default `engmem doctor` check leaves settings and notes alone.** Without
+`--agent` or `--local`, it looks for installed templates, shared skill owners and
+MCP entries. If it prompts for a client, it stops before any probes. An agent
+check reads configuration, templates, session documents and applicable runtime
+logs. It can run `engmem --version` and a direct MCP Python version probe. It
+creates a temporary probe file in `sessions/` and immediately removes it.
+A cleanup failure or forced shutdown can leave the probe behind.
 
 **`engmem doctor --checkpoint` tests checkpoint storage separately.** It asks Git
 for the worktree root, creates and removes a unique lock directory in the store,
@@ -132,7 +135,15 @@ checkpoint save path. It removes a newly created `checkpoints/` directory if
 still empty. It reads no note contents and records no checkpoint. A forced
 shutdown or a cleanup error can leave temporary entries behind.
 
-**`engmem walkthrough` writes only inside the directory you give it.** It creates a demo
+**`engmem walkthrough retry` uses a temporary store and cache.** Both sample notes,
+the search log and the cache are removed on exit. The printed `--store` paths
+last only for this run. Repeat with `engmem walkthrough retry`. Omitting
+`--store` from the example commands would use your normal store selection.
+
+**The Codex and handoff walkthroughs use the directory you give them.** Setup
+copies only an explicitly saved mode into `demo-config/engmem/mode`. This
+isolated `XDG_CONFIG_HOME` keeps your store setting and workspace registry
+out of the demo. With no saved mode the default is daily. Setup creates a demo
 store, a demo Codex config and workspaces there, and runs `git init` in each, `engmem doctor`,
 and for `walkthrough codex --verify` the acceptance check engmem ships, against the workspace's
 `demo_orders`. `walkthrough handoff` also writes Claude Code's `.mcp.json` and

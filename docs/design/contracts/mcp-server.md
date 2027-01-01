@@ -35,9 +35,8 @@ A ChatGPT plan without Secure MCP Tunnel can only reach the server through a pub
 without authentication. Whoever learns the URL then holds every tool. `--read-only` limits the
 damage of that leak to reading: `tools/list` returns the two search tools only, and a call to a
 write tool is the `-32602 unknown tool` every unlisted name gets, with `--read-only` named in the
-message so a caller can tell the cause. It is a dispatch-table swap (`_READ_ONLY_METHODS`) whose
-two handlers both allow `_SEARCH_TOOL_NAMES` rather than deny the write tools, so a tool added
-later is unreachable here until it is named there.
+message so a caller can tell the cause. Both `tools/list` and `tools/call` allow only
+`_SEARCH_TOOL_NAMES`. A new tool stays unreachable here until added to that list.
 
 A URL holder can still read document excerpts and grow `telemetry.jsonl` with
 searches that pass the input check. A read-only search keeps no
@@ -48,12 +47,13 @@ can increase its `search count gap` in `engmem cost summary`. A missing telemetr
 another search can mask that difference (US-16, `contracts/output.md`, "Observed cost").
 Offering
 `engmem_read` there would hand a URL holder every published document whole, not the excerpts a
-search shows. `_handle_read_only_tools_call` passes `read_only=True`, which reaches
+search shows. `serve` binds `read_only=True` on `_handle_tools_call`, which reaches
 `search_report.compose` as `retain_versions=False, record_cost=False, name_drafts=False`
 (`contracts/gate1.md`, "Versioned citations"). The last keeps the `unsaved drafts also match`
 line off a read-only result (owner decision, 2026-10-12): it would name draft ids to a URL
 holder, who before saw only the `drafts: N` count, and point to an `engmem_read` this server
-does not offer. Only the search-only `/engmem` prompt is available. Requests for save
+does not offer. It also leaves a draft's path out of a `related:` line, and the server's stderr
+names no draft it has read (`contracts/output.md`). `prompts/list` returns only the search-only `engmem` prompt. Requests for save
 prompts return `-32602` before any publication workflow starts. A
 bridge stays a test setup. The tunnel is the supported way to limit who reads a store, and that
 limit is OpenAI's, not engmem's.
@@ -64,13 +64,12 @@ doctor call such a bridge not protected (`contracts/install.md`, "ChatGPT: which
 it protects"). Who may read is decided only by the bridge's own authorization, and the one
 supported bridge is OpenAI's Secure MCP Tunnel (owner decision D1, 2026-10-10).
 
-The tunnel's launch line does not add `--read-only`, and the server does not switch to it on its
-own. Who the tunnel lets in is decided by OpenAI, and engmem does not verify it; the owner
-checks it with `docs/remote-access.md`. A read-only default would not change who reads: every
-client the tunnel admits still searches the store. It would only take away the write tools
-(create a draft, complete it, record feedback) that the full cycle needs from the clients the
-owner meant to admit. An owner who wants a read-only connector appends `--read-only` to `--mcp-command`; the
-acceptance procedure for AC-19.2 does exactly that (`docs/remote-access.md`). The server cannot
+Since 0.7.0 the printed tunnel command includes `--read-only`. The server does not switch to
+it on its own. Who the tunnel lets in is decided by OpenAI, and engmem does not verify it; the
+owner checks it with `docs/remote-access.md`. The flag does not change who reads: every client
+the tunnel admits still searches the store. It withholds the write tools until the owner has
+decided that those clients may save. To enable them the owner removes `--read-only` from
+`--mcp-command`. The acceptance procedure for AC-19.2 keeps the flag. The server cannot
 tell whether it was spawned by `tunnel-client` or by a public bridge, since both speak stdio to
 it, so no behaviour here keys on the bridge.
 
@@ -84,10 +83,51 @@ Each invocation of `serve` captures the build before reading the first frame.
 An upgrade on disk therefore cannot relabel a running server. This fingerprint
 describes the package files at startup. It cannot attest to the process memory.
 
-The store key uses the resolved store path at request time, exactly as
-`capture show` does. Unavailable build or store identity is JSON null. No
-document scan, telemetry, delivery record, write probe or client path is needed.
-The public `--read-only` allowlist continues to exclude this diagnostic.
+The store key fingerprints the resolved root path, as in `engmem capture show`.
+An unavailable build is JSON null. No document scan, telemetry, delivery record,
+write probe or client path is needed. The public `--read-only` allowlist excludes
+this diagnostic.
+
+## Store binding and document writes
+
+Before reading the first frame, `serve` records the resolved root and its device
+and inode. Both server modes check the path and directory identity on every tool
+call, including searches and runtime checks. A moved, redirected or inaccessible
+root returns `isError` before the handler can read notes or log the request.
+Check the destination and restart the server. An initially absent root can still
+report its key. The first call that finds the directory at that same resolved
+path pins its identity. This check covers changes between calls. It cannot
+exclude a concurrent filesystem change during an operation.
+
+`engmem_create_draft`, `engmem_complete_draft` and `engmem_mark_superseded` accept
+`expected_store_key` as a string. Send the original task key on every call.
+A non-string including null is invalid params. A different or blank string
+returns `isError` before document access, including stale-version replies.
+A matching key leaves all ID, status, version and input checks in force.
+
+For compatibility the schemas allow omission. The server checks its local
+routing configuration on each omission. A nonempty registry must contain
+exactly one workspace pointing to the pinned store. The registry and the saved
+choice pass the same validation as in the CLI, so an invalid field, version, name,
+path or fallback requires a key, as does a redirected project root or a missing or
+redirected `sessions` directory. Without workspaces the effective environment, saved or
+default store must match, except that an absent unconfigured default leaves a
+server started with an explicit nonblank `--store` as the only store. A server that
+chose its store from a workspace, `--workspace NAME`, the environment or the saved choice
+gets no such exception, so removing that setting while it runs requires a key.
+A match compares the directory the operating system reaches through the configured
+path with the pinned one, not only the normalized path. An environment, saved or
+default path with a missing or inaccessible component therefore requires a key, even
+if normalizing `..` would name the pinned store. If neither path exists yet, the write
+reports the store as not found.
+A default that is not a directory, cannot be inspected or sits behind a dangling link
+is unavailable, not absent, and requires a key. Unreadable routing settings require a
+key. Each call checks again, so a repaired configuration needs no restart.
+This check reads settings only to establish compatibility. It never selects
+another store or imports the CLI failure reporter into the stdio server.
+The server cannot inspect a separate shell's configuration or retract text
+already sent. The [prompt check](prompt-templates.md#checking-the-store-before-sending-text)
+must happen on the client first.
 
 ## Tool descriptions: instructions, not reasons
 
@@ -139,6 +179,12 @@ Keep identifiers, the tool, store, scope, role and session attribution fixed.
 Only the query changes. Skip expansion on errors and exact searches. The
 agent judges relevance and makes the extra call. The server runs one search
 per call and does not send terms to a translation service.
+
+`engmem_read` states the load rule of the start templates: at most five unique ids across both
+searches, hits before their `related` documents, at depth 1. It says the limit is the agent's,
+because the server applies no quota of unique ids and serves a sixth one. A logged read, the sixth
+included, still counts toward observed cost. The search descriptions leave it
+out: a `--read-only` connection offers only those, and it cannot load a document.
 
 The write tools keep their refusal rules and the Reuse Log shape, although the save templates
 state them too. A prompt is optional for a client, so a model can call a tool with no template
@@ -392,7 +438,18 @@ stays `0600` for life.
 
 The three document tools' own rules (`engmem_record_feedback` writes no document, below):
 - `engmem_create_draft` never overwrites: fails if the target exists, including when another
-  creator takes the id while the call is running.
+  creator takes the id while the call is running. If the draft declares `supersedes`, the named
+  document must be the unique active record at exactly that version, with no other published
+  successor. Otherwise nothing is created. `engmem_complete_draft` repeats the check under the
+  predecessor's lock just before publishing, since that document can change after the create.
+  Copies that share an id but disagree still count as published successors. The refusal names
+  none of them. A conflict that does not involve the predecessor stops nothing.
+- A draft keeps the `supersedes` it was created with. Completion refuses content that drops it,
+  names another document or names another version, whatever the reason. A draft without the
+  field can still declare a replacement at completion. To move to a newer version, the agent
+  picks another id, confirms the new pair, then gets separate approval of the complete text, and
+  only then creates a new draft. The server compares text only and cannot tell whether the user
+  confirmed anything.
 - `engmem_complete_draft` requires the existing file to be `status: draft` and the new
   content to be `status: active` with a matching `id` — it can never touch an active or
   superseded document. It also requires `expected_version`, and the draft on disk to be that
@@ -615,9 +672,26 @@ CLI's, with every id escaped. No MCP tool reads finds back; a refusal lists the 
 
 An MCP-only client had no way to read a found document in full; `engmem_read` is that way, and
 the CLI's `engmem read` twin, both through `read_report.compose_read`. `id` must be a non-empty
-string, `role` one of the canonical roles and `session_id` a string when given, or the call is
-`-32602`; an unknown id, a cited version with no retained copy or a missing section is
-`isError`. `id` may be the `<id>@<version>` a `cite as` line names, and a draft is read marked
+string. Pass the draft id as a string in `session_id` when available. Omit both role fields
+for the whole document, use `role` for one canonical name, or pass a nonempty array
+of distinct canonical names in `roles`. The item schema references the `role` enum.
+
+For compatibility, the server treats a lone `role: null` as an omitted role.
+It delivers the whole document and records `role: null` in the cost row.
+A null `session_id` also counts as omitted. The server checks for both role
+keys before interpreting their values. Supplying both always gives `-32602`,
+even if either is null. The `roles` field and its elements cannot be null.
+A missing or blank id, an invalid type, a malformed list or an unknown role
+also gives `-32602`.
+
+For example, `{"id":"widget-cache","roles":["primer","decisions"]}` returns the
+primer and Decision Log in that order, with one header and one measured delivery.
+Missing roles are reported alongside available sections. No matching section,
+an unknown id or an unavailable cited version gives `isError` without a delivery.
+The server groups repeated empty-entities warnings on stderr except for the
+requested document, as in [CLI reads](output.md#search-load-warnings).
+
+`id` may be the `<id>@<version>` a `cite as` line names, and a draft is read marked
 as not reviewed (`contracts/output.md`, "Observed cost"). It writes no document: only
 its row in `<store>/cost.jsonl` and the retained copy of the version it delivered under
 `versions/` (none for a draft or a cited older version, whose copy already exists) (the search's `cite as` mechanism, `contracts/gate1.md`), paths fixed by the store. It reads the document the loader
@@ -631,8 +705,8 @@ with no document is `isError` and writes nothing. The description asks for figur
 reported, never an estimate; the line is marked `"reported_by": "client"`, and that marker is
 only as true as the caller.
 
-Both sit in the `_WRITE_TOOL_*` tables, which list every tool but the two searches, so neither is
-in `_SEARCH_TOOL_NAMES` and a `--read-only` server lists and runs neither.
+Both sit in the `_WRITE_TOOL_*` tables with the other four handlers. `engmem_runtime_info` is handled separately,
+before those tables. Neither is in `_SEARCH_TOOL_NAMES` and a `--read-only` server lists and runs neither.
 
 ### Publish before superseding
 
@@ -774,8 +848,11 @@ Limits, recorded rather than closed:
   `os.replace` is overwritten. That residual race is with writers outside the protocol, and
   closing it would need a compare-and-swap that the filesystem does not offer (see the
   rename-based alternative above).
-- `engmem_create_draft` does not take the lock and needs none: its publish step cannot
-  replace anything, and both rewriting tools refuse a document that does not exist.
+- `engmem_create_draft` takes no lock on its own document and needs none: its publish step
+  cannot replace anything, and both rewriting tools refuse a document that does not exist. When
+  the draft declares `supersedes`, create holds the predecessor's write lock from the version
+  check until the draft exists. No engmem writer that takes the lock can change the predecessor
+  in between. A lock held past the wait refuses the create. Hand edits bypass this lock too.
 - The lock relies on `mkdir` being atomic, which holds on local filesystems; a store on a
   network filesystem with weaker semantics is not a supported setup for concurrent writers.
 

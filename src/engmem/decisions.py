@@ -10,7 +10,11 @@ from dataclasses import dataclass
 import yaml
 
 from engmem.output import _escape_controls
-from engmem.spine import validate_doc_id
+from engmem.spine import compose_yaml, split_front_matter, validate_doc_id
+
+
+def active_state(confirmed: bool) -> str:
+    return "[active]" if confirmed else "[active, not confirmed as current]"
 
 
 @dataclass(frozen=True)
@@ -22,8 +26,8 @@ class Decision:
     filename: str
     document_status: str
 
-    def render(self) -> str:
-        state = f"[superseded] -> {self.successor}" if self.successor else "[active]"
+    def render(self, *, confirmed: bool = True) -> str:
+        state = f"[superseded] -> {self.successor}" if self.successor else active_state(confirmed)
         return (
             f"{self.id} {state} | sessions/{self.filename} [{self.document_status}]"
             f" | changed_at: {self.changed_at} | reason: {_escape_controls(self.reason)}"
@@ -88,18 +92,57 @@ def parse_decisions(
             raise ValueError(f"decisions[{index}]: {exc}") from exc
 
 
-def history(records: dict[str, Decision], start: str) -> Iterator[Decision]:
+def _leaves(node: yaml.Node) -> Iterator[yaml.Node]:
+    """The scalars and mappings of possibly nested lists, which an alias can make recursive."""
+    todo, seen = [node], set()
+    while todo:
+        node = todo.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, yaml.SequenceNode):
+            todo.extend(node.value)
+        else:
+            yield node
+
+
+def _fields(node: yaml.Node | None) -> list[tuple[yaml.Node, yaml.Node]]:
+    """Every key and value, repeated and merged ones included."""
+    if not isinstance(node, yaml.MappingNode):
+        return []
+    yaml.constructor.SafeConstructor().flatten_mapping(node)
+    return node.value
+
+
+def declared_ids(header: str) -> set[str]:
+    """The decision ids an invalid record declares, however malformed its `decisions` field is.
+    They only mark ids as ambiguous. Only a record whose every status is `draft` declares none."""
+    fields = _fields(compose_yaml(split_front_matter(header)[0]))
+    statuses = [value.value for key, value in fields if key.value == "status"]
+    if statuses and all(isinstance(s, str) and s.strip().casefold() == "draft" for s in statuses):
+        return set()
+    found = set()
+    for field in (value for key, value in fields if key.value == "decisions"):
+        for key, value in (pair for entry in _leaves(field) for pair in _fields(entry)):
+            if key.value == "id":
+                found.update(n.value for n in _leaves(value) if isinstance(n, yaml.ScalarNode))
+            elif not validate_doc_id(key.value):
+                found.add(key.value)
+    return found
+
+
+def history(successors: dict[str, str], start: str) -> list[str]:
+    """Every id connected to `start`, predecessors first. The links must not form a cycle."""
     predecessors = defaultdict(list)
-    for record in records.values():
-        if record.successor:
-            predecessors[record.successor].append(record.id)
-    current = records[start]
-    while current.successor:
-        current = records[current.successor]
-    pending = deque([current.id])
+    for name, successor in successors.items():
+        predecessors[successor].append(name)
+    current = start
+    while current in successors:
+        current = successors[current]
+    pending = deque([current])
     ordered = []
     while pending:
         name = pending.popleft()
-        ordered.append(records[name])
+        ordered.append(name)
         pending.extend(sorted(predecessors[name], reverse=True))
-    yield from reversed(ordered)
+    return ordered[::-1]

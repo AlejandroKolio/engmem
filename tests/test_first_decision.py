@@ -80,3 +80,9 @@ def test_quick_start_commands_recover_a_saved_reason_and_source(
     assert "cold start latency" in result
     assert "Source: WidgetCache.java" in result
     assert "## Landmines" not in result
+
+
+def test_first_save_asks_again_after_edits():
+    first_save = " ".join(GUIDE.split("### First save")[1].split("\n### ")[0].split())
+    assert "also approve the save" not in first_save
+    assert "After any edit, review the new preview and approve it separately" in first_save

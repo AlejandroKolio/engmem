@@ -114,10 +114,10 @@ class McpClient:
     """Records every line read from the child's stdout, so one teardown assertion covers the whole
     session, not just inspected calls."""
 
-    def __init__(self, store: Path, *flags: str) -> None:
+    def __init__(self, store: Path | None, *flags: str) -> None:
         assert ENGMEM_BIN.exists(), f"expected installed console script at {ENGMEM_BIN}"
         self.proc = subprocess.Popen(
-            [str(ENGMEM_BIN), "mcp", "--store", str(store), *flags],
+            [str(ENGMEM_BIN), "mcp", *(("--store", str(store)) if store else ()), *flags],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

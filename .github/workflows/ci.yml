@@ -34,12 +34,22 @@ jobs:
           version: latest-known
           enable-cache: true
 
-      - name: Run the test suite
+      - name: Test the current product wheel including CLI and MCP
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          uv run --locked --managed-python --python ${{ matrix.python-version }} --group dev
+          --no-editable --reinstall-package engmem
+          pytest -q -n 3 --dist=loadfile --durations=20 --basetemp="${{ runner.temp }}/pt"
+          --ignore-glob="tests/e2e/test_t1*.py"
+
+      - name: Test the offline T1 harness for frozen product 611b941
         env:
           TMPDIR: ${{ runner.temp }}
         run: >-
           uv run --locked --managed-python --python ${{ matrix.python-version }} --group dev
           pytest -q -n 3 --dist=loadfile --durations=20 --basetemp="${{ runner.temp }}/pt"
+          tests/e2e -o "python_files=test_t1*.py"
 
   runtime-dependencies:
     # engmem's runtime is pyyaml and markdown-it-py, nothing else. A dev-only tool

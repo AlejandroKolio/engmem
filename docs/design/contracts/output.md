@@ -66,37 +66,44 @@ with `### ` would be indistinguishable from a real hit header.
 
 ## The line explaining a trim must survive the trim
 
-`_trim_to_bytes` cuts from the end, and the withheld-count line ("N more document(s) matched
-below the top 3") is the one line whose whole purpose is to be read when the output was cut,
-so appending it to the block list put it first in line to be cut. `_rendered` reserves its
-bytes before trimming and appends it afterwards; both renderers go through it, so the search
-and `--role` paths cannot drift apart on a rule that only shows up under a full store.
+Word, exact and role searches on both channels have **3968 UTF-8 bytes** for
+ranked text. `_rendered` subtracts `SCOREBOARD_RESERVE` (128) from
+`MAX_OUTPUT_BYTES` (4096) and reserves the withheld count and its separator
+when applicable. The count describes matches below the selection cutoff.
+It does not count blocks lost to trimming.
 
-The ranked section has 3968 UTF-8 bytes available. `_rendered` subtracts
-`SCOREBOARD_RESERVE` (128) from `MAX_OUTPUT_BYTES` (4096), then reserves the
-withheld count and its separator when applicable. The marker
-`[output trimmed to fit 4 KB]` is part of the budget. The withheld count describes
-matches below the selection cutoff, independently of any block lost to trimming.
-Miss messages follow their own short rendering paths.
+`_fit_blocks` stops at the first overflow. It makes room for
+`[output trimmed to fit 4 KB]` by dropping whole trailing lines. A first line
+too large to fit leaves only the marker and any reserved footer. A redirect
+chain is one line, so a cut cannot leave a partial ID or a broken chain.
+The renderer keeps each surviving line's source alongside its text.
 
-**Keep the budget on the ranked section.** The 128-byte reserve is an allowance.
-`compose` preserves the store summary (including failed loads), scan diagnostics,
-version references or retention warnings, matching draft notices, and any logging or
-attribution notes that apply. These lines can exceed the reserve even when no
-warnings occur. A `cite as` reference identifies a retained version. Selection happens
-before trimming, so a reference can survive the loss of its hit block. No reference
-is issued for a failed retention. Keep the warning that explains the missing version.
-A shared hard limit would require a separate representation for overflow. Clipping
-the assembled message could silently hide missing sources or incomplete reads.
+The complete response has a ceiling of **8192 UTF-8 bytes**. All lines outside
+the ranked text share **4224 additional bytes** (`MAX_EXTRA_BYTES`), including
+their newlines. The allowances are independent so a long list of related paths
+cannot crowd out an unfinished replacement.
 
-The CLI prints the text with a final line ending. Count diagnostics separately when
-a client consumes stderr too. MCP returns the text in `content[0].text`. Its UTF-8 byte
-count excludes JSON escaping, framing and the server's stderr. Neither transport has
-a 4096-byte ceiling on the full search response.
+| Content | Bytes | When details do not fit |
+| --- | ---: | --- |
+| Scan problems | 256 | Omit paths but keep the cause of an incomplete stray scan, such as `cannot list directory for stray documents`. An unlistable `sessions/` also has an unknown document count. |
+| Load failures, conflicts, unconfirmed status and stray files | 640 | Keep whole lines and warn about omitted diagnostics. |
+| Unfinished replacements and decision status | 1152 | Keep whole warnings and flag the uncertainty. Run `engmem doctor --integrity` for details. |
+| Version references | 1024 | Reserve space for whole keys before retaining copies. Prefer blocks over related paths and report omitted versions. |
+| Write failures | 512 | Name the affected records and suggest checking store access. |
+| Matching drafts | 320 | Name up to five IDs and count the rest. If the line overflows, announce the matches without IDs. |
+| Store summary, recovery hint and attribution or sensitive-input warning | 320 | These fixed messages always fit. |
 
-The `unsaved drafts also match` line (`contracts/scoring.md`, "Drafts that also match")
-names at most `DRAFTS_NAMED_MAX` (5) ids and then `+N more`. This limits the number
-of names, leaving their encoded size dependent on the ids.
+Narrow the query to find other matches. For a known ID, search by its full ID
+or use `engmem read <id>` (MCP `engmem_read`). On read-only MCP use
+`engmem_search` with the full ID. A writable read can supply a
+citation omitted by the search. Use `engmem read <id>@<version>` for the exact
+copy behind an issued citation. CLI `--all-warnings` expands load warnings
+on stderr. It does not expand the ranked text or the citation line.
+
+The CLI adds a final line ending. MCP returns the text in `content[0].text`.
+Both ceilings exclude stderr, JSON escaping and transport framing.
+`context_bytes` measures only the ranked text. A successful cost row measures
+the entire response after all omissions and warning summaries.
 
 ## Repository links in ordinary scoped results (US-09)
 
@@ -215,8 +222,8 @@ asks whether a search named a record, so the row records that answer instead of 
   row has it. A row with neither names nothing. If the stored query was truncated,
   an ID ending exactly at the cut has no proven right boundary and does not count.
 - This holds in daily and research mode and for both channels, the search-only MCP server
-  included. Keeping `versions/` copies does not depend on it: a shown document is retained
-  before the row is written, and still when the row cannot be.
+  included. On writable searches the engine retains the versions selected for citation
+  before writing the row. Telemetry failure leaves those copies intact.
 
 The caller still types `session_id` and the scope's repository names, and the row keeps both.
 The names are capped, since every reader of `telemetry.jsonl` reads every line; `session_id` is
@@ -274,6 +281,15 @@ Both MCP search tools write this to server stderr, including in read-only mode.
 engmem-mcp: entities is empty in 100 files (e.g. 5000-item.md). Use CLI --all-warnings.
 ```
 
+A read-only server's stderr does not name a draft it has read (`search_report.conceal_drafts`).
+For files sharing an id it keeps the published names and the id beside `an unpublished copy`
+(or `N unpublished copies`). When every copy is a draft the line is
+`duplicate id in N unpublished copies`, or `N identical unpublished copies`, without the id.
+Any other warning about a draft reads `an unpublished draft: entities is empty` or
+`an unpublished draft: document warning`, and a summary whose example would be a draft says
+`e.g. an unpublished draft`. Strict load errors stay generic. A file that cannot be parsed has
+no known status, so its name stays. `doctor --integrity` names the files to the store's owner.
+
 Each request counts anew, even when the server reuses parsed documents. Neither
 line enters the ranked text, the JSON-RPC response or the recorded delivery size.
 The summary does not impose a byte limit on stderr.
@@ -282,7 +298,12 @@ For individual warnings, repeat the CLI search with `--all-warnings` against the
 store and scope. This runs a fresh search with the usual side effects and lists
 eligible warnings in load order. Strict filtering and generic wording still apply.
 CLI `--semantic` uses the same warning rules and requires a complete store scan.
-Other commands and MCP tools retain their existing diagnostics. The loader keeps
+
+`engmem read` and `engmem_read` group only other files' empty-entities warnings.
+The requested document keeps its own message, even for a versioned reference or
+when its filename differs from its id. Load errors and all other warnings stay
+individual. Repeat the CLI read with `--all-warnings` for full stderr details.
+This is a new delivery if successful. Other commands keep their diagnostics. The loader keeps
 the full list in `LoadResult.warnings` in every mode.
 
 ## Records without a winner
@@ -299,13 +320,19 @@ the ranked result, on stdout and in the MCP text alike, and never picks one:
   such a record says `successor status not confirmed` and shows no block.
 
 A search prints a line only when its query matches one of the withheld records
-(`scoring.matching_withheld`), or when a redirect ends at a conflicting id. A strict search
-considers only the records its scope admits, and names only their files; a copy elsewhere is
-`a copy outside this scope`. A read-only server skips conflicts between drafts alone.
+(`scoring.matching_withheld`), or when a visible redirect ends at a conflicting id. A redirect stops at
+the first record that is not superseded, so a `superseded_by` stated by a draft prints no line.
+Superseded copies
+that differ count as a match too: the search names the conflict, as `read` does, and follows
+neither `superseded_by`. A strict search considers only the records its scope admits, and names
+only their files; a copy elsewhere is `a copy outside this scope`. A read-only server never
+names a draft's file here, whether the query or a redirect led to the id: beside published
+copies it is `an unpublished copy`, and a conflict between drafts alone prints no line.
 
 Byte-identical copies are one record. The search that shows it adds one
-`note: <id> has identical copies` line. `doctor --integrity` still reports them, since a
-replacement would change only one file. They block neither a publication nor `history`.
+`note: <id> has identical copies` line. `engmem conflicts` keeps the record in its pairs and
+candidates and adds the same note when it shows one. `doctor --integrity` still reports them,
+since a replacement would change only one file. They block neither a publication nor `history`.
 
 Like the stray-file note, these lines sit outside `context_bytes` and the telemetry row.
 The failed-load count includes every copy of a conflicting id.
@@ -315,51 +342,110 @@ The failed-load count includes every copy of a conflicting id.
 `record_state.py` composes these lines once, for search and `read` on both channels. They
 never write a file.
 
-- **`replacement not finished: <old> -> <new> (<reason>)`** `<new>` declares `supersedes:
-  <old>@<version>`, but `<old>` does not name it back. The reason is the one
-  `doctor --integrity` gives (`publication_graph.pending_replacements`): pending, stale
-  version, competing replacements, an unpublished side, a missing predecessor. Neither
-  record is ranked differently. The line asks for a review of both and points to
-  `doctor --integrity`, which prints the recovery command when one is safe.
+- **`replacement not finished: <old> -> <new> (<reason>)`** When `<new>` declares
+  `supersedes: <old>@<version>` and `<old>` does not name it back, the reason comes
+  from `publication_graph.pending_replacements`, as in `doctor --integrity`. Each
+  forward link uses the same strict metadata parser and publication checks as
+  `doctor --integrity`. If either endpoint fails parsing, the pair gets one
+  `cannot verify replacement metadata` warning. This includes duplicate replacement
+  fields, a mismatch between ID and filename, and a non-string `supersedes` value.
+  A claim that names a valid predecessor ID but lacks a version also gets this warning.
+  Warnings leave ranking unchanged and direct the reader to `doctor --integrity`
+  for details.
 - **`decisions in <id>: superseded: <old> -> <new>; active: <id>`** An active record can hold
   replaced decisions. If its `decisions` list fails validation the line says it cannot be
   verified. A read of an earlier cited version omits it, since the list describes the
   current file.
 - **`current record: <id>`** or **`no current record: <why>`** `read` only, for a superseded
-  record. Only a chain whose every link is finished and which ends at an active record gives
-  a current one.
+  record. A current record requires a chain that ends at a usable active record and has no
+  blocking replacement problem. This check also applies when reading a retained version. The body
+  and citation still belong to the requested version.
 
-A search prints the first line when the result shows or redirects through either side, and the
-second for each record it cites. A strict search replaces an ID outside its scope with
-`a record unavailable in this scope`, uses a reason without IDs, and leaves out the successors
-of replaced decisions. A read-only server skips claims made by drafts.
+For each record read, shown or reached by a search redirect, follow `superseded_by` links on
+superseded records and unfinished claims in both directions. Report each unfinished pair
+once, including competing claims. Only a confirmed forward link redirects a reader.
+If A points to B and draft C declares `supersedes: B@<version>`, search and read warn
+about B -> C. Reading A still reports `current record: B`. The same applies to a draft
+that names an earlier version of A. Both document and decision history keep the
+published chain confirmed. Querying the draft's own history still reports its open claim.
 
-The lines follow the ranked text and sit outside its output budget, so trimming never drops
-them. Files are read again only when some claim looks unfinished or a delivered record has
-`decisions`.
+This exception requires a valid draft ID, a published predecessor, no `superseded_by`
+on the draft and no replacement link pointing to the draft. A published record that
+claims the draft as its predecessor therefore blocks confirmation. So do broken links
+and competing publications. Once C is active but B still names no successor, all three
+records warn that neither B nor C is confirmed. Reading A reports `no current record`.
+Once B points to C, reading A or B identifies C as current, even though linking B
+changed its version.
+
+To check whether a draft stands alone, use both `supersedes` and `superseded_by`
+from the loaded documents, including conflicting copies and records that fail strict
+link validation. Every explicit scalar reference in a top-level replacement field
+counts, even if a later occurrence of the same key names another ID or is empty.
+Repeated keys fail strict validation. Their references can prevent confirmation
+but cannot establish a replacement. Values in nested fields, other metadata and
+the document body do not count. A reference to the draft can block confirmation
+even when its source is outside the search scope. This check neither follows the
+hidden link nor reveals the source ID.
+
+When different files share C's ID, check each non-draft copy within the search scope.
+If any such copy claims B, warn once about B -> C and withhold the current record.
+The warning names the shared ID without choosing a copy or displaying its text or path.
+Traversal stops at that ID, so claims by different copies cannot join unrelated chains.
+Byte-identical copies still count as one record.
+
+A search lists decisions for each record it cites. A strict search stops at the scope
+boundary, replaces an excluded ID in a warning with `a record unavailable in this scope`,
+uses a reason without IDs, and leaves out the successors of replaced decisions.
+Even without a strict repository scope, read-only MCP skips claims by drafts and omits
+IDs from the reason. In the pair itself it shows only loaded, non-draft IDs. It uses
+`a record unavailable in this scope` for drafts and for IDs it cannot verify, including
+missing predecessors.
+
+Search reserves a separate allowance for these lines. If details overflow, the summary
+warns that current status is unconfirmed. Reads keep the full details.
+Replacement and decision checks use the header and body from the same store load,
+without reopening session files. The header preserves repeated YAML keys. Version checks
+use a digest of the original bytes, including any BOM and original line endings. Strict
+link checks do not change how an unlinked legacy document loads, ranks or reads.
 
 A `related` link to a superseded record names its successor, and adds `draft`,
-`status not confirmed` or `itself superseded` when that successor is not current.
+`status not confirmed` or `itself superseded` when that successor is not current. On a
+read-only server a link that leads to a draft, directly or through its predecessor, keeps the
+id and `draft` and leaves out the path, which would name the draft's file.
 
 ## One composed result for both channels
 
-For searches that pass the [input check](#sensitive-input),
-`search_report.compose` builds the whole stdout of a search once: the unlistable-`sessions/` line,
-stray-scan warnings, the ranked result, the stray note, the `cite as` line and any
-`version ... not retained` notes (US-13, `contracts/gate1.md`, "Versioned citations"), the
-scoreboard, the telemetry note, any `cost not recorded` note and the channel's unattributed note,
-in that order (a store refusing two or more of those records gets one folded note after the
-scoreboard instead of each one's own, "One note for an unwritable store", below), and it writes
-the one telemetry row and the one `cost.jsonl` row ("Observed cost", below). The `cite as` line is
-housekeeping like the stray note: it is outside `render_result`'s text, so `context_bytes` and
-every rendered-result test are unchanged by it.
+`search_report.compose` places scan problems first, followed by the ranked
+result, the recovery hint if trimmed, load and integrity diagnostics, citations
+and retention warnings, matching drafts, the scoreboard, write failures and the
+channel's attribution note. A store refusing multiple writes gets one folded
+note after the scoreboard. Each optional part follows the allowances above.
+
+For input that passes the [input check](#sensitive-input), the composer attempts
+one telemetry row and, on writable searches, one cost row. Sensitive input
+gets a warning in place of the attribution note and neither log entry.
 
 The CLI prints the composed text. Both MCP search tools return it in the tool
 result, with channel-specific attribution instructions (AC-09.4).
 
-On writable searches, `_shown_docs` selects active hits, displayed active successors
-and active targets of related paths, or just the active role hits for role output.
-Selection precedes the final byte trim, so a citation can survive a cut block.
+The final render (`Ranked`) supplies the IDs for both channels. It tracks the
+source of each block, redirect and related path without looking for ID strings
+in snippets. An active block counts when its complete header survives, even if
+some later lines were cut. A related path counts only if its entire line survives.
+
+| Evidence in the final ranked text | Telemetry `surfaced` and eligibility for session feedback | Eligible for a version on writable search |
+| --- | --- | --- |
+| Hit, role or successor header | Yes | Yes |
+| Redirect line | The source and each resolved successor | Only through a separate visible block or related path |
+| Related path alone | No | Its active target |
+| Older-note label, diagnostics or ranking candidate alone | No | No |
+
+Deduplicate `surfaced` in display order. `named` can only contain IDs in that list.
+`hits` remains the candidate ranking (role-filtered for role search). Neither
+`hits` nor a retained copy can authorize feedback. An empty `surfaced` list
+records a miss. The feedback reader continues to use the IDs logged by each
+attributed search. Historical rows carry no evidence to reconstruct past trims.
+
 Cite each retained version once. Its ID and version refer to the original document
 bytes even when strict search shows only some repository links. A strict search
 never retains an excluded target or removes copies from earlier calls.
@@ -404,7 +490,7 @@ and ranks them after every reliable find; the renderer only says so, in the same
 - For a partial compound name the line lists only the words that counted toward a reliable
   match. It must not repeat a missing identifier. Otherwise a reader checking the visible
   result for query terms can mistake the warning itself for evidence from the document.
-- When every hit and every redirect shown is a weak candidate (`only_weak_shown`), the result
+- When every selected hit and redirect is a weak candidate (`only_weak_shown`), the result
   opens with `prior context: no reliable match — only weak candidates below`
   (`NO_RELIABLE_MATCH`), directly under the `scope:` line of a scoped search and the `role:`
   line of a role search, the way `none found` sits under them. With any reliable find shown there is no such line: the reliable blocks
@@ -420,7 +506,7 @@ and ranks them after every reliable find; the renderer only says so, in the same
 
 The telemetry row says it too. A row carries `"weak_only": true`, right after `result`, when the
 result was shown and every hit and redirect shown was a weak candidate; a role search's row
-carries it when every role hit kept is weak. Any other row carries no `weak_only` key at all, so
+carries it when every visible role hit is weak. Any other row carries no `weak_only` key at all, so
 an ordinary row has the keys of one written before US-14 (owner decision D3, 2026-10-09, which
 also ratifies the field as an exception to the §9 measurement freeze). Its values are not always
 the same: `context_bytes` and `context_tokens_estimate` measure the rendered result, which now
@@ -452,7 +538,8 @@ for byte what they were, and nothing on the Gate 1 side reads the new file. Sinc
 `gate1.py`, `gate1_report.py` and the store-wide summary still do not. Each line carries
 `ts`, `op_id` (a fresh uuid4 hex), `op`, `session_id` (explicit `null` when unattributed) and
 `channel`. `search` and `read` add `bytes`; `read` also adds `doc_id` and `role` (`null` for a
-whole document). `baseline` adds `tokens`, `seconds`, `call_id` and `"reported_by": "client"`.
+whole document, otherwise the requested names in order, comma-separated without
+spaces, including any missing roles). `baseline` adds `tokens`, `seconds`, `call_id` and `"reported_by": "client"`.
 Lines are appended the way `feedback.jsonl` and `telemetry.jsonl` are, through
 `confined.append_line`: a line torn by an interrupted write is closed first, so it never
 swallows the next one, and the file is never written through a link (`contracts/runtime.md`,
@@ -473,11 +560,18 @@ figure or no session) is counted as unreadable and named, as `summarize` does fo
 There are no lines older than this file, so a line without `op_id` is malformed, not legacy.
 
 **Reads go through `engmem read`.** Before US-16 an agent opened a found document as a file,
-and engmem never saw it. `engmem read ID [--role ROLE] [--session S]` and the MCP tool
-`engmem_read` (`read_report.compose_read`, one composition for both channels) deliver a
-document's body, or only its sections of one role, under a `document:` header naming its
-status and, when superseded, its successor. An unknown id, an unknown role and a document with
-no section of that role are refused, and a refused read delivers nothing and writes no row.
+and engmem never saw it. `engmem read ID [--role ROLE]... [--session S]` and
+`engmem_read` use `read_report.compose_read` to deliver the body under one `document:`
+header naming its status and, when superseded, its successor. Repeat `--role` or
+pass MCP `roles` to select sections. Each `section role:` block contains every
+matching section in document order. The blocks follow request order. One store
+load and one split of the selected body give all blocks the same version,
+citation policy and session. The response counts as one delivery.
+
+An absent role gets a `note:` in its place if any requested role is present.
+The note counts toward delivered bytes. If all requested roles are absent, the
+error names each one. An unknown id, unknown role or duplicate role also fails.
+A refused read delivers nothing and writes no row.
 
 `ID` is a bare id or the `<id>@<version>` a search or read cites. Before 2026-10-11 the
 reference was refused as an unknown id, so an agent had to cut the version off by hand. An id
@@ -495,9 +589,9 @@ not reviewed at save, not a recorded decision, nothing to cite. There is no `cit
 nothing is retained, so a draft never becomes a Reuse Log reference this way. A search names the
 drafts that match it (`contracts/scoring.md`, "Drafts that also match"). Control characters other
 than a line break and a tab are escaped, as in a search result. After the text comes the read's
-own `cite as (Reuse Log prior-doc): <id>@<version>` line, through the same
-`search_report.cite_lines` a search uses (a cited older version is cited as asked, from the
-copy it was read from): the document's bytes are retained under `versions/`
+own `cite as (Reuse Log prior-doc): <id>@<version>` line, through
+`search_report.cite_lines` and the same retention logic as search. A read of an older version
+cites the requested copy. The document's bytes are retained under `versions/`
 first, and a copy that cannot be kept prints the same `note: version of ... not retained` line
 instead (coordinator decision D4, 2026-10-09, ARCH-001). The version is that of the whole
 document file even for a `--role` read, so a quote from any section is checked against one
@@ -578,9 +672,8 @@ sentence that runs past the excerpt's two lines keeps its snippet.
 The trim can separate the two. The primer line comes after all the section lines, and the renderer
 cuts at a line boundary, so it can keep a `(shown below)` line and cut the primer line it
 points at. The snippet's words would then be gone, and the line would say they are there.
-`render_search_results` checks the trimmed text (`_orphaned_block`): when the last block it kept
-has a `(shown below)` line and ends on a section line, that block's section lines get their own
-snippets back (`_with_snippets`), and the result is trimmed again. Only those lines are
+When the final block has a `(shown below)` line and ends on a section line,
+`_partial_block` restores the snippets (`_with_snippets`) and trims the block again. Only those lines are
 rewritten, so no git call runs a second time for the block's `snapshot:` line. The blocks above
 it are whole, so their primer lines are there. The rewritten block is the block as it was before
 this change, so the trim keeps at least what it kept then. The excerpt stays below the section
@@ -690,9 +783,9 @@ The repositories are part of the subject because an unscoped search, the daily d
 replace the best match without the reader seeing why. Notes of one date keep the best-ranked
 one. The shown note keeps its own score, matched words and tier.
 
-The older notes get no block and no `path:` line, and none of their text is shown, so none of
-them gets a `cite as` reference or a retained version (`search_report._shown_docs`, both
-channels); `engmem read <id>` still opens any of them and cites its own version. An id named
+The older notes get no block or `path:` line. The older label alone supplies no
+`cite as` reference or retained version. `engmem read <id>` still opens any of them
+and cites its own version. An id named
 only on the older line is not in `surfaced_ids`, so it is not a find: a session that reads one
 lists it on the summary's `read, not surfaced:` line, which says no search showed it as a result
 or a redirect, never that no search showed it (`contracts/gate1.md`). A redirect whose chain ends
@@ -744,7 +837,7 @@ won a place gets a redirect. Follow `superseded_by` until the chain ends.
 For example, `old-note: superseded by mid-note → new-note` leads to
 `### new-note (successor)` when the last record is active. Show its block once
 even when several redirects end there. Include the redirect and each resolved
-successor in `surfaced_ids`.
+successor in `surfaced_ids` when the whole redirect line survives trimming.
 
 Ordinary search resolves every step against the whole store. A missing target
 appears as `<id> (successor not in store)`. Strict search stops before any
@@ -782,10 +875,10 @@ two or more of the records failed because writing was refused — a `PermissionE
 recorded, so a quote from them can only be checked against the current text (<the first
 refusal>)`
 
-It names only the records that were refused, in that order, and every document whose version was
-refused, once; the quote clause comes with them. "Refused writing", not "not writable": a
-read-only `telemetry.jsonl` and `cost.jsonl` in a store whose `versions/` still takes copies fold
-too. A record that failed any other way (a directory where `telemetry.jsonl` should be, a
+When the details fit, the folded note lists the refused records in that order and
+names each affected document once. It also explains how to check a quote.
+The same rule applies when `telemetry.jsonl` and `cost.jsonl` are read-only
+but `versions/` still takes copies. A record that failed any other way (a directory where `telemetry.jsonl` should be, a
 `versions` that is not a plain directory) keeps its own line, and one refused record alone is not
 folded: under `engmem mcp --read-only` the search writes telemetry only, so an unwritable store
 still prints `note: telemetry not recorded (...)` and nothing more. A Windows sharing violation
@@ -799,10 +892,6 @@ included, the folded one too (`search_report._assemble`). `engmem read` is not f
 a version and a cost row, and prints a note for each that fails.
 
 ## Known limits
-
-`surfaced_ids` reports what the renderer *selected*, not what survived the trim, so a trimmed
-run can log an id the reader never saw. Telemetry reads it as "prior context surfaced", which
-over-counts in exactly the runs where the output was too long.
 
 `_selected` admits a redirect only when it ranks strictly before the last shown hit, or the
 best-ranked member of the last shown near-duplicate group, on `(weak, -score)` (`_rank`): a

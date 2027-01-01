@@ -18,8 +18,9 @@ from engmem import confined
 from engmem.gate1 import NONE_LINE, reuse_log_rows
 from engmem.output import _escape_controls
 from engmem.read_report import _escape_body, not_found_message
+from engmem.scoring import repo_key
 from engmem.sections import SectionSpan, h2_spans
-from engmem.spine import DOC_ID_RE, Doc, LoadResult, load_yaml, split_front_matter, stated
+from engmem.spine import DOC_ID_RE, Doc, LoadResult, linked_repos, load_yaml, split_front_matter, stated
 from engmem.staging import commit_new, discard, stage, version_of
 from engmem.versions import split_reference
 
@@ -272,10 +273,19 @@ def _redact_value(value, redact: Callable[[str], str]):
     return value
 
 
+def _colliding_repos(doc: Doc, patterns: _Patterns) -> set[str]:
+    owners: dict[str, set[str]] = {}
+    for name in [*linked_repos(doc), *(doc.verified_at or ())]:
+        masked = _redact(patterns, name, lambda _: "repo", [])
+        owners.setdefault(repo_key(masked), set()).add(repo_key(name))
+    return {key for group in owners.values() if len(group) > 1 for key in group}
+
+
 def _front_matter(
-    raw: dict, patterns: _Patterns, excluded: list[Excluded]
+    doc: Doc, raw: dict, patterns: _Patterns, excluded: list[Excluded]
 ) -> dict:
     kept: dict = {}
+    collisions = _colliding_repos(doc, patterns)
     for key, value in raw.items():
         if not stated(raw, key):
             continue
@@ -288,6 +298,18 @@ def _front_matter(
             )
             excluded.append(Excluded(where, f"field cut, {reason}", _shown(value)))
             continue
+        if name in ("covers_files", "verified_at") and isinstance(value, dict):
+            valid = doc.covers_files if isinstance(doc.covers_files, dict) else {}
+            by_repo = {}
+            for owner, entry in value.items():
+                key = repo_key(owner) if isinstance(owner, str) else ""
+                if key in collisions:
+                    excluded.append(Excluded(where, "ambiguous masked repository", f"{owner!r}: {entry!r}"))
+                elif name == "covers_files" and (entry is None or valid.get(key) != entry):
+                    excluded.append(Excluded(where, "invalid coverage", f"{owner!r}: {entry!r}"))
+                else:
+                    by_repo[owner] = entry
+            value = by_repo
         kept[name] = _redact_value(
             value, lambda text, where=where: _redact(patterns, text, lambda _o: where, excluded)
         )
@@ -344,7 +366,7 @@ def prepare_export(store: Path, result: LoadResult, doc_id: str) -> Export:
     patterns = _pattern(ids, titles, doc.title.strip(), doc.id, _home_paths(store))
 
     fields: list[Excluded] = []
-    kept = _front_matter(raw, patterns, fields)
+    kept = _front_matter(doc, raw, patterns, fields)
     header = ""
     if kept:
         dumped = yaml.safe_dump(

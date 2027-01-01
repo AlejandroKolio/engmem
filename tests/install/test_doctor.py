@@ -22,6 +22,7 @@ from support.home import (
     LEGACY_TRIGGER_RULE,
     PRE_CAPTURE_TRIGGER_RULE,
     PRE_EXPANSION_TRIGGER_RULE,
+    PRE_READ_LIMIT_TRIGGER_RULE,
     SESSION_TRIGGER_RULE,
     claude_desktop_config_path,
 )
@@ -59,7 +60,8 @@ def _subjects(lines: list[str]) -> set[str]:
 def _desktop_entry(home: Path, command: str, store: Path | None, *options: str) -> Path:
     path = claude_desktop_config_path(home)
     path.parent.mkdir(parents=True, exist_ok=True)
-    args = ["-m", "engmem.cli", "mcp", *options]
+    launch = ["mcp"] if command == "engmem" else ["-m", "engmem.cli", "mcp"]
+    args = [*launch, *options]
     if store is not None:
         args.extend(["--store", str(store)])
     path.write_text(json.dumps({"mcpServers": {"engmem": {"command": command, "args": args}}}),
@@ -329,7 +331,7 @@ def test_mcp_repair_preserves_the_client_route(home, tmp_path, capsys, route):
     if route == "workspace":
         assert main(["workspace", "create", "work", "--store", str(pinned)]) == 0
     if route != "absent":
-        path = _desktop_entry(home, str(tmp_path / "gone"), pinned if route == "store" else None)
+        path = _desktop_entry(home, str(tmp_path / "gone" / "python"), pinned if route == "store" else None)
         if route == "workspace":
             config = json.loads(path.read_text(encoding="utf-8"))
             config["mcpServers"]["engmem"]["args"] += ["--workspace", "work"]
@@ -418,8 +420,9 @@ def test_user_owned_codex_command_needs_a_hand_edit(home, monkeypatch, capsys, p
     config = home / ".codex" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
     args = ["-m", "engmem.cli", "mcp"] if python_entry else ["mcp"]
+    command = "python" if python_entry else "missing-synthetic-command"
     config.write_text(
-        f'[mcp_servers.engmem]\ncommand = "missing-synthetic-command"\nargs = {json.dumps(args)}\n',
+        f'[mcp_servers.engmem]\ncommand = "{command}"\nargs = {json.dumps(args)}\n',
         encoding="utf-8",
     )
 
@@ -700,6 +703,7 @@ def test_a_missing_or_unreadable_mcp_entry_is_an_error(home, tmp_path, capsys, c
     [
         pytest.param(PRE_CAPTURE_TRIGGER_RULE, "warning", id="before-capture"),
         pytest.param(PRE_EXPANSION_TRIGGER_RULE, "warning", id="before-expansion"),
+        pytest.param(PRE_READ_LIMIT_TRIGGER_RULE, "warning", id="before-read-limit"),
         pytest.param(LEGACY_TRIGGER_RULE, "warning", id="earlier-wording"),
         pytest.param(SESSION_TRIGGER_RULE, "warning", id="any-task-wording"),
         pytest.param(ENGINEERING_TRIGGER_RULE, "warning", id="draft-in-every-mode-wording"),
@@ -1240,7 +1244,7 @@ def test_workspace_entry_resolves_but_mismatched_runtime_is_not_read(home, tmp_p
 
 
 @pytest.mark.parametrize("args", [
-    ["mcp", "--store"], ["mcp", "--store", 42],
+    ["-m", "engmem.cli", "mcp", "--store"], ["mcp", "--store", 42],
     ["-m", "engmem.cli"], ["-m", "engmem.cli", "search", "mcp"],
 ])
 def test_broken_launch_arguments_do_not_fall_back_to_cli_logs(home, tmp_path, monkeypatch, capsys, args):
@@ -1262,7 +1266,7 @@ def test_broken_launch_arguments_do_not_fall_back_to_cli_logs(home, tmp_path, mo
 def test_read_only_server_repairs_preserve_the_launch_mode(home, tmp_path, capsys):
     selected, pinned = tmp_path / "selected", tmp_path / "pinned"
     (selected / "sessions").mkdir(parents=True)
-    path = _desktop_entry(home, str(tmp_path / "gone"), pinned)
+    path = _desktop_entry(home, str(tmp_path / "gone" / "python"), pinned)
     config = json.loads(path.read_text(encoding="utf-8"))
     config["mcpServers"]["engmem"]["args"].append("--read-only")
     path.write_text(json.dumps(config), encoding="utf-8")
@@ -1281,7 +1285,7 @@ def test_unknown_workspace_in_client_config_is_an_entry_error(home, tmp_path, ca
     personal = tmp_path / "personal"
     (personal / "sessions").mkdir(parents=True)
     path = _desktop_entry(home, sys.executable, None)
-    entry = {"command": sys.executable, "args": ["mcp", f"{flag}=unknown"]}
+    entry = {"command": sys.executable, "args": ["-m", "engmem.cli", "mcp", f"{flag}=unknown"]}
     path.write_text(json.dumps({"mcpServers": {"engmem": entry}}), encoding="utf-8")
     code, lines = _doctor(capsys, "--agent", "claude-desktop", "--store", str(personal))
     assert code == 1
@@ -1411,3 +1415,206 @@ def test_doctor_warns_when_another_profile_owns_the_skills(home, tmp_path, shell
     _, lines = _doctor(capsys, "--agent", "codex")
     [warning] = _with(lines, "warning", "shared skills")
     assert "engmem install --agent codex" in warning
+
+
+@requires_permission_enforcement
+@pytest.mark.parametrize("directory", [
+    ".copilot/skills", ".codex", "Library/Application Support/Claude",
+    ".claude/commands", ".agents/skills",
+])
+def test_doctor_requests_an_agent_when_discovery_is_denied(home, tmp_path, capsys, directory):
+    _install("codex", tmp_path / "notes", capsys)
+    blocked = home / directory
+    blocked.mkdir(parents=True, exist_ok=True)
+    with fs.without_access(blocked, restore_mode=blocked.stat().st_mode & 0o777):
+        code = main(["doctor"])
+    out, err = capsys.readouterr()
+    assert code == 2 and "--agent" in out
+    assert not err and "error: template:" not in out
+
+
+def _discovery_config(home: Path, agent: str) -> Path:
+    return claude_desktop_config_path(home) if agent == "claude-desktop" else home / ".codex/config.toml"
+
+
+def _assert_choice_required_before_probes(capsys, monkeypatch, config: Path, cause: str) -> None:
+    with monkeypatch.context() as probes:
+        for probe in ("_write_probe", "_run_bounded"):
+            probes.setattr(f"engmem.doctor.{probe}", lambda *_: pytest.fail("probe before the choice"))
+        code = main(["doctor"])
+    out, err = capsys.readouterr()
+    assert code == 2 and not err
+    [line] = out.splitlines()
+    assert line.startswith("error: engmem doctor: ") and "--agent" in line
+    assert str(config) in line and cause in line
+    assert "private-token" not in out
+
+
+@requires_permission_enforcement
+@pytest.mark.parametrize("claude_installed", [False, True])
+@pytest.mark.parametrize("denied", ["file", "directory"])
+@pytest.mark.parametrize("agent", ["claude-desktop", "codex"])
+def test_an_unreadable_client_config_requires_an_explicit_agent(
+    home, tmp_path, shell_path, capsys, monkeypatch, agent, denied, claude_installed
+):
+    store = tmp_path / "notes"
+    if claude_installed:
+        _install("claude", store, capsys)
+    assert main(["store", "set", str(store)]) == 0
+    capsys.readouterr()
+    config = _discovery_config(home, agent)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    content = '{"key": "private-token"}' if agent == "claude-desktop" else 'key = "private-token"\n'
+    config.write_text(content, encoding="utf-8")
+
+    blocked = config if denied == "file" else config.parent
+    with fs.without_access(blocked, restore_mode=blocked.stat().st_mode & 0o777):
+        _assert_choice_required_before_probes(capsys, monkeypatch, config, "Permission denied")
+        _, lines = _doctor(capsys, "--agent", "claude")
+        assert lines[0].startswith("engmem doctor --agent claude:")
+
+    _, lines = _doctor(capsys)
+    assert lines[0].startswith("engmem doctor --agent claude:")
+    assert config.read_text(encoding="utf-8") == content
+
+
+@requires_permission_enforcement
+@pytest.mark.parametrize("agent", ["claude-desktop", "codex"])
+def test_restoring_access_detects_the_installed_client_again(
+    home, tmp_path, shell_path, capsys, monkeypatch, agent
+):
+    _install(agent, tmp_path / "notes", capsys)
+    config = _discovery_config(home, agent)
+    if agent == "codex":
+        (home / ".agents/skills/.engmem-owners.json").unlink()
+    with fs.without_access(config, restore_mode=config.stat().st_mode & 0o777):
+        _assert_choice_required_before_probes(capsys, monkeypatch, config, "Permission denied")
+        code, lines = _doctor(capsys, "--agent", agent)
+        assert code == 1 and "Permission denied" in _with(lines, "error", "mcp entry")[0]
+
+    code, lines = _doctor(capsys)
+    assert code == 2 and f"detected {agent}" in lines[0]
+
+
+@pytest.mark.parametrize(("agent", "content", "cause"), [
+    ("claude-desktop", b'{"key": "private-token" [', "not valid JSON"),
+    ("claude-desktop", b'["private-token"]', "JSON object"),
+    ("claude-desktop", b'{"key": "private-token\xff"}', "not valid UTF-8"),
+    ("claude-desktop", b"", "not valid JSON"),
+    ("claude-desktop", b"  ", "not valid JSON"),
+    ("claude-desktop", b'{"private-token": ' + b"1" * 5000 + b"}", "cannot decode"),
+    ("codex", b'key = "private-token\xff"', "not valid UTF-8"),
+    ("codex", f'{CODEX_MCP_BEGIN}\nkey = "private-token"\n'.encode(), CODEX_MCP_END),
+], ids=["syntax", "array", "desktop-utf8", "empty", "blank", "huge-number", "codex-utf8", "unclosed"])
+def test_a_damaged_client_config_requires_an_explicit_agent(
+    home, tmp_path, shell_path, capsys, monkeypatch, agent, content, cause
+):
+    _install("claude", tmp_path / "notes", capsys)
+    config = _discovery_config(home, agent)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_bytes(content)
+
+    _assert_choice_required_before_probes(capsys, monkeypatch, config, cause)
+
+    assert config.read_bytes() == content
+    assert main(["uninstall", "--agent", "claude"]) == 0
+
+
+def test_a_desktop_config_nested_too_deeply_requires_an_explicit_agent(home, capsys, monkeypatch):
+    config = claude_desktop_config_path(home)
+    config.parent.mkdir(parents=True)
+    config.write_text("[" * 200_000 + "]" * 200_000, encoding="utf-8")
+
+    _assert_choice_required_before_probes(capsys, monkeypatch, config, "cannot decode")
+
+
+@pytest.mark.parametrize("kind", [
+    "directory",
+    pytest.param("fifo", marks=pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs here")),
+])
+@pytest.mark.parametrize("agent", ["claude-desktop", "codex"])
+def test_a_config_path_that_is_no_regular_file_requires_an_explicit_agent(
+    home, tmp_path, shell_path, capsys, monkeypatch, agent, kind
+):
+    _install("claude", tmp_path / "notes", capsys)
+    config = _discovery_config(home, agent)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "directory":
+        config.mkdir()
+    else:
+        os.mkfifo(config)
+
+    _assert_choice_required_before_probes(capsys, monkeypatch, config, "not a regular file")
+
+    assert config.is_dir() if kind == "directory" else config.is_fifo()
+    assert main(["uninstall", "--agent", "copilot-cli"]) == 0
+    capsys.readouterr()
+    config.rmdir() if kind == "directory" else config.unlink()
+    code, lines = _doctor(capsys)
+    assert code == 0 and lines[0].startswith("engmem doctor --agent claude:")
+
+
+@pytest.mark.parametrize(("agent", "content"), [
+    ("claude-desktop", None), ("claude-desktop", b"{}"), ("codex", None), ("codex", b"[broken"),
+])
+def test_a_config_without_an_engmem_entry_keeps_the_claude_default(
+    home, tmp_path, shell_path, capsys, agent, content
+):
+    _install("claude", tmp_path / "notes", capsys)
+    config = _discovery_config(home, agent)
+    if content is not None:
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_bytes(content)
+
+    code, lines = _doctor(capsys)
+
+    assert code == 0 and lines[0].startswith("engmem doctor --agent claude:")
+
+
+def test_doctor_suggests_codex_without_probing_claude(home, tmp_path, shell_path, capsys):
+    store = tmp_path / "my notes"
+    assert main(["install", "--agent", "codex", "--store", str(store)]) == 0
+    capsys.readouterr()
+    config = home / ".codex/config.toml"
+    before = config.read_bytes()
+
+    for flags in ([], ["--store", str(store)]):
+        code, lines = _doctor(capsys, *flags)
+        assert code == 2
+        suffix = f" --store {shell_argument(str(store))}" if flags else ""
+        assert f"`engmem doctor --agent codex{suffix}`" in " ".join(lines)
+        assert not _with(lines, "error", "template")
+    assert config.read_bytes() == before
+
+    code, lines = _doctor(capsys, "--agent", "claude", "--store", str(store))
+    assert code == 1 and len(_with(lines, "error", "template")) == 5
+    code, lines = _doctor(capsys, "--agent", "codex", "--store", str(store))
+    assert code == 0 and _with(lines, "ok", "mcp entry")
+
+
+@pytest.mark.parametrize("other", ["claude", "skills", "claude-desktop"])
+def test_doctor_explains_multiple_clients_before_any_probe(home, tmp_path, shell_path, capsys, other):
+    store = tmp_path / "notes"
+    _install("codex", store, capsys)
+    _install(other, store, capsys)
+    code, lines = _doctor(capsys)
+    assert code == 2 and "multiple" in lines[0]
+    for agent in ("codex", other):
+        assert f"engmem doctor --agent {agent}" in " ".join(lines)
+        code, report = _doctor(capsys, "--agent", agent)
+        assert code == 0 and report[0].startswith(f"engmem doctor --agent {agent}:")
+    assert not _with(lines, "ok", "sessions write")
+
+
+def test_doctor_hint_recognizes_a_different_codex_profile(home, tmp_path, monkeypatch, capsys):
+    _install("codex", tmp_path / "notes", capsys)
+    other = tmp_path / "other"
+    monkeypatch.setenv("CODEX_HOME", str(other))
+    code, lines = _doctor(capsys)
+    assert code == 2 and "original CODEX_HOME" in " ".join(lines)
+    assert "engmem doctor --agent codex" in " ".join(lines)
+    assert not other.exists()
+    _install("codex", tmp_path / "notes", capsys)
+    code, lines = _doctor(capsys)
+    assert code == 2 and "engmem doctor --agent codex" in " ".join(lines)
+    assert "original CODEX_HOME" not in " ".join(lines)

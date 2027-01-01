@@ -1022,3 +1022,22 @@ def test_every_value_taking_option_in_the_tree_is_known_to_the_mcp_guard():
     assert declared <= known, (
         f"declared but invisible to the mcp guard: {sorted(declared - known)}"
     )
+
+
+@pytest.mark.parametrize("command", [[], ["doctor"]])
+def test_doctor_help_describes_the_sessions_write_probe(capsys, command):
+    with pytest.raises(SystemExit) as result:
+        main([*command, "--help"])
+    assert result.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "creates and removes a probe file in sessions/" in help_text
+    assert "changes nothing" not in help_text.partition("walkthrough try a search")[0]
+
+
+def test_walkthrough_help_explains_temporary_data_and_daily_recall(capsys):
+    with pytest.raises(SystemExit) as result:
+        main(["walkthrough", "--help"])
+    assert result.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "temporary store and cache" in help_text and "removed on exit" in help_text
+    assert "daily" in help_text and "manually" in help_text

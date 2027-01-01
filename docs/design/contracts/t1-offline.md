@@ -8,10 +8,17 @@ in a separate worktree. Never mount it, the answer key or the logs in a particip
 For a separate product installation and offline check of the actual
 Git, date, ripgrep and EngMem commands, see the [tool check](t1-bundle.md).
 
+## Offline regression tests
+
+Each CI matrix entry runs the [two required pytest suites](../../../tests/README.md#running-the-suites).
+The current wheel gets the CLI, MCP and Layer 1 checks. The separate
+`tests/e2e/test_t1*.py` suite checks the offline harness, including the P0
+revision and wheel digest, from the current checkout. It needs no provider
+or historical checkout. Passing it supplies no pilot evidence.
+
 ## Use the frozen experiment checkout
 
-The regular test suite runs against the current product. Collection and
-registration deliberately reject newer product sources. For the original
+T1 data collection and registration deliberately reject newer product sources. For the original
 experiment use the following exact harness revision, which contains P0
 and the evaluation code. In a clone of AlejandroKolio/engmem with the
 usual GitHub remote, choose a new worktree directory outside the checkout.

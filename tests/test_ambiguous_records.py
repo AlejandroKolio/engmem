@@ -120,6 +120,41 @@ def test_a_redirect_to_a_conflicting_successor_names_the_conflict(
 
 
 @both_channels
+@pytest.mark.parametrize("query", ["BeaconClient", "retry-policy"])
+def test_superseded_copies_that_differ_name_the_conflict(
+    tmp_path, sessions, capsys, channel, query
+):
+    _note(sessions, "retry-policy", "One.", status="superseded",
+          extra="superseded_by: modern-plan\n")
+    _note(sessions, "copy", "Two.", status="superseded", extra="superseded_by: latest-choice\n")
+    for exact in (False, True):
+        if channel == "mcp":
+            out = _search(tmp_path, channel, capsys, query, exact=exact)
+        else:
+            code, out, _ = run_search(
+                tmp_path, query, *(["--exact"] if exact else []), capsys=capsys
+            )
+            assert code == 0
+        line, = [line for line in out.splitlines() if line.startswith("conflict:")]
+        assert "retry-policy.md" in line and "copy.md" in line
+        assert "modern-plan" not in out and "latest-choice" not in out and "cite as" not in out
+    text, refused = _read(tmp_path, channel, capsys, "retry-policy")
+    assert refused and "retry-policy.md" in text and "copy.md" in text
+    assert "conflict:" not in _search(tmp_path, channel, capsys, "LedgerWriter")
+
+
+@both_channels
+def test_strict_scope_hides_superseded_copies_elsewhere(tmp_path, sessions, capsys, channel):
+    _note(sessions, "retry-policy", "One.", status="superseded")
+    _note(sessions, "external-secret", "Two.", status="superseded", repo="billing")
+    out = _search(tmp_path, channel, capsys, repo="orders", strict_repo=True)
+    assert "retry-policy.md, and a copy outside this scope" in out
+    assert "external-secret" not in out
+    elsewhere = _search(tmp_path, channel, capsys, repo="storefront", strict_repo=True)
+    assert "conflict:" not in elsewhere and "retry-policy" not in elsewhere
+
+
+@both_channels
 def test_identical_copies_are_one_record_and_one_warning(tmp_path, sessions, capsys, channel):
     original = _note(sessions, "retry-policy", "BeaconClient retries 5 times.")
     for name in ("aaa.md", "retry-policy 2.md"):

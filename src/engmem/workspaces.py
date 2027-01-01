@@ -10,8 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from engmem import confined
-from engmem.runtime import StoreSettingError
-from engmem.settings import read_setting, setting_file, write_setting
+from engmem.settings import StoreSettingError, read_setting, setting_file, write_setting
 from engmem.staging import DocumentLockedError, document_lock
 
 
@@ -154,6 +153,13 @@ def _verify_store(ws: Workspace) -> None:
         raise StoreSettingError(f"workspace sessions directory missing or redirected: {sessions}")
 
 
+def _verify_roots(registry: _Registry) -> None:
+    for ws in registry.workspaces.values():
+        for root in ws.roots:
+            if root.resolve() != root:
+                raise StoreSettingError(f"workspace root redirected: {root}")
+
+
 def create(name: str, store: str | None, roots: list[str]) -> None:
     check_name(name)
     with _edit() as registry:
@@ -212,6 +218,18 @@ def list_workspaces() -> tuple[dict[str, Workspace], str | None]:
     return registry.workspaces, registry.fallback
 
 
+def sole_store() -> Path | None:
+    registry = _load(setting_file("workspaces.json"))
+    if not registry.workspaces:
+        return None
+    if len(registry.workspaces) > 1:
+        raise StoreSettingError("multiple workspaces are registered")
+    _verify_roots(registry)
+    (ws,) = registry.workspaces.values()
+    _verify_store(ws)
+    return ws.store
+
+
 def select(name: str | None = None) -> tuple[str, Path] | None:
     registry = _load(setting_file("workspaces.json"))
     try:
@@ -219,12 +237,11 @@ def select(name: str | None = None) -> tuple[str, Path] | None:
             if not registry.workspaces:
                 return None
             cwd = Path.cwd().resolve(strict=True)
+            _verify_roots(registry)
             name = registry.fallback
             depth = 0
             for candidate, ws in registry.workspaces.items():
                 for root in ws.roots:
-                    if root.resolve() != root:
-                        raise StoreSettingError(f"workspace root redirected: {root}")
                     if len(root.parts) > depth and _within(cwd, root):
                         name, depth = candidate, len(root.parts)
             if name is None:

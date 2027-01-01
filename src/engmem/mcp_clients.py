@@ -11,13 +11,15 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import NamedTuple
 
-from engmem.mcp_args import launch_options
+from engmem.mcp_args import MODULE_LAUNCH, is_direct, launch_options, server_options, server_start
 from engmem.runtime import StoreSettingError, fail, store_path_of
 from engmem.shell import shell_argument
 from engmem.staging import newline_of
@@ -71,6 +73,10 @@ def load_json_object(path: Path) -> dict:
     text, _ = read_user_file(path)
     if not text.strip():
         return {}
+    return _parse_json_object(path, text)
+
+
+def _parse_json_object(path: Path, text: str) -> dict:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -99,23 +105,52 @@ def stdio_mcp_entry(
     }
 
 
+class Kept(NamedTuple):
+    """What a refresh left as the client's entry had it."""
+
+    workspace: bool = False
+    launcher: bool = False
+    # a `~` store or no pin at all, which only the client's own environment can resolve
+    client_route: bool = False
+
+    @property
+    def route(self) -> bool:
+        return self.workspace or self.client_route
+
+
 def _install_entry(
-    path: Path, current: object, store: Path, *, explicit_store: bool
-) -> tuple[dict, bool]:
+    agent: str, path: Path, current: object, store: Path, *, explicit_store: bool
+) -> tuple[dict, Kept]:
     if not isinstance(current, dict):
         raise SetupError(f"{path}: invalid engmem server entry — check its command and args")
-    command = current.get("command")
-    if isinstance(command, str) and PureWindowsPath(command).stem.casefold() in {
-        "sh", "bash", "zsh", "dash", "fish", "ksh", "cmd", "powershell", "pwsh",
-    }:
-        raise SetupError(f"{path}: shell launch — update the engmem server by hand to keep its options")
-    _, _, options = _launch(path, current, strict=True)
+    command, args = _command_line(path, current)
+    if not command and not args:
+        return {**current, **stdio_mcp_entry(store)}, Kept()
+    start = server_start(command, args)
+    if start is None:
+        raise SetupError(
+            f"{path}: cannot keep this launcher — update the engmem server by hand to keep its options"
+        )
+    options = _options(path, args[start:])
     workspace = None if explicit_store else options.workspace
-    entry = stdio_mcp_entry(store, read_only=options.read_only, workspace=workspace)
-    return {**current, **entry}, workspace is not None
+    client_route = (
+        not explicit_store and workspace is None
+        and _client_resolves(agent, current, options, is_direct(command, args))
+    )
+    fresh = stdio_mcp_entry(store, read_only=options.read_only, workspace=workspace)
+    server_args = fresh["args"][len(MODULE_LAUNCH):]
+    if client_route:
+        mode = ["--read-only"] if options.read_only else []
+        server_args = [*mode, *(["--store", options.store] if _named(options.store) else [])]
+    launcher = not is_direct(command, args)
+    entry = {
+        "command": command if launcher else fresh["command"],
+        "args": [*(args[:start] if launcher else MODULE_LAUNCH), *server_args],
+    }
+    return {**current, **entry}, Kept(workspace is not None, launcher, client_route)
 
 
-def install_claude_desktop(store: Path, *, explicit_store: bool) -> bool:
+def install_claude_desktop(store: Path, *, explicit_store: bool) -> Kept:
     """Merges the `engmem` key into whatever is already on disk, never overwriting wholesale."""
     config_path = claude_desktop_config_path()
     config = load_json_object(config_path)
@@ -125,14 +160,14 @@ def install_claude_desktop(store: Path, *, explicit_store: bool) -> bool:
             f"{config_path} has a `mcpServers` key that is not a JSON object — "
             f"fix it by hand and re-run (refusing to overwrite it)"
         )
-    entry, kept_workspace = _install_entry(
-        config_path, mcp_servers.get("engmem", {}), store, explicit_store=explicit_store
+    entry, kept = _install_entry(
+        "claude-desktop", config_path, mcp_servers.get("engmem", {}), store, explicit_store=explicit_store
     )
     mcp_servers["engmem"] = entry
     config["mcpServers"] = mcp_servers
     ensure_directory(config_path.parent, "Claude Desktop config directory")
     replace_user_file(config_path, json.dumps(config, indent=2) + "\n")
-    return kept_workspace
+    return kept
 
 
 def uninstall_claude_desktop() -> tuple[int, int]:
@@ -152,13 +187,37 @@ def uninstall_claude_desktop() -> tuple[int, int]:
     return 1, 0
 
 
-def claude_desktop_entry_present() -> bool:
+def _discovery_text(path: Path) -> str | None:
     try:
-        config = load_json_object(claude_desktop_config_path())
-    except SetupError:
-        return False
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(mode):
+        raise SetupError(f"cannot read {path}: not a regular file")
+    return read_user_file(path)[0]
+
+
+def _has_desktop_entry(config: dict) -> bool:
     mcp_servers = config.get("mcpServers")
     return isinstance(mcp_servers, dict) and "engmem" in mcp_servers
+
+
+def detect_claude_desktop() -> bool:
+    path = claude_desktop_config_path()
+    text = _discovery_text(path)
+    if text is None:
+        return False
+    try:
+        return _has_desktop_entry(_parse_json_object(path, text))
+    except (ValueError, RecursionError) as exc:
+        raise SetupError(f"cannot decode {path}: {exc}") from exc
+
+
+def claude_desktop_entry_present() -> bool:
+    try:
+        return _has_desktop_entry(load_json_object(claude_desktop_config_path()))
+    except SetupError:
+        return False
 
 
 def codex_home() -> Path:
@@ -261,7 +320,7 @@ def _split_codex_block(path: Path, text: str) -> tuple[str, str, str] | None:
 
 def install_codex_mcp(
     store: Path, path: Path | None = None, *, explicit_store: bool
-) -> tuple[CodexMcpOutcome, bool]:
+) -> tuple[CodexMcpOutcome, Kept]:
     """Adds or refreshes engmem's own block in `path` (default: $CODEX_HOME's config); an entry
     the user wrote is never rewritten."""
     path = path or codex_config_path()
@@ -275,10 +334,10 @@ def install_codex_mcp(
     split = _split_codex_block(path, existing)
     current = engmem_mcp_server(config)
     if split is None and current is not None:
-        return CodexMcpOutcome.FOREIGN, False
+        return CodexMcpOutcome.FOREIGN, Kept()
     newline = newline_of(existing) or "\n"
-    entry, kept_workspace = _install_entry(
-        path, {} if current is None else current, store, explicit_store=explicit_store
+    entry, kept = _install_entry(
+        "codex", path, {} if current is None else current, store, explicit_store=explicit_store
     )
     block = _codex_mcp_block(entry, newline)
     if split is None:
@@ -290,21 +349,25 @@ def install_codex_mcp(
         refreshed = _refreshed_block(path, current_block, entry) if current is not None else block
         composed = before + refreshed + after
         if composed == existing:
-            return CodexMcpOutcome.PRESENT, kept_workspace
+            return CodexMcpOutcome.PRESENT, kept
         outcome = CodexMcpOutcome.UPDATED
     expected = copy.deepcopy(config)
     # only the two values engmem writes may change; whatever else the table holds is kept
     expected.setdefault("mcp_servers", {})["engmem"] = entry
     if _parsed_or_none(composed) != expected:
         # an inline `mcp_servers = {}` cannot be extended by a later table header
+        fix = "update the engmem server in mcp_servers by hand"
+        if not kept.launcher:
+            fix = (
+                f"add an `engmem` server to mcp_servers by hand, with command = "
+                f"{json.dumps(entry['command'])} and args = {json.dumps(entry['args'])}"
+            )
         raise SetupError(
-            f"adding [mcp_servers.engmem] would not leave {path} a valid config with that entry "
-            f"— add an `engmem` server to mcp_servers by hand, with command = "
-            f"{json.dumps(entry['command'])} and args = {json.dumps(entry['args'])}"
+            f"adding [mcp_servers.engmem] would not leave {path} a valid config with that entry — {fix}"
         )
     ensure_directory(path.parent, "Codex config directory")
     replace_user_file(path, composed, bom)
-    return outcome, kept_workspace
+    return outcome, kept
 
 
 def _parsed_or_none(text: str) -> dict | None:
@@ -383,12 +446,15 @@ def _without_empty_servers(config: dict | None) -> dict | None:
     return {key: value for key, value in config.items() if key != "mcp_servers"}
 
 
-def codex_mcp_block_present() -> bool:
+def detect_codex() -> bool:
     path = codex_config_path()
-    if not path.is_file():
-        return False
+    text = _discovery_text(path)
+    return text is not None and _split_codex_block(path, text) is not None
+
+
+def codex_mcp_block_present() -> bool:
     try:
-        return _split_codex_block(path, read_user_file(path)[0]) is not None
+        return codex_config_path().is_file() and detect_codex()
     except SetupError:
         return False
 
@@ -406,10 +472,22 @@ class McpWiring:
     args: tuple[str, ...] = ()
     workspace: str | None = None
     read_only: bool = False
+    # started by engmem's own command, so install can regenerate `command` and `args`
+    direct: bool = True
+    # the store also depends on an environment this entry changes, or whose launcher may
+    client_environment: bool = False
+    # the launcher may change the server's options, so none of them is known
+    opaque: bool = False
+    # `--store` as the entry spells it, set when only the client can expand it
+    client_store: str | None = None
 
     @property
     def mode_note(self) -> str:
         return " (configured with --read-only, search tools only)" if self.read_only else ""
+
+    @property
+    def table(self) -> str:
+        return "[mcp_servers.engmem]" if self.agent == "codex" else "mcpServers.engmem"
 
 
 class WiringVerdict(enum.StrEnum):
@@ -417,12 +495,18 @@ class WiringVerdict(enum.StrEnum):
     MISMATCH = "mismatch"
     AT_LAUNCH = "resolved at launch"
     CLIENT_REGISTRY = "client workspace registry"
+    CLIENT_HOME = "client home"
+    OPAQUE = "opaque launcher"
     NO_FIXED_BASE = "no fixed base"
     INVALID = "invalid"
 
 
 def wiring_verdict(wiring: McpWiring, store: Path) -> WiringVerdict:
     """How the entry's `--store` compares with `store`, the one this shell resolves."""
+    if wiring.opaque:
+        return WiringVerdict.OPAQUE
+    if wiring.client_store is not None:
+        return WiringVerdict.CLIENT_HOME
     if wiring.store is None:
         if wiring.workspace is not None:
             return WiringVerdict.CLIENT_REGISTRY
@@ -443,9 +527,9 @@ def rewire_action(wiring: McpWiring, store: Path) -> str:
     target = shell_argument(str(store))
     if wiring.read_only:
         return f"edit --store in {wiring.config} by hand to use {target} and keep --read-only"
-    if wiring.managed:
+    if wiring.managed and wiring.direct:
         return f"run `engmem install --agent {wiring.agent} --store {target}` to rewire it"
-    return f"edit [mcp_servers.engmem] in {wiring.config} by hand to pass --store {target}"
+    return f"edit {wiring.table} in {wiring.config} by hand to pass --store {target}"
 
 
 def store_argument(args: object) -> Path | None:
@@ -460,29 +544,40 @@ def store_argument(args: object) -> Path | None:
         return None
 
 
-def _launch(
-    path: Path, entry: dict, *, strict: bool = False
-) -> tuple[str | None, tuple[str, ...], argparse.Namespace]:
+def _command_line(path: Path, entry: dict) -> tuple[str | None, tuple[str, ...]]:
     command = entry.get("command")
     args = entry.get("args", [])
     if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
         raise SetupError(f"{path}: MCP args must be a list of strings")
-    args = tuple(args)
+    if args[:2] == ["-m", "engmem.cli"] and args[2:3] != ["mcp"]:
+        raise SetupError(f"{path}: invalid MCP args — check `engmem mcp --help`")
+    return (command if isinstance(command, str) else None), tuple(args)
+
+
+def _options(path: Path, args: tuple[str, ...]) -> argparse.Namespace:
     try:
-        options = launch_options(args, strict=strict)
+        return server_options(args)
     except argparse.ArgumentError as exc:
         raise SetupError(f"{path}: invalid MCP args — check `engmem mcp --help`") from exc
-    return (command if isinstance(command, str) else None), args, options
 
 
 CLIENT_REGISTRY_NOTE = (
-    "the client environment may select a different workspace registry. "
+    "the client environment or launcher may select a different workspace registry. "
     "Check the client profile and run `engmem workspace list` in that environment."
 )
-_REGISTRY_ENV = {"HOME", "XDG_CONFIG_HOME", "APPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"}
+OPAQUE_NOTE = (
+    "its launcher may change the server's options, so the store and mode are unknown. "
+    "Check the client profile by hand."
+)
+CLIENT_HOME_NOTE = (
+    "the client environment or launcher may expand ~ to a different home directory. "
+    "Record an absolute path to make the store checkable."
+)
+_HOME_ENV = {"HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"}
+_REGISTRY_ENV = _HOME_ENV | {"XDG_CONFIG_HOME", "APPDATA"}
 
 
-def _configures_registry(agent: str, entry: dict) -> bool:
+def _changes_environment(agent: str, entry: dict, names: set[str]) -> bool:
     env = entry.get("env")
     keys = set(env) if isinstance(env, dict) else set()
     forwarded = entry.get("env_vars")
@@ -490,14 +585,14 @@ def _configures_registry(agent: str, entry: dict) -> bool:
         keys.update(key for key in forwarded if isinstance(key, str))
     if sys.platform == "win32":
         keys = {key.upper() for key in keys}
-    return not keys.isdisjoint(_REGISTRY_ENV)
+    return not keys.isdisjoint(names)
 
 
-def _workspace_store(agent: str, entry: dict, name: str) -> Path | None:
+def _workspace_store(name: str, client_environment: bool) -> Path | None:
     from engmem.workspace_cli import named_store
     from engmem.workspaces import check_name
 
-    if not _configures_registry(agent, entry):
+    if not client_environment:
         return named_store(name)
     if not name.strip():
         raise StoreSettingError("a workspace name is required")
@@ -505,17 +600,52 @@ def _workspace_store(agent: str, entry: dict, name: str) -> Path | None:
     return None
 
 
+def _named(value: str | None) -> bool:
+    return bool(value and value.strip())
+
+
+def _under_home(value: str) -> bool:
+    # the component `expanduser` looks at: `./~/work` is `~/work` once it is a path
+    return Path(value).parts[:1] != () and Path(value).parts[0].startswith("~")
+
+
+def _client_resolves(agent: str, entry: dict, options: argparse.Namespace, direct: bool) -> bool:
+    """Whether the route depends on an environment this entry changes, or whose launcher may."""
+    if _named(options.store):
+        if not _under_home(options.store):
+            return False
+        names = _HOME_ENV
+    elif options.workspace is not None:
+        names = _REGISTRY_ENV
+    else:
+        names = _REGISTRY_ENV | {"ENGMEM_HOME"}
+    return not direct or _changes_environment(agent, entry, names)
+
+
 def _wiring(agent: str, path: Path, entry: dict, managed: bool) -> McpWiring:
-    command, args, options = _launch(path, entry)
-    value = options.store
-    store = Path(value) if value and "\0" in value else store_path_of(value)
-    name = options.workspace
+    command, args = _command_line(path, entry)
+    start = server_start(command, args)
+    if start is None:
+        return McpWiring(agent, path, None, managed, command, args, direct=False, opaque=True)
+    options = _options(path, args[start:])
+    direct = is_direct(command, args)
+    client_environment = _client_resolves(agent, entry, options, direct)
+    value, name, client_store = options.store, options.workspace, None
+    if value and "\0" in value:
+        store = Path(value)
+    elif value and client_environment and _named(value):
+        store, client_store = None, value
+    else:
+        store = store_path_of(value)
     if name is not None:
         try:
-            store = _workspace_store(agent, entry, name)
+            store = _workspace_store(name, client_environment)
         except StoreSettingError as exc:
             raise SetupError(f"{path}: {exc}") from exc
-    return McpWiring(agent, path, store, managed, command, args, name, options.read_only)
+    return McpWiring(
+        agent, path, store, managed, command, args, name, options.read_only,
+        direct, client_environment, client_store=client_store,
+    )
 
 
 def _desktop_wiring() -> McpWiring | None:
@@ -524,7 +654,7 @@ def _desktop_wiring() -> McpWiring | None:
     entry = mcp_servers.get("engmem") if isinstance(mcp_servers, dict) else None
     if not isinstance(entry, dict):
         return None
-    # install rewrites `mcpServers.engmem` whatever wrote it, so it is always install's to fix
+    # install refreshes `mcpServers.engmem` whoever wrote it
     return _wiring("claude-desktop", path, entry, True)
 
 

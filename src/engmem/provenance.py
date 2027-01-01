@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import enum
 import os
-import re
 import subprocess
 import tempfile
 from dataclasses import dataclass, replace
@@ -14,7 +13,7 @@ from pathlib import Path
 
 from engmem.executables import on_path
 from engmem.scoring import repo_key
-from engmem.spine import Doc, is_commit_id, linked_repos
+from engmem.spine import Doc, is_commit_id, is_repository_path, linked_repos
 
 GIT_LOOKUP_SECONDS = 5.0
 # a commit is shown as git abbreviates it
@@ -31,8 +30,6 @@ _COVERED_OUTPUT_BYTES = 8_388_608  # 8 MiB
 _UNREADABLE_OUTPUT = "git printed output engmem cannot read"
 _FILE_TYPE_BITS = 0o170000
 _DIRECTORY_TYPE = 0o040000
-# a line break would split one `git cat-file --batch` request into two
-_PATH_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 # variables that point git at a repository other than the one the directory is in: a hook or a
 # wrapper exporting GIT_DIR would otherwise answer for that repository, not for this checkout
 _REPOSITORY_ENV = (
@@ -166,7 +163,7 @@ def _git_env() -> dict[str, str]:
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C", LANGUAGE="C")
     # a partial clone fetches an object it lacks, over a transport its own config names; with
     # no lazy fetch and an empty protocol allow-list a missing object stays missing
-    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_NO_REPLACE_OBJECTS="1")
     return env
 
 
@@ -234,18 +231,6 @@ def find_checkout(directory: Path) -> Checkout:
 
 def _covered_unknown(reason: str) -> CoveredCheck:
     return CoveredCheck(CoveredState.UNKNOWN, reason=reason)
-
-
-def _is_repository_path(path: str) -> bool:
-    """A path from the top-level directory, `/`-separated, with nothing for git to reinterpret:
-    `<rev>:./x` and `<rev>:../x` are read from the working directory, not the top level."""
-    if _PATH_CONTROL_RE.search(path) or path.startswith("/"):
-        return False
-    try:
-        path.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return all(part not in ("", ".", "..") for part in path.split("/"))
 
 
 def _directories(path: str) -> list[str]:
@@ -418,7 +403,7 @@ def _compare_covered(directory: Path, anchor: str, head: str, paths: list[str]) 
         return _covered_unknown(f"the record lists more than {MAX_COVERED_FILES} covered files")
     anchor = anchor.strip().casefold()
     head = head.strip().casefold()
-    valid = [path for path in paths if _is_repository_path(path)]
+    valid = [path for path in paths if is_repository_path(path)]
     trees: _Trees | str = {}
     if valid:
         git = on_path("git")
@@ -431,7 +416,7 @@ def _compare_covered(directory: Path, anchor: str, head: str, paths: list[str]) 
     changes: list[CoveredChange] = []
     reasons: list[str] = []
     for path in paths:
-        if not _is_repository_path(path):
+        if not is_repository_path(path):
             reasons.append(f"covered file {_shown_path(path)} is not a path inside the repository")
             continue
         try:
@@ -533,27 +518,32 @@ def snapshots(doc: Doc, checkout: SessionCheckout | None) -> list[RepoSnapshot]:
                 legacy=True,
             )
         )
-    covered = [path.strip() for path in doc.covers_files if path.strip()]
-    if not covered or checkout is None:
+    if not doc.covers_files or checkout is None:
         return result
     return [
-        replace(snapshot, covered=_covered_check(doc, covered, len(names), snapshot, checkout))
+        replace(snapshot, covered=_covered_check(doc, len(names), snapshot, checkout))
         if snapshot.state is SnapshotState.DIFFERS else snapshot
         for snapshot in result
     ]
 
 
 def _covered_check(
-    doc: Doc, paths: list[str], repositories: int, snapshot: RepoSnapshot,
-    checkout: SessionCheckout,
-) -> CoveredCheck:
-    """`covers_files` is one flat list, so it is read as the files of the record's one
-    repository; with more than one it is never guessed onto the checkout at hand."""
+    doc: Doc, repositories: int, snapshot: RepoSnapshot, checkout: SessionCheckout,
+) -> CoveredCheck | None:
     if doc.repos is None:
         return _covered_unknown("its repository links cannot be read")
-    if repositories > 1:
+    if isinstance(doc.covers_files, dict):
+        paths = doc.covers_files.get(repo_key(snapshot.repo), [])
+        if paths is None:
+            return _covered_unknown("invalid covers_files entry (see the load warning)")
+        return checkout.covered(snapshot.anchor or "", paths) if paths else None
+    paths = [path.strip() for path in doc.covers_files if path and path.strip()]
+    if paths and repositories > 1:
         return _covered_unknown(
             f"covers_files does not say which of the record's {repositories} repositories each "
             "file is in"
         )
-    return checkout.covered(snapshot.anchor or "", paths)
+    check = checkout.covered(snapshot.anchor or "", paths) if paths else None
+    if None in doc.covers_files and (check is None or check.state is CoveredState.UNCHANGED):
+        return _covered_unknown("a covers_files entry is not text")
+    return check

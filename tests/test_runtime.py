@@ -180,8 +180,8 @@ def test_an_unresolvable_user_tilde_does_not_raise(home, monkeypatch, tmp_path, 
 def test_default_store_does_not_raise_when_home_cannot_be_determined(monkeypatch):
     """The container-with-an-arbitrary-uid case: no `HOME`, and the uid has no passwd entry.
     `posixpath.expanduser` already returns `~` unchanged for exactly this reason; `Path.expanduser()`
-    (which `default_store` reaches through `_expand_home(Path("~"))`) raises RuntimeError
-    instead, and `_expand_home` is what hands the `~` back unexpanded."""
+    (which `default_store` reaches through `expand_home(Path("~"))`) raises RuntimeError
+    instead, and `expand_home` is what hands the `~` back unexpanded."""
     monkeypatch.delenv("HOME", raising=False)
     monkeypatch.delenv("ENGMEM_HOME", raising=False)
 

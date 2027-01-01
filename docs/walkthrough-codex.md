@@ -13,11 +13,17 @@ does not measure how long that takes.
   `engmem install --agent codex`. The walkthrough uses the skills that command put in
   `~/.agents/skills` (`$engmem`, `$engmem-save-quick`). It does not install them.
 - `git` is on `PATH`. The demo store and the demo workspace are both git repositories.
-- The demo sessions record your saved mode (`engmem mode show`). In research mode `$engmem`
-  also runs the Gate 1 baseline step. In daily mode check the ID and Source in the
-  second chat yourself. The manual search in step 3 and ordinary daily searches lack
-  attribution, so automatic recall remains incomplete even if the order test passes.
-  For an automated recall check use an isolated research profile with matching skills.
+- Check `engmem mode show` before setup. The walkthrough copies an explicit choice
+  into the demo. With no saved choice the default is daily. Research mode adds
+  the Gate 1 baseline step. If doctor reports skills installed for a different
+  mode, refresh them in the original profile before starting Codex. Use the
+  original `CODEX_HOME` and installation options. Passing the demo store to a
+  regular installation can redirect its MCP server. Restart Codex after updating.
+- In daily mode check the ID and Source manually in the second chat. The search
+  in step 3 and ordinary daily searches lack attribution. With only these
+  searches, `--verify` reports `missing: recall` and `NOT COMPLETE` (exit 1)
+  even when the record and order test pass. Automatic recall needs a find
+  attributed to another session, typically a research draft.
 
 ## Build the demo
 
@@ -32,6 +38,7 @@ creates:
 
 | Path | What it is |
 |---|---|
+| `demo-config/` | Isolated `XDG_CONFIG_HOME` with only `engmem/mode` when a mode was saved. |
 | `store/` | The demo store. Every engmem step of the walkthrough names it. |
 | `codex-home/` | A Codex config for the demo only, used when `CODEX_HOME` points at it. |
 | `workspace/` | A small git repository with `demo_orders/orders.py` and its acceptance check. |
@@ -42,8 +49,9 @@ every path in the demo config is that resolved one.
 `codex-home/config.toml` starts with three settings. `sandbox_mode = "workspace-write"`.
 `writable_roots` holds the demo store, so the shell `engmem` commands Codex runs can write
 drafts, saves and telemetry there. `[shell_environment_policy] set` gives those commands
-`ENGMEM_HOME` = the demo store. Then the walkthrough adds the same `[mcp_servers.engmem]`
-block `engmem install --agent codex` writes, with `--store` = the demo store, and the same
+`ENGMEM_HOME` = the demo store and `XDG_CONFIG_HOME` = the demo configuration.
+Then the walkthrough adds the same `[mcp_servers.engmem]` block
+`engmem install --agent codex` writes, with `--store` = the demo store, and the same
 trigger rule in `codex-home/AGENTS.md`.
 
 Before printing any Codex step, the command runs step 0, `engmem doctor --agent codex`, against
@@ -57,9 +65,9 @@ the cause and the fix. Fix it and run the same command again.
 The command prints each step with the exact text to type. In short:
 
 1. **Start Codex on the demo.** In a new terminal, `cd` into `workspace/` and start
-   `codex` with `CODEX_HOME` and `ENGMEM_HOME` set as printed. The first start with this
-   `CODEX_HOME` asks you to sign in and to trust the folder. On Windows the printed line is
-   PowerShell, and the two variables stay set in that window until you close it. The cmd.exe
+   `codex` with `CODEX_HOME`, `ENGMEM_HOME` and `XDG_CONFIG_HOME` set as printed. The first
+   start with this `CODEX_HOME` asks you to sign in and to trust the folder. On Windows the printed line is
+   PowerShell, and the three variables stay set in that window until you close it. The cmd.exe
    form is printed under it.
 2. **Session 1 saves the decision.** Type `$engmem record why OrderBook.place_order keys
    orders by request_id`. Then paste the printed message. It states the decision ("repeating
@@ -73,7 +81,7 @@ The command prints each step with the exact text to type. In short:
 5. **The acceptance check.** In `workspace/`, run `python -m demo_orders.check`. It places two
    identical requests and expects one order. Then a first attempt that times out after the
    order was placed, and a retry, again expecting one order.
-6. **Confirm the cycle.** `engmem walkthrough codex --verify --dir ~/engmem-demo`.
+6. **Check the recorded evidence.** `engmem walkthrough codex --verify --dir ~/engmem-demo`.
 
 ## What `--verify` checks
 
@@ -106,7 +114,9 @@ the Codex transcript. Recording that transcript is the owner acceptance for this
 
 Running the setup again changes nothing that is already there. The MCP block and the trigger
 rule are not added twice, anything you added to `codex-home/` stays, and workspace files the
-agent changed are kept. Only missing files are written again.
+agent changed are kept. Only missing files are written again. If the demo mode file
+disagrees with your current mode, setup stops. Choose a new directory to try a
+different mode. Changing your usual settings does not update an existing file.
 
 ## What was not checked by running Codex
 

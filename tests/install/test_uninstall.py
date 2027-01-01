@@ -15,6 +15,7 @@ from support.home import (
     LEGACY_TRIGGER_RULE,
     PRE_CAPTURE_TRIGGER_RULE,
     PRE_EXPANSION_TRIGGER_RULE,
+    PRE_READ_LIMIT_TRIGGER_RULE,
     SESSION_TRIGGER_RULE,
     TRIGGER_RULE,
     claude_desktop_config_path,
@@ -391,6 +392,8 @@ TRIGGER_RULE_REMOVAL_CASES = [
     pytest.param(PRE_CAPTURE_TRIGGER_RULE, False, id="before-capture-bare"),
     pytest.param(PRE_EXPANSION_TRIGGER_RULE, True, id="before-expansion-with-sentinel"),
     pytest.param(PRE_EXPANSION_TRIGGER_RULE, False, id="before-expansion-bare"),
+    pytest.param(PRE_READ_LIMIT_TRIGGER_RULE, True, id="before-read-limit-with-sentinel"),
+    pytest.param(PRE_READ_LIMIT_TRIGGER_RULE, False, id="before-read-limit-bare"),
     pytest.param(LEGACY_TRIGGER_RULE, True, id="legacy-rule-with-sentinel"),
     # installs already in the wild wrote the rule line with no sentinel at all and would
     # otherwise be orphaned forever — for the legacy wording and the current one alike

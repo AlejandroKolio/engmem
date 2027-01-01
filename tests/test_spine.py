@@ -879,3 +879,24 @@ def test_front_matter_is_parsed_by_libyaml(tmp_path):
 def test_malformed_front_matter_is_still_a_yaml_error():
     with pytest.raises(yaml.YAMLError):
         spine.load_yaml("tags: [platform,\nid: x\n")
+
+
+@pytest.mark.parametrize("bad", [
+    "orders: [a.py], orders: [b.py]", "orders: &loop [*loop]",
+    "other: [a.py]", "' ': [a.py]", "null: [a.py]", "123: [a.py]", "orders: a.py",
+    "orders: [false]", "orders: [123]", "orders: [null]", "orders: [['a.py']]",
+    "orders: ['']", "orders: ['  ']", "orders: [/a.py]", "orders: ['C:/a.py']",
+    r"orders: ['..\a.py']", "orders: [src/../a.py]", "orders: [./a.py]",
+    "orders: [src//a.py]", r'orders: ["a.py\n"]', "orders: [a.py], ' Orders ': [b.py]",
+])
+def test_mapped_coverage_warns_without_losing_other_repositories(tmp_path, bad):
+    path = tmp_path / "session.md"
+    path.write_text(
+        f"---\nid: order-rule\nrepos: [orders, shop]\ncovers_files: {{{bad}, SHOP: [ok.py]}}\n---\n",
+        encoding="utf-8",
+    )
+    doc = parse_document(path)
+    assert any("covers_files" in warning for warning in doc.field_warnings)
+    assert doc.covers_files["shop"] == ["ok.py"]
+    assert not doc.covers_files.get("orders")
+    assert set(doc.covers_files) <= {"shop", "orders"}

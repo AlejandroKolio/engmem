@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 
 import pytest
 
 from agentsim import corpus, policy
-from agentsim.profiles import GrepAgent
-from agentsim.sandbox import Sandbox
+from agentsim.mcp import McpSession
+from agentsim.profiles import BY_NAME, Agent, GrepAgent, install
+from agentsim.sandbox import ENGMEM_BIN, Sandbox
 from agentsim.trace import Transcript
 
 pytestmark = pytest.mark.e2e
@@ -226,3 +228,122 @@ related: companion (/store/companion.md)
     assert policy.documents_to_load(view, ["InvoiceRenderer"], minimum=1) == ["invoice-renderer"]
     if footer.startswith("cite"):
         assert view.citations == {"invoice-renderer": "invoice-renderer@a", "other": "other@b"}
+
+
+def _hits(*ids: str, **related: str) -> str:
+    return "\n".join(
+        f"### {doc_id} (score: 9.0)\nmatched: pool,size"
+        + (f"\nrelated: {related[doc_id]}" if doc_id in related else "")
+        for doc_id in ids
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "loaded"),
+    [
+        (_hits("a", "b", "c"), _hits("d", "e", "f"), ["a", "b", "c", "d", "e"]),
+        (_hits("a", "b", "c"), _hits("c", "a", "d"), ["a", "b", "c", "d"]),
+        (_hits("a", "b", a="b, r, s, t"), _hits("b", "c", "d"), ["a", "b", "c", "d", "r"]),
+        (_hits("a", a="r, s"), _hits("b", b="s, r, t"), ["a", "b", "r", "s", "t"]),
+        (_hits("a", a="r, s, t, u, v, w"), "prior context: none found", ["a", "r", "s", "t", "u"]),
+    ],
+    ids=["six-hits", "repeated-hits", "hits-before-related", "repeated-related", "related-alone"],
+)
+def test_two_searches_share_five_unique_documents_and_hits_go_before_related(first, second, loaded):
+    terms = ["pool", "size"]
+    views = [(policy.read_search(text), terms, policy.RELEVANT_TERMS) for text in (first, second)]
+    assert policy.documents_across(views) == loaded
+
+
+def _pool_doc(sessions, doc_id: str, words: str, related: str = "") -> None:
+    (sessions / f"{doc_id}.md").write_text(
+        f"---\nid: {doc_id}\ntitle: {words}\ndate: 2026-01-01\ntask_date: 2026-01-01\nstatus: active\n"
+        f"superseded_by:\ntags: []\nentities: [{words.replace(' ', ', ')}]\nrelated: [{related}]\n---\n\n"
+        f"## Cold-start primer\n\n{words} is recorded here.\n\n## Decision Log\n\n- Decision: keep {words}.\n",
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize("mode", ["daily", "research"])
+@pytest.mark.parametrize("profile", ["shell-claude", "mcp-shell"])
+def test_a_start_reads_five_unique_documents_from_two_real_searches(tmp_path, profile, mode):
+    box = Sandbox.create(tmp_path / "box")
+    first = {"20260101-pool-one": "20260102-pool-two, 20260105-far-one, 20260106-far-two", "20260102-pool-two": ""}
+    for doc_id, related in first.items():
+        _pool_doc(box.sessions, doc_id, "quorum lease" + (" TileCache" if doc_id.endswith("two") else ""), related)
+    _pool_doc(box.sessions, "20260103-tile-one", "TileCache eviction")
+    _pool_doc(box.sessions, "20260104-tile-two", "TileCache warmup")
+    _pool_doc(box.sessions, "20260105-far-one", "unrelated alpha", "20260107-further")
+    _pool_doc(box.sessions, "20260106-far-two", "unrelated beta")
+    _pool_doc(box.sessions, "20260107-further", "unrelated gamma")
+    box.setup_engmem("store", "set", str(box.store))
+    box.setup_engmem("mode", "set", mode)
+    agent = dataclasses.replace(BY_NAME[profile], saves=False)
+    task = dataclasses.replace(
+        corpus.tasks()[0], description="quorum lease", files=("x/TileCache.kt",), always_second_search=True,
+    )
+    checkout = box.ensure_checkout(task.repo)
+    install(box, agent, checkout)
+    transcript = Transcript()
+    state = Agent(agent, box, task, checkout, transcript).run()
+
+    searches = [s for s in transcript.steps if s.phase == "search"]
+    reads = [s for s in transcript.steps if s.phase == "load"]
+    found = [set(policy.read_search(s.text).order) for s in searches]
+    assert state.mode == mode and len(searches) == 2 and all(s.ok for s in [*searches, *reads])
+    assert found[0] & found[1] == {"20260102-pool-two"}
+    assert len(reads) == 5
+    assert all("## Cold-start primer" in s.text and "## Decision Log" in s.text for s in reads)
+    loaded = list(dict.fromkeys(s.source for s in reads))
+    assert set(loaded[:4]) == {*first, "20260103-tile-one", "20260104-tile-two"}
+    assert loaded[4:] == ["20260105-far-one"]
+
+
+@pytest.mark.parametrize("profile", ["shell-claude", "mcp-shell", "mcp-read-only"])
+@pytest.mark.parametrize(
+    ("description", "always_second", "results"),
+    [("quorum lease", False, ["hit"]), ("absent wording", False, ["miss", "hit"]), ("quorum lease", True, ["hit", "hit"])],
+    ids=["useful-first", "miss-then-useful", "second-search-variant"],
+)
+def test_every_search_tool_call_of_a_run_fits_the_two_search_budget(
+    tmp_path, profile, description, always_second, results,
+):
+    box = Sandbox.create(tmp_path / "box")
+    _pool_doc(box.sessions, "20260101-pool-one", "quorum lease")
+    _pool_doc(box.sessions, "20260102-tile-one", "TileCache eviction")
+    box.setup_engmem("store", "set", str(box.store))
+    agent = dataclasses.replace(BY_NAME[profile], saves=False)
+    task = dataclasses.replace(
+        corpus.tasks()[0], description=description, files=("x/TileCache.kt",), always_second_search=always_second,
+    )
+    checkout = box.ensure_checkout(task.repo)
+    install(box, agent, checkout)
+    transcript = Transcript()
+    Agent(agent, box, task, checkout, transcript).run()
+
+    rows = [json.loads(line) for line in (box.store / "telemetry.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(row["result"], row.get("role")) for row in rows] == [(result, None) for result in results]
+    assert any(s.phase == "load" for s in transcript.steps) is not agent.read_only
+
+
+@pytest.mark.parametrize("channel", ["cli", "mcp"])
+def test_the_cap_is_the_agents_rule_and_engmem_serves_and_costs_a_sixth_read(tmp_path, channel):
+    box = Sandbox.create(tmp_path / "box")
+    ids = [f"2026010{i}-pool" for i in range(1, 7)]
+    for doc_id in ids:
+        _pool_doc(box.sessions, doc_id, "quorum lease")
+    _doc(box.sessions, "20260201-task", "the session that reads")
+    box.setup_engmem("store", "set", str(box.store))
+    if channel == "cli":
+        served = [
+            box.engmem("read", doc_id, "--role", "primer", "--session", "20260201-task").returncode == 0
+            for doc_id in ids
+        ]
+    else:
+        with McpSession([str(ENGMEM_BIN), "mcp"], box.env, box.root) as session:
+            served = [
+                not session.tool("engmem_read", {"id": i, "role": "primer", "session_id": "20260201-task"})[1]
+                for i in ids
+            ]
+    assert served == [True] * 6
+    assert "document reads: 6 " in box.setup_engmem("cost", "summary", "--session", "20260201-task").stdout

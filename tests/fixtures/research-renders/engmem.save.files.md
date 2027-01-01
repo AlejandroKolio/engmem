@@ -17,6 +17,15 @@ short record use `/engmem.save.quick`.
 `date -u +%Y-%m-%dT%H:%M:%SZ` in a POSIX shell, `(Get-Date).ToUniversalTime().ToString('o')`
 in PowerShell. Keep the value for `capture_minutes`. Without a shell, leave `capture_minutes` blank.
 
+Run `engmem capture show` before sending text and before each write.
+Without a shell, ask the user to run it in the task directory and paste only `store-key`.
+Never replace the original key on retry or resume. If lost, stop. If none was set,
+show the key, require explicit destination confirmation, then pin it.
+Match CLI to the pinned key. For MCP, call live `engmem_runtime_info` with a
+fresh nonce. Verify its echo and match `store_key` too. Pass that key as
+`expected_store_key`.
+On mismatch, store refusal or unavailable checks, stop with no fallback.
+
 ## 1. Front-matter draft (one interactive round, not field-by-field)
 
 Draft all fields from the diff and conversation:
@@ -39,22 +48,16 @@ add, edit or drop them, even if the user has switched mode since: they record ho
 started. A draft without `mode` stays without one.
 Research only: with a shell, `git -C <its checkout> rev-parse HEAD` gives each repo's candidate.
 
-Derive these fields; never guess them:
+Never guess:
 
-- `related` — document ids, never filenames: a `.md` suffix does not resolve.
-- `covers_files` — the files the decision rests on, as `git ls-files` prints them from the
-  repository's top-level directory (`src/export/ExportJob.java`, not `ExportJob.java` or
-  `./src/...`). Search compares them between `verified_at` and `HEAD`, only when `repos` has
-  one entry.
-- `author` — `git config user.name` (and `user.email` if you want both); blank if neither is
-  available. Never invent a name.
-- `repos` — the repositories this work touched, as a list: `[platform-core]`, or
-  `[platform-core, widget-cache-client]` only where `covers_files` spans more than one checkout.
-  Spell each as its directory name, every time: `engmem search --repo` filters on it. If
-  `--git-dir` is `…/orders/.git/worktrees/…`, use `orders`.
-- `branch` — `git rev-parse --abbrev-ref HEAD`; blank on a detached HEAD or without a shell.
-  Never fabricate a name.
-- `pr` — the pull request number (`#482`) or URL; blank if no PR exists yet. Never invent one.
+- `related` — ids without `.md`.
+- `covers_files` — decision paths from the top-level directory (`git ls-files`).
+  Use a list for one repo. For several use `covers_files: {orders: [a.go], shop: [b.go]}`.
+- `author` — `git config user.name`, optionally `user.email`. Blank if unknown.
+- `repos` — e.g. `[platform-core]`. Spell each as its directory name, every time (`engmem search --repo`).
+  List several only if `covers_files` spans them. For `…/orders/.git/worktrees/…` use `orders`.
+- `branch` — `git rev-parse --abbrev-ref HEAD`. Blank if detached or without a shell.
+- `pr` — number (`#482`) or URL. Blank if no PR exists yet.
 
 Show the full YAML once. Ask for `y` or edits. Apply edits.
 
@@ -82,13 +85,10 @@ technical English, following ASD-STE100 principles: one idea per sentence; sente
 words or fewer; active voice; one term for one concept, used the same way throughout. No
 filler and no marketing tone.**
 
-1. **`## 1. Executive Summary`** — 2–4 sentences. Write it after the Decision Log, so it
-   summarises what happened, not what was planned.
-2. **`## 2. Business Context`** — the glossary: each domain term this document uses, with what
-   it is, why it exists, who owns it and where it lives. A newcomer can follow the rest after it.
-3. **`## 3. End-to-End Business Flow`** — one concrete request or job traced start to finish,
-   with an ASCII diagram and real values at each hop (`widgetId: WGT-4471` hits
-   `WidgetCacheController`, which calls...).
+1. **`## 1. Executive Summary`** — 2–4 sentences on what happened. Write after the Decision Log.
+2. **`## 2. Business Context`** — define each domain term, its purpose, owner and location.
+3. **`## 3. End-to-End Business Flow`** — trace one request or job end to end with an ASCII
+   diagram and real values at each hop (`widgetId: WGT-4471` reaches `WidgetCacheController`).
 4. **`## 4. Functional Requirements`** — the acceptance-relevant behaviour contract, each item
    tagged `[Verified]` / `[Assumed]` / `[Open]`.
 5. **`## 5. Acceptance Criteria Analysis`** — each criterion this work was judged against,
@@ -228,8 +228,8 @@ show it again and ask again.
 
 Research mode completes the existing draft through engmem.
 
-  - If available, call the `engmem_complete_draft` MCP tool with `id`, the document as
-    `content` and the version create gave as `expected_version`.
+  - If available, call the `engmem_complete_draft` MCP tool with `id`, `expected_store_key`,
+    the document as `content` and the version create gave as `expected_version`.
     Prefer it to the shell when you have both.
   - Otherwise, pipe it with a quoted delimiter absent from the document.
     In POSIX use `engmem draft complete <id> --expected-version <the version create gave> <<'EOF'` … `EOF`.
@@ -252,8 +252,9 @@ Research mode completes the existing draft through engmem.
 ### Finish the replacement
 
 Only after successful publication and the user's confirmation in step 3, call
-`engmem_mark_superseded` with `id=<old-id>`, `superseded_by=<id>`, `expected_version=<version>`
-from step 3, or run `engmem supersede <old-id> --by <id> --expected-version <version>`.
+`engmem_mark_superseded` with `expected_store_key`, `id=<old-id>`, `superseded_by=<id>`
+and `expected_version=<version>` from step 3, or run
+`engmem supersede <old-id> --by <id> --expected-version <version>`.
 On refusal tell the user the new document is published and this call left the old one unchanged.
 After interruption check `engmem doctor --integrity`. Confirm and retry only the missing step,
 never create a third record. For an empty draft re-enter the body and reconfirm.

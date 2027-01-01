@@ -411,7 +411,7 @@ def _runtime(lines: list[str]) -> str:
 
 
 def _desktop_config(*args: str) -> str:
-    entry = {"command": sys.executable, "args": ["mcp", *args]}
+    entry = {"command": sys.executable, "args": ["-m", "engmem.cli", "mcp", *args]}
     return json.dumps({"mcpServers": {"engmem": entry}})
 
 

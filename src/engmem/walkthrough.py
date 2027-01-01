@@ -35,6 +35,7 @@ from engmem.demo import (
 from engmem.feedback import _finds
 from engmem.install import _ensure_store
 from engmem.mcp_clients import shell_argument
+from engmem.settings import Mode
 from engmem.user_files import SetupError
 from engmem.runtime import fail
 from engmem.scoring import repo_key
@@ -179,7 +180,7 @@ def _rerun(layout: Layout) -> str:
 
 def _set_up_codex(root: Path) -> int:
     layout = Layout.under(root)
-    claim(layout.root, layout.written_through, MARKER_TEXT)
+    mode = claim(layout.root, layout.written_through, MARKER_TEXT)
     _ensure_store(layout.store)
     workspace_created = write_workspace(layout.workspace, WORKSPACE_FILES)
     wiring = wire_codex_home(layout.codex_home, layout.store)
@@ -197,14 +198,18 @@ def _set_up_codex(root: Path) -> int:
     if reasons:
         not_ready(reasons, _rerun(layout), "Codex has not been started on the demo")
         return 1
-    _print_steps(layout)
+    _print_steps(layout, mode)
     return 0
 
 
-def _print_steps(layout: Layout) -> None:
+def _print_steps(layout: Layout, mode: Mode) -> None:
     store = shell_argument(str(layout.store))
-    print("Daily searches are unattributed. Verify the cited ID and Source in chat. "
-          "Automatic recall checks require searches attributed to another session.")
+    if mode == Mode.DAILY:
+        print("Daily searches are unattributed. Check the ID and Source manually in the second chat. "
+              "Without a find attributed to another session, --verify reports NOT COMPLETE (exit 1).")
+    else:
+        print("For automatic recall, session 2 must find the record using its own research draft "
+              "ID linked to workspace. The manual search in step 3 does not count.")
     print("ready: the demo wiring has no blocking finding. In a new terminal:")
     print("step 1 — start Codex on the demo workspace:")
     print(f"  cd {shell_argument(str(layout.workspace))}")
@@ -225,7 +230,7 @@ def _print_steps(layout: Layout) -> None:
     print("  expect: before it plans, the agent names the record's id and its Source")
     print("step 5 — the example's acceptance check, in the workspace:")
     print("  python -m demo_orders.check")
-    print("step 6 — confirm the whole cycle:")
+    print("step 6 — check the record, search attribution and acceptance test:")
     print(f"  engmem walkthrough codex --verify --dir {shell_argument(str(layout.root))}")
 
 
@@ -340,8 +345,8 @@ def _recall_check(layout: Layout, records: list[Doc]) -> tuple[Doc | None, Check
         "recall", False,
         f"no search attributed to another session showed {ids} as a find (a search with no "
         "--session, the record's own session, or a weak candidate does not count) — "
-        "In daily mode check the transcript for the ID and Source. In research mode "
-        "check that step 4 used the new draft ID linked to workspace.",
+        "In daily mode, check the transcript manually for the ID and Source. "
+        "In research mode check that step 4 used the new draft ID linked to workspace.",
     )
 
 

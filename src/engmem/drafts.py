@@ -261,12 +261,13 @@ def create_draft(store: Path, doc_id: object, content: str, surface: Surface) ->
         mode_refusal = _mode_refusal(doc)
         if mode_refusal is not None:
             raise WriteRefused(f"refusing to create sessions/{doc_id}.md: {mode_refusal}")
-        try:
-            commit_new(tmp_path, target)
-        except FileExistsError as exc:
-            # another creator took the id after the check above
-            detail = None if os.path.lexists(target) else exc.strerror
-            raise _create_conflict(doc_id, surface, detail) from exc
+        with _predecessor_held(store, target, doc.supersedes, surface):
+            try:
+                commit_new(tmp_path, target)
+            except FileExistsError as exc:
+                # another creator took the id after the check above
+                detail = None if os.path.lexists(target) else exc.strerror
+                raise _create_conflict(doc_id, surface, detail) from exc
     # BaseException, not WriteRefused: `commit_new` links or renames, so it can raise
     # OSError of its own, and the staged file must go either way
     except BaseException:
@@ -381,15 +382,23 @@ def complete_draft(
     return message
 
 
+_REPLACEMENT_IS_KEPT = (
+    "An existing draft keeps the `supersedes` it was created with: for another version or document, or for "
+    "no replacement, ask the user to confirm, then create a new draft under another id"
+)
+
+
 def _check_predecessor(target: Path, reference: str) -> None:
     name, version = split_reference(reference)
     loaded = load_store(target.parent)
     prior = next((doc for doc in loaded.docs if doc.id == name), None)
+    # copies that disagree are left out of `docs`, yet each is still a published claim
+    conflicting = (doc for shared in loaded.shared_ids if not shared.identical for doc in shared.docs)
     if (
         not prior or prior.status != "active" or prior.path.stem != name
         or name in loaded.duplicate_ids or prior.superseded_by or not prior.body.strip()
-        or any(d.id != target.stem and d.status == "active" and d.supersedes
-               and split_reference(d.supersedes)[0] == name for d in loaded.docs)
+        or any(d.path.name != target.name and d.status in ("active", "superseded") and d.supersedes
+               and split_reference(d.supersedes)[0] == name for d in (*loaded.docs, *conflicting))
     ):
         raise WriteRefused("cannot confirm a unique active predecessor, check doctor --integrity")
     try:
@@ -398,7 +407,24 @@ def _check_predecessor(target: Path, reference: str) -> None:
     except (OSError, ValueError, yaml.YAMLError) as exc:
         raise WriteRefused("cannot verify predecessor") from exc
     if not fields.explicit_id or fields.status != "active" or version_of(data) != version:
-        raise WriteRefused("predecessor changed or unverified, review and confirm the exact version")
+        raise WriteRefused(
+            "predecessor changed or unverified, review and confirm the exact version. "
+            f"{_REPLACEMENT_IS_KEPT}"
+        )
+
+
+@contextmanager
+def _predecessor_held(
+    store: Path, target: Path, reference: str | None, surface: Surface
+) -> Iterator[None]:
+    """Keeps engmem writers off the declared predecessor from its check to the end of the block."""
+    if not reference:
+        yield
+        return
+    name, _ = split_reference(reference)
+    with locked(resolve_write_target(store, name), name, surface):
+        _check_predecessor(target, reference)
+        yield
 
 
 def _complete_draft_locked(
@@ -454,6 +480,11 @@ def _complete_draft_locked(
             )
         proposed = _check_publication(content, doc)
         _refuse_a_changed_observation(existing, doc, doc_id)
+        if existing.supersedes and doc.supersedes != existing.supersedes:
+            raise WriteRefused(
+                f"refusing to complete sessions/{doc_id}.md: content drops or changes the "
+                f"draft's `supersedes`. {_REPLACEMENT_IS_KEPT}."
+            )
         daily = existing.mode == Mode.DAILY
         rejections = [] if daily else _reuse_log_rejections(doc, target.parent)
         if rejections:
@@ -581,12 +612,12 @@ def _reuse_log_rejections(doc: Doc, sessions_dir: Path) -> list[str]:
 
 
 def _snapshot_notes(doc: Doc) -> list[str]:
-    """A malformed anchor, named once at capture and never a refusal; see contracts/provenance.md,
+    """Report anchor and coverage warnings at capture; see contracts/provenance.md,
     "Recorded at capture"."""
     return [
         f"warning: sessions/{doc.id}.md: {warning}"
         for warning in doc.field_warnings
-        if warning.startswith("verified_at")
+        if warning.startswith(("verified_at", "covers_files"))
     ]
 
 

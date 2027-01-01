@@ -19,9 +19,15 @@ It checks one pair of clients, Codex and Claude Code. Nothing here promises a du
 - Claude Code is installed and signed in, and connected with `engmem install --agent claude`.
   The walkthrough uses the `/engmem` commands that command put in `~/.claude/commands`.
 - `git` is on `PATH`. The demo store and both workspaces are git repositories.
+- Check `engmem mode show` before setup. Both clients use the same isolated
+  configuration. Setup copies an explicit mode choice and otherwise uses daily.
+  If doctor reports a mode mismatch, refresh the skills and commands in their
+  original profiles with the original installation options. Keep the demo store
+  out of your regular MCP configuration. Start new sessions after updating.
 - Daily mode allows manual handoff. Check both transcripts for the ID and Source.
   Automatic verification requires searches attributed to session documents in
   the two workspaces. Ordinary daily searches cannot establish this.
+  With only unattributed searches, `--verify` reports `NOT COMPLETE` (exit 1).
 
 ## Build the demo
 
@@ -35,16 +41,18 @@ through that is a symbolic link or leads outside the directory. It creates:
 
 | Path | What it is |
 |---|---|
+| `demo-config/` | The shared demo `XDG_CONFIG_HOME`. Only an explicitly saved mode is copied to `engmem/mode`. |
 | `store/` | The demo store. Both clients use it. |
 | `codex-home/` | The Codex config for the demo, the same one `walkthrough codex` writes. |
 | `orders/` | Codex's workspace: `demo_orders/orders.py`, the order service. |
 | `storefront/` | Claude Code's workspace: `demo_storefront/submit.py`, which sends orders. |
 | `storefront/.mcp.json` | The engmem MCP server for Claude Code, with `--store` = the demo store. |
-| `storefront/.claude/settings.json` | `env.ENGMEM_HOME` = the demo store, for Claude Code's shell commands. |
+| `storefront/.claude/settings.json` | Sets `ENGMEM_HOME` and `XDG_CONFIG_HOME` for Claude Code's shell commands. |
 
 Each workspace gets one commit of its files, so a save can record the commit it was checked
 at. The commit runs none of your git hooks and is not signed. Re-running the command writes only
-missing files and never commits again.
+missing files and never commits again. If an existing demo mode file disagrees
+with the current mode, setup refuses to overwrite it. Choose a new directory.
 
 Then it runs `engmem doctor --agent codex` and `engmem doctor --agent claude` against the demo
 store, and stops with `not ready` when either reports an error, or a Codex warning about the
@@ -54,13 +62,14 @@ sandbox, the MCP entry or the MCP command. Fix what the line says and run the sa
 
 The command prints each step with the exact text to type.
 
-1. **Codex saves the decision.** `cd` into `orders/` and start `codex` with `CODEX_HOME` and
-   `ENGMEM_HOME` as printed. The first start asks you to sign in and to trust the folder. Type
+1. **Codex saves the decision.** `cd` into `orders/` and start `codex` with `CODEX_HOME`,
+   `ENGMEM_HOME` and `XDG_CONFIG_HOME` as printed. The first start asks you to sign
+   in and to trust the folder. Type
    `$engmem record why OrderBook.place_order keys orders by request_id`, paste the printed
    decision, then `$engmem-save-quick` and answer `ok`.
 2. **Claude Code continues in the storefront.** In another terminal, `cd` into `storefront/`
    and start Claude Code as printed:
-   `ENGMEM_HOME=<demo store> claude --strict-mcp-config --mcp-config <storefront>/.mcp.json`.
+   `ENGMEM_HOME=<demo store> XDG_CONFIG_HOME=<demo-config> claude --strict-mcp-config --mcp-config <storefront>/.mcp.json`.
    The first start asks you to trust the folder. Type the printed `/engmem add retrying the
    submission: ...` task. Before it plans, Claude Code should name the Codex record's id, its
    primer and its Source. The record's `snapshot:` line says `orders <commit>: unknown, no
@@ -80,9 +89,10 @@ Each pasted decision ends with "Link this record to the ... repository only". Th
 
 First, **same store**: the four settings that pick a store, `--store` and `ENGMEM_HOME` in
 `codex-home/config.toml`, `--store` in `storefront/.mcp.json` and `ENGMEM_HOME` in
-`storefront/.claude/settings.json`, must all name the demo store. If one names another store,
-names none, or cannot be parsed, the line is `mismatch: same store:`. It names each client's store
-and the file that sets it, and the last line is `NOT COMPLETE: configuration mismatch`. The
+`storefront/.claude/settings.json`, must all name the demo store. Both shell configurations
+must also point `XDG_CONFIG_HOME` to the demo configuration without a workspace
+registry. If any check fails, `mismatch: same store:` names each client's store
+and the file that sets it. The last line is `NOT COMPLETE: configuration mismatch`. The
 handoff is not judged then. A record one client cannot see, when the two use different stores,
 says nothing about whether the knowledge was handed over.
 

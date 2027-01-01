@@ -144,7 +144,7 @@ def read_bytes(path: Path, depth: int, *, limit: int = -1) -> bytes:
     return data
 
 
-def _decoded(data: bytes) -> str:
+def decode_utf8(data: bytes) -> str:
     text = data.decode("utf-8-sig")
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
@@ -152,7 +152,7 @@ def _decoded(data: bytes) -> str:
 def read_utf8(path: Path, depth: int) -> str:
     """`read_bytes` decoded as `Path.read_text(encoding="utf-8-sig")` would: BOM stripped and
     every line ending read as `\\n`."""
-    return _decoded(read_bytes(path, depth))
+    return decode_utf8(read_bytes(path, depth))
 
 
 class Directory:
@@ -170,16 +170,19 @@ class Directory:
         _check_components(self._path, self._depth)
         return os.listdir(self._path)
 
-    def read_utf8(self, name: str) -> str:
-        """`read_utf8(path / name, depth + 1)`, opened relative to the held directory."""
+    def read_bytes(self, name: str) -> bytes:
+        """`read_bytes(path / name, depth + 1)`, opened relative to the held directory."""
         path = self._path / name
         if self._fd is None:
-            return read_utf8(path, self._depth + 1)
+            return read_bytes(path, self._depth + 1)
         # O_NONBLOCK: a FIFO left in the store is refused below instead of hanging the open
         fd = _open_component(
             path, self._depth + 1, name, os.O_RDONLY | os.O_NONBLOCK, self._fd, write=False
         )
-        return _decoded(_read_regular(path, fd))
+        return _read_regular(path, fd)
+
+    def read_utf8(self, name: str) -> str:
+        return decode_utf8(self.read_bytes(name))
 
     def replaced(self) -> bool:
         """Something else now sits at the path: another directory, a link, or nothing."""

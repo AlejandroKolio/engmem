@@ -60,8 +60,16 @@ missing fields.
 | `mode`, `baseline_unavailable`, `capture_minutes`, cost fields and any other | cut | the owner's own measurement and anything engmem does not know; an unknown field fails closed |
 
 Every cut field is listed in the preview with its value. Kept values go through the same cutting
-as the body, so a `covers_files` entry written as an absolute path is cut. The selected
-document's id and title take precedence over a neighbour's title that equals either of them
+as the body, so a `covers_files` entry written as an absolute path is cut. For a
+[repository mapping](provenance.md#the-covered-files-us-12), preserve each valid key
+and its path list, applying redaction to both. List invalid entries in the preview
+and omit them from the exported mapping. If redaction gives distinct repositories
+the same name under `repo_key`, omit their entries from both `covers_files` and
+`verified_at`. The preview lists each excluded owner with its paths or commit.
+This also prevents pairing one repository's commit with another's paths when the
+two owners appear in separate maps.
+
+The selected document's id and title take precedence over a neighbour's title that equals either of them
 or lies entirely inside it. For example,
 the title `Plan` cannot split the selected id `plan-b`, and `Widget cache` cannot shorten the
 selected title `Widget cache eviction`. Both protected strings participate in the longest-first

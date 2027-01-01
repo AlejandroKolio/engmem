@@ -16,7 +16,9 @@ from engmem.backfill import BackfillWriteError, apply_backfill, propose_backfill
 from engmem.export import ExportError, prepare_export, render_preview, write_export
 from engmem.install import agents_installed_for_another_mode
 from engmem.mcp_clients import (
+    CLIENT_HOME_NOTE,
     CLIENT_REGISTRY_NOTE,
+    OPAQUE_NOTE,
     installed_mcp_wirings,
     McpWiring,
     rewire_action,
@@ -30,7 +32,7 @@ from engmem.output import (
     render_telemetry_summary,
 )
 from engmem.provenance import find_checkout
-from engmem.read_report import ReadError, compose_read
+from engmem.read_report import ReadError, compose_read, read_warnings, validate_roles
 from engmem.runtime import (
     StoreSettingError,
     StoreSource,
@@ -59,17 +61,19 @@ def _session_id(raw: str | None) -> str | None:
     return stripped or None
 
 
-def _load_sessions(store: Path) -> tuple[LoadResult | None, int]:
+def _load_sessions(
+    store: Path, *, read_id: str | None = None
+) -> tuple[LoadResult | None, int]:
     """`_read_sessions`, plus the stdout line for an unlistable `sessions/` — for subcommands whose
     stdout is not `search_report.compose`'s, which carries that line itself."""
-    result, failure = _read_sessions(store)
+    result, failure = _read_sessions(store, read_id=read_id)
     if result is not None and result.scan_error is not None:
         print(f"error: {result.scan_error.message}")
     return result, failure
 
 
 def _read_sessions(
-    store: Path, *, summarize: bool = False, scope: Scope | None = None
+    store: Path, *, summarize: bool = False, scope: Scope | None = None, read_id: str | None = None,
 ) -> tuple[LoadResult | None, int]:
     """Loads `sessions/`, reporting every error to stderr; returns `(result, 0)` or `(None, 2)`."""
     sessions_dir = store / "sessions"
@@ -87,7 +91,8 @@ def _read_sessions(
     result = search_diagnostics(load_store(sessions_dir), scope)
     for problem in result.errors:
         print(f"error: {problem.message}", file=sys.stderr)
-    for message in warning_messages(result.warnings, "cli" if summarize else None):
+    warnings = read_warnings(result, read_id) if read_id is not None else result.warnings
+    for message in warning_messages(warnings, "cli" if summarize or read_id is not None else None):
         print(f"warning: {message}", file=sys.stderr)
     return result, 0
 
@@ -195,17 +200,18 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     # function.
     try:
         if args.workspace is None:
-            store = resolve_store(args.store)
+            choice = locate_store(args.store)
+            store, explicit = choice.path, choice.source is StoreSource.FLAG
         else:
             from engmem.workspace_cli import named_store
 
-            store = named_store(args.workspace)
+            store, explicit = named_store(args.workspace), False
     except StoreSettingError as exc:
         print(f"error: engmem mcp: {exc}", file=sys.stderr)
         return 2
     from engmem.mcp_server import serve
 
-    return serve(store, read_only=args.read_only)
+    return serve(store, read_only=args.read_only, explicit_store=explicit)
 
 
 def cmd_roles(args: argparse.Namespace) -> int:
@@ -399,15 +405,15 @@ def cmd_feedback_summary(args: argparse.Namespace) -> int:
 
 
 def cmd_read(args: argparse.Namespace) -> int:
-    """One published document, or one role's sections of it, delivered and counted (US-16)."""
+    """Deliver and count one document or its requested sections (US-16)."""
     store = resolve_store(args.store)
-    result, failure = _load_sessions(store)
-    if failure:
-        return failure
     try:
+        validate_roles(args.role)
+        result, failure = _load_sessions(store, read_id=None if args.all_warnings else args.doc_id)
+        if failure:
+            return failure
         text = compose_read(
-            store, result.docs, args.doc_id, args.role, _session_id(args.session), "cli",
-            result.errors,
+            store, result, args.doc_id, args.role, _session_id(args.session), "cli",
         )
     except ReadError as exc:
         fail(f"engmem read: {exc}")
@@ -611,6 +617,8 @@ def cmd_backfill(args: argparse.Namespace) -> int:
 def _wiring_line(wiring: McpWiring, store: Path) -> str:
     where = f"{wiring.agent}: {wiring.config}{wiring.mode_note}"
     verdict = wiring_verdict(wiring, store)
+    if verdict is WiringVerdict.OPAQUE:
+        return f"unverified: {where} — {OPAQUE_NOTE}"
     if wiring.workspace is not None:
         pin = f"--workspace {wiring.workspace}"
         if verdict is WiringVerdict.CLIENT_REGISTRY:
@@ -623,6 +631,8 @@ def _wiring_line(wiring: McpWiring, store: Path) -> str:
             f"{where} launches the MCP server without --store — it resolves the store at "
             f"launch, from the client's own environment"
         )
+    if verdict is WiringVerdict.CLIENT_HOME:
+        return f"unverified: {where} uses --store {_escape_controls(wiring.client_store)} — {CLIENT_HOME_NOTE}"
     if verdict is WiringVerdict.NO_FIXED_BASE:
         return (
             f"{where} launches the MCP server with --store {wiring.store}, a relative path with "

@@ -13,7 +13,8 @@ from pathlib import Path
 
 from engmem.install import _append_trigger_rule, _git_init, TriggerRuleOutcome
 from engmem.mcp_clients import CODEX_MCP_NOTES, install_codex_mcp, shell_argument, toml_string
-from engmem.user_files import ensure_directory, SetupError
+from engmem.settings import DEFAULT_MODE, Mode, saved_mode
+from engmem.user_files import ensure_directory, read_user_file, SetupError
 from engmem.provenance import _git_env
 from engmem.sections import sections_for_role, split_sections
 from engmem.spine import Doc
@@ -61,7 +62,7 @@ class Check:
         return f"{'ok' if self.passed else self.failed_as}: {self.name}: {self.detail}"
 
 
-def claim(root: Path, written_through: list[Path], marker_text: str) -> None:
+def claim(root: Path, written_through: list[Path], marker_text: str) -> Mode:
     """Uses `root` only when it is new, empty, or this walkthrough built it, and never through a
     link."""
     marker = root / MARKER
@@ -80,12 +81,24 @@ def claim(root: Path, written_through: list[Path], marker_text: str) -> None:
         )
     config = root / "demo-config"
     registry = config / "engmem" / "workspaces.json"
-    require_contained(root, [*written_through, config, registry.parent, registry])
+    mode_file = registry.parent / "mode"
+    require_contained(root, [*written_through, config, registry.parent, registry, mode_file])
     if registry.exists():
         raise SetupError("demo-config contains a workspace registry — choose a new walkthrough directory")
+    selected = saved_mode()
+    mode = selected or DEFAULT_MODE
+    if mode_file.exists() and (
+        not mode_file.is_file() or read_user_file(mode_file)[0].splitlines() != [mode]
+    ):
+        raise SetupError(f"{mode_file} does not match {mode} — choose a new walkthrough directory")
     ensure_directory(root, "walkthrough directory")
     if not marker.is_file():
         write_new(marker, marker_text)
+    if selected is not None and not mode_file.exists():
+        ensure_directory(mode_file.parent, "demo settings directory")
+        write_new(mode_file, f"{mode}\n")
+    print(f"demo mode: {mode} (isolated settings in {config})")
+    return mode
 
 
 def marker_of(root: Path) -> str | None:
@@ -258,6 +271,12 @@ def doctor_findings(
     except OSError as exc:
         return [_doctor_failed(f"cannot run it ({type(exc).__name__}: {exc})")]
     report = completed.stdout.splitlines()
+    if any("engmem install --agent" in line for line in report):
+        print(
+            "  Repair commands below assume the demo environment above. Never pin your regular "
+            "profile to the demo store. For a mode mismatch, refresh the installed steps in the "
+            "original profile with its original options before starting a new session."
+        )
     for line in report:
         print(f"  {line}")
     blocking = [
