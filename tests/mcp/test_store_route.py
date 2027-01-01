@@ -265,6 +265,7 @@ def document_writes(store):
 def assert_cli_refuses(project):
     shown = subprocess.run([rpc.ENGMEM_BIN, "capture", "show"], cwd=project, capture_output=True)
     assert shown.returncode == 2
+    return shown.stderr
 
 
 def assert_key_required(client, store, name, args):
@@ -312,20 +313,28 @@ def test_invalid_registry_still_allows_an_explicit_key_and_read_only_search(env)
 
 
 @requires_symlinks
-@pytest.mark.parametrize("part", ["root", "sessions"])
-def test_redirected_workspace_path_requires_a_key(env, part):
+@pytest.mark.parametrize(("part", "reason"), [
+    ("root", b"workspace root redirected:"),
+    ("sessions", b"workspace sessions directory missing or redirected:"),
+], ids=["root", "sessions"])
+def test_redirected_workspace_path_requires_a_key(env, monkeypatch, part, reason):
     home, work = env
     store = (home / "work").resolve()
     workspaces.create("work", str(store), [str(work)])
     path = work.resolve() if part == "root" else store / "sessions"
     moved = path.with_name("moved")
+    key = capture_key(work)
+    cwd_outside_renamed_directory = home
+    monkeypatch.chdir(cwd_outside_renamed_directory)
     with closing(rpc.McpClient(store)) as client:
+        assert live_key(client) == key
         path.rename(moved)
         path.symlink_to(moved, target_is_directory=True)
-        assert_cli_refuses(moved if part == "root" else work)
+        assert reason in assert_cli_refuses(moved if part == "root" else work)
         assert_key_required(client, store, "engmem_create_draft", CREATE)
         path.unlink()
         moved.rename(path)
+        assert capture_key(work) == key
         assert not client.tool_call("engmem_create_draft", CREATE).get("isError")
 
 

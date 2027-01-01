@@ -23,7 +23,10 @@ posix_env = pytest.mark.skipif(sys.platform == "win32", reason="/usr/bin/env is 
 
 def _write_entry(home: Path, agent: str, entry: dict, *, managed: bool = True) -> Path:
     if agent == "claude-desktop":
-        path = claude_desktop_config_path(home)
+        if sys.platform == "win32":
+            path = Path(os.environ["APPDATA"]) / "Claude" / "claude_desktop_config.json"
+        else:
+            path = claude_desktop_config_path(home)
         text = json.dumps({"mcpServers": {"engmem": entry}})
     else:
         path = home / ".codex" / "config.toml"
@@ -469,21 +472,27 @@ def test_an_unverified_route_cannot_forge_a_report_line(home, capsys):
     assert not [line for line in capsys.readouterr().out.splitlines() if line.startswith("ok: forged")]
 
 
-@pytest.mark.parametrize("command", [
-    "TOKEN=CANARY engmem", "/usr/bin/env TOKEN=CANARY engmem", "TOKEN=CANARY\0engmem",
+@pytest.mark.parametrize(("command", "reason"), [
+    pytest.param("TOKEN=CANARY engmem", "is not on this shell's PATH", id="bare"),
+    pytest.param("{env} TOKEN=CANARY engmem", "does not exist", id="absolute"),
+    pytest.param("TOKEN=CANARY\0engmem", "contains a NUL byte", id="nul"),
 ])
-def test_settings_written_into_the_command_are_not_printed(home, tmp_path, capsys, command):
+def test_settings_written_into_the_command_are_not_printed(home, tmp_path, capsys, command, reason):
     assert main(["store", "set", str(tmp_path / "notes")]) == 0
+    command = command.format(env=tmp_path / "env")
     path = _write_entry(home, "claude-desktop", {"command": command, "args": ["mcp"]})
     before = path.read_bytes()
 
-    main(["store", "show"])
-    main(["doctor", "--agent", "claude-desktop"])
+    assert main(["store", "show"]) == 0
+    assert main(["doctor", "--agent", "claude-desktop"]) == 1
     assert main(["install", "--agent", "claude-desktop"]) == 2
 
     captured = capsys.readouterr()
-    assert "error: mcp command:" in captured.out
-    assert "TOKEN" not in captured.out + captured.err
+    [line] = [line for line in captured.out.splitlines() if line.startswith("error: mcp command:")]
+    assert reason in line
+    assert "cannot keep this launcher" in captured.out
+    for stream in (captured.out, captured.err):
+        assert "TOKEN" not in stream and "CANARY" not in stream
     assert path.read_bytes() == before
 
 
